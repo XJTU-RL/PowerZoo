@@ -54,7 +54,7 @@ dialog p{margin:.6rem 0}dialog a{color:var(--aqua)}
 <!-- 单一事实源：按时间在对应泳道末尾追加节点；不要覆盖已发生的节点。详见仓库 AGENTS.md。 -->
 <script id="roadmap-data" type="application/json">
 {
- "updated": "2026-11-21",
+ "updated": "2026-12-06",
  "lanes": [
   {
    "name": "公共接口",
@@ -377,6 +377,65 @@ dialog p{margin:.6rem 0}dialog a{color:var(--aqua)}
      "status": "讨论中",
      "result": "拟区分事件落在交换周期内的相位与额外信息延时，先验证物理事件的实际生效时刻。",
      "date": "2026-11-21"
+    },
+    {
+     "id": "lfc-two-port-research",
+     "date": "2026-11-22",
+     "label": "双联络点",
+     "state": "wait",
+     "status": "研究分支实测",
+     "result": "双 IEEE34 的五臂接线、延时和功率计量通过；学习与接力收益待独立评估。"
+    },
+    {
+     "id": "lfc-clock-graph",
+     "date": "2026-11-22",
+     "label": "双时标与逐相图策略",
+     "state": "wait",
+     "status": "研究分支工程预试",
+     "result": "七个策略与价值头已在南洋 60 Hz 原生联合轨迹上更新。50 Hz 双馈线静态求解通过，输电零事件频率平衡门未过。"
+    },
+    {
+     "id": "lfc-unified-marl",
+     "date": "2026-11-23",
+     "label": "可变馈线双层 PPO",
+     "state": "wait",
+     "status": "机制检查通过",
+     "result": "同一权重通过 2／3／4 馈线置换测试。双 IEEE34 在 60 Hz 开发事件中完成双层更新。原生配对回放转移 3.710 kW 目标，短缺反馈改变，两步实交相同。跟踪收益与 50 Hz 正式证据待验。",
+     "url": "case-studies/lfc-dual-pcc/unified-marl.md"
+    },
+    {
+     "id": "lfc-three-native-feeders",
+     "date": "2026-11-24",
+     "label": "34＋13＋37 三网联仿",
+     "state": "wait",
+     "status": "三网机制验收",
+     "result": "三个独立主网端口通过逐站物理功率计校验。共用慢层、储能与 PV 图策略在一次 60 Hz 原生轨迹上更新。69 节点逐相参数与独立端口待核。",
+     "url": "case-studies/lfc-dual-pcc/three-native-feeders.md"
+    },
+    {
+     "id": "lfc-three-frozen-reload",
+     "date": "2026-12-02",
+     "label": "三网联合策略重载",
+     "state": "wait",
+     "status": "闭环重载通过",
+     "result": "同一更新后检查点在两个独立原生进程上复现 24 个交换步。三条馈线均测得连续欠交。三种上层分配的同信息留出对照正在准备。"
+    },
+    {
+     "id": "lfc-three-native-holdout",
+     "date": "2026-12-05",
+     "label": "三网留出检验",
+     "state": "wait",
+     "status": "等预算训练完成",
+     "result": "三个上层学习方法各完成三组训练，共 1,152 对原生轨迹。冻结策略已开始主留出检验。两个面板将比较各站欠交、系统净欠交和频率响应。"
+    },
+    {
+     "id": "lfc-three-native-paired-result",
+     "date": "2026-12-06",
+     "label": "三馈线算法与双面板结果",
+     "state": "done",
+     "status": "复验完成",
+     "result": "主测试与复验各完成 216 条轨迹。324 个配对中仅两例改变设备出力、实交和频率，均发生在最低点之后。完整方法未达到预注册服务门槛。下一阶段聚焦慢层指令经离散设备产生实交的信用分配。",
+     "url": "case-studies/lfc-dual-pcc/algorithm-architecture.html"
     }
    ]
   }

@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>三馈线协同调频的强化学习结构</title>
+<style>
+:root{--ink:#182d38;--muted:#475d66;--blue:#185780;--blue-light:#edf5fa;--teal:#126658;--teal-light:#eff7f3;--line:#c2cfd1;--paper:#fff;--back:#f2f5f5;--sans:"Source Sans 3","PingFang SC","Microsoft YaHei",system-ui,sans-serif;--serif:"Source Han Serif SC","Songti SC","Noto Serif CJK SC","STSong",serif;font:16px/1.55 var(--sans);color:var(--ink);background:var(--back)}
+*{box-sizing:border-box}
+body{margin:0}
+main{max-width:1210px;margin:0 auto;padding:31px clamp(14px,4.3vw,64px) 40px}
+header{display:flex;align-items:end;justify-content:space-between;gap:18px;margin-bottom:23px}
+h1,h2,h3,p,figure{margin:0}
+h1{font:650 clamp(1.75rem,3.35vw,3.05rem)/1.22 var(--serif);letter-spacing:.015em}
+header p{color:var(--muted);font-size:.96rem;margin-top:7px}
+button,summary,a{font:inherit}
+button{color:inherit}
+button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #954a13;outline-offset:4px}
+.print-button{border:1px solid #92a7ad;background:var(--paper);border-radius:4px;white-space:nowrap;padding:7px 13px;cursor:pointer;font-size:.84rem}
+.controls{display:flex;align-items:center;border-bottom:1px solid #aebec1;margin-bottom:18px;gap:5px}
+.controls button{padding:10px 16px;background:transparent;border:0;border-bottom:3px solid transparent;color:var(--muted);font-weight:600;cursor:pointer}
+.controls button[aria-selected="true"]{color:var(--blue);border-color:var(--blue);background:#e7eef1}
+.controls button:hover,.print-button:hover{background:#e7eef1}
+.controls .tap{margin-left:auto;font-size:.79rem;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
+.panel+.panel{margin-top:28px}
+.panel[hidden]{display:none}
+figure{border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--paper)}
+.figure-title{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;flex-wrap:wrap;padding:13px 20px 12px;border-bottom:1px solid var(--line)}
+.figure-title h2{font:650 1.18rem/1.4 var(--serif)}
+.legend{display:flex;gap:13px;align-items:center;flex-wrap:wrap;font-size:.75rem;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.swatch{width:24px;border-top:2px solid var(--blue);position:relative}
+.swatch::after{content:"";position:absolute;right:-1px;top:-4px;border-left:5px solid var(--blue);border-top:3px solid transparent;border-bottom:3px solid transparent}
+.swatch.measure{border-color:var(--teal);border-top-style:dashed}
+.swatch.measure::after{border-left-color:var(--teal)}
+.diagram{position:relative;isolation:isolate;background:var(--paper);display:grid;padding:40px 39px 25px;column-gap:34px;row-gap:44px;align-items:stretch}
+.diagram canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+.run-flow{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-areas:"obs master cmd" "port34 port13 port37" "meter grid hz"}
+.train-flow{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"seed focus" "armA armB" "credit credit" "update update";padding-top:22px;row-gap:35px;column-gap:56px}
+[data-node="obs"]{grid-area:obs}[data-node="master"]{grid-area:master}[data-node="cmd"]{grid-area:cmd}[data-node="port34"]{grid-area:port34}[data-node="port13"]{grid-area:port13}[data-node="port37"]{grid-area:port37}
+[data-node="meter"]{grid-area:meter}[data-node="grid"]{grid-area:grid}[data-node="hz"]{grid-area:hz}
+[data-node="seed"]{grid-area:seed}[data-node="focus"]{grid-area:focus}[data-node="armA"]{grid-area:armA}[data-node="armB"]{grid-area:armB}[data-node="credit"]{grid-area:credit}[data-node="update"]{grid-area:update}
+.node{z-index:1;position:relative;background:var(--paper);border:1.35px solid #849ba2;border-radius:4px;padding:12px 15px;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:4px}
+.node h3{font-size:1.02rem;font-weight:680;line-height:1.35}
+.node p{font-size:.82rem;line-height:1.55;color:var(--muted)}
+.node .metric{color:var(--blue);font-size:.75rem;letter-spacing:.02em;font-weight:650}
+.control-node{border-color:var(--blue);background:var(--blue-light)}
+.plant-node{border-color:var(--teal);background:var(--teal-light)}
+.station{padding:0;display:block;border-color:#6e8d97;overflow:hidden}
+.station .station-title{display:flex;justify-content:space-between;align-items:center;gap:5px;border-bottom:1px solid #d2dcdd;padding:8px 12px;background:#f1f6f7}
+.station .station-title h3{font:650 1.08rem/1.3 var(--sans)}
+.station .station-title span{color:var(--muted);font-size:.76rem;font-variant-numeric:tabular-nums}
+.station .local{padding:8px 12px 10px}
+.local p{font-size:.76rem}
+.device-route{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:4px 0;font-size:.83rem;font-weight:650;color:var(--blue)}
+.device-route i{font-style:normal;color:#566b77}
+.station .meter-tag{color:var(--teal);font-weight:600}
+.branch-id{display:inline-flex;vertical-align:.09em;align-items:center;justify-content:center;width:1.45em;height:1.45em;margin-right:.4em;border:1px solid currentColor;border-radius:50%;font:650 .86em/1 var(--sans);color:var(--blue)}
+.joined{background:#f4f7f8}
+.credit-content{display:grid;grid-template-columns:1fr 1fr;gap:6px 24px;margin-top:2px}
+.credit-content div+div{border-left:1px solid #bccbce;padding-left:20px}
+.formula{font-family:"Cambria Math",Georgia,serif;white-space:nowrap;font-size:1.06em}
+figcaption{padding:12px 20px;background:#f7f9f9;border-top:1px solid var(--line);color:#314953;font-size:.83rem}
+.notes{margin-top:25px}
+.notes h2{font:650 1.2rem/1.5 var(--serif);margin-bottom:8px}
+details{background:#fff;border-top:1px solid var(--line)}
+details:last-child{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;font-weight:600;padding:11px 13px;color:var(--ink)}
+summary:hover{background:#f0f5f5}
+.detail-body{padding:0 15px 14px;color:var(--muted);font-size:.87rem;max-width:90ch}
+.detail-body p+p,.detail-body p+ul{margin-top:6px}
+.detail-body ul{margin:0;padding-left:1.3em}
+.detail-body li+li{margin-top:4px}
+.detail-body strong{color:var(--ink)}
+.detail-body a{color:var(--blue);text-decoration-thickness:1px;text-underline-offset:3px;overflow-wrap:anywhere}
+.detail-body code{font-size:.92em;overflow-wrap:anywhere}
+.arm-list{display:grid;grid-template-columns:max-content 1fr;gap:5px 13px;margin:0}
+.arm-list dt{font-weight:680;color:var(--ink)}
+.arm-list dd{margin:0}
+.network-sheet{padding:17px 20px 19px}
+.network-band+.network-band{margin-top:16px;padding-top:13px;border-top:1px solid var(--line)}
+.band-head{display:flex;align-items:baseline;gap:8px 14px;flex-wrap:wrap;margin-bottom:8px}
+.band-head h3{font:650 1.04rem/1.4 var(--serif)}
+.band-head p{font-size:.77rem;color:var(--muted)}
+.layer-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:25px;margin:7px 0}
+.layer{position:relative;display:flex;flex-direction:column;justify-content:center;gap:2px;padding:7px 10px;background:#f7f9f9;border:1px solid #9aadb0;border-radius:3px;min-width:0}
+.layer strong{font-size:.84rem;line-height:1.45}.layer small{font-size:.75rem;line-height:1.48;color:var(--muted)}
+.layer+.layer::before{content:"→";position:absolute;left:-25px;top:50%;transform:translateY(-50%);width:24px;text-align:center;color:var(--blue);font:600 18px/1 var(--sans)}
+.layer.end{background:var(--blue-light);border-color:var(--blue)}.layer.readout{background:var(--teal-light);border-color:var(--teal)}
+.heads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px}
+.heads div{border-left:2px solid var(--teal);padding:3px 0 3px 10px;font-size:.81rem}
+.heads strong{display:block}
+.output-label{font-size:.78rem;color:var(--teal);font-weight:650;line-height:1.4;margin:9px 0 5px}
+.panel[hidden]+.panel{margin-top:0}
+.no-script{padding:9px 15px;color:var(--muted);font-size:.86rem}
+@media screen and (max-width:720px){
+ main{padding:19px 12px 25px}header{align-items:start;margin-bottom:13px;gap:9px}header p{font-size:.82rem}h1{font-size:clamp(1.4rem,5.3vw,1.9rem)}.print-button{font-size:.74rem;padding:5px 7px}
+ .controls{margin-bottom:12px}.controls button{font-size:.88rem;padding:8px 9px}.controls .tap{font-size:.72rem}
+ .figure-title{padding:11px 12px;gap:5px}.figure-title h2{font-size:1rem}.legend{font-size:.68rem;gap:8px}
+ .run-flow{grid-template-columns:minmax(0,1fr);grid-template-areas:"obs" "master" "cmd" "port34" "port13" "port37" "meter" "grid" "hz";padding:25px 40px 24px;gap:21px}
+ .train-flow{grid-template-columns:minmax(0,1fr);grid-template-areas:"seed" "focus" "armA" "armB" "credit" "update";padding:19px 31px;gap:22px}
+ .node{padding:9px 11px}.node h3{font-size:.95rem}.node p{font-size:.79rem}.node .metric{font-size:.7rem}.station{padding:0}.station .local{padding:6px 10px}.station .station-title{padding:6px 10px}.station .station-title h3{font-size:1rem}
+ .credit-content{grid-template-columns:1fr;gap:3px}.credit-content div+div{padding:3px 0 0;border-left:0;border-top:1px solid #bccbce}figcaption{padding:9px 12px}.notes{margin-top:19px}
+ .controls>.tap{font-size:.65rem}.controls button{padding-inline:7px}
+ .network-sheet{padding:12px}.band-head{gap:3px 8px}.band-head p{font-size:.74rem}
+ .layer-row{grid-template-columns:minmax(0,1fr);gap:17px;margin:9px 0 14px}
+ .layer{padding:6px 10px}.layer+.layer::before{content:"↓";top:-18px;left:calc(50% - 10px);transform:none;width:20px;height:17px;line-height:17px;font-size:15px}
+ .heads{grid-template-columns:1fr}.network-band+.network-band{margin-top:11px}
+}
+@media print{
+ @page{size:A4 landscape;margin:9mm 12mm}
+ :root,body{background:white;color:#16252b;font-size:12px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ main{max-width:none;width:272mm;padding:0;margin:0}header{margin:0 0 9px}h1{font-size:24px}header p{font-size:12px;margin-top:3px}
+ .controls,.print-button,.no-script{display:none!important}.panel[hidden],.panel{display:block!important}.panel+.panel{margin:0;break-before:page}.notes{break-before:page;margin:0}
+ figure{break-inside:avoid}.figure-title{padding:8px 13px}.figure-title h2{font-size:17px}.legend{font-size:10px}
+ .run-flow{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-areas:"obs master cmd" "port34 port13 port37" "meter grid hz";padding:31px 32px 17px;gap:32px 29px}
+ .train-flow{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"seed focus" "armA armB" "credit credit" "update update";padding:16px 28px;gap:24px 40px}
+ .node{padding:8px 11px}.node h3{font-size:14px}.node p{font-size:11.2px}.node .metric{font-size:10px}
+ .station{padding:0}.station .station-title{padding:6px 9px}.station .local{padding:6px 9px}.station .station-title h3{font-size:14px}
+ .credit-content{grid-template-columns:1fr 1fr}.credit-content div+div{border:0;border-left:1px solid #bccbce;padding:0 0 0 12px}
+ .network-sheet{padding:12px 14px}.band-head h3{font-size:14px}.band-head p,.layer small,.heads div,.output-label{font-size:11px}.layer strong{font-size:12px}
+ .layer-row{grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}.layer+.layer::before{content:"→";top:50%;left:-25px;transform:translateY(-50%);height:auto}.heads{grid-template-columns:1fr 1fr}
+ figcaption{padding:8px 12px;font-size:11px}.notes h2{font-size:18px}summary{padding:6px 4px}.detail-body{padding:0 4px 7px;max-width:none;font-size:11px}
+ details{break-inside:avoid}details::details-content{display:block;content-visibility:visible}summary::marker{content:""}a{color:inherit}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><h1>三馈线协同调频的强化学习结构</h1><p>60 Hz 三机九节点主网与三个配网并网点（PCC）。慢层每 2 s 集中派单，快层每 1 s 执行。</p></div>
+  <button type="button" class="print-button" id="print">打印全部图</button>
+</header>
+<nav class="controls" aria-label="图示视图">
+  <div role="tablist" aria-label="算法结构">
+    <button type="button" role="tab" id="run-tab" aria-selected="true" aria-controls="runtime">运行闭环</button>
+    <button type="button" role="tab" id="train-tab" aria-selected="false" aria-controls="training">成对 PPO 训练</button>
+    <button type="button" role="tab" id="net-tab" aria-selected="false" aria-controls="networks">策略网络</button>
+  </div>
+  <a class="tap" href="#details">实现细节</a>
+</nav>
+<noscript><p class="no-script">运行顺序为已到观测 → 集中分配 → 三站执行 → PCC 计量 → 主网频率。训练顺序为共同前缀 → A/B 独立物理分支 → 回报差 → 慢层更新。三张图均在下方。</p></noscript>
+
+<section class="panel" id="runtime" role="tabpanel" aria-labelledby="run-tab">
+<figure aria-labelledby="run-title" aria-describedby="runtime-caption">
+  <div class="figure-title">
+    <h2 id="run-title">集中派单与三站本地执行</h2>
+    <div class="legend" aria-label="连线说明"><span><i class="swatch" aria-hidden="true"></i>命令与执行</span><span><i class="swatch measure" aria-hidden="true"></i>实测与反馈</span></div>
+  </div>
+  <div class="diagram run-flow" id="run-diagram">
+    <canvas aria-hidden="true"></canvas>
+    <article class="node" data-node="obs"><h3>到达决策点的观测</h3><p>最近已到三站快报、最近完整窗的实交与欠交，以及 Bus 8 已测频差。</p></article>
+    <article class="node control-node" data-node="master"><span class="metric">慢层 · 每 2 s</span><h3>集中策略选优先站</h3><p>同一网络逐站打分，在可行候选中选择优先站。无法转移时采用比例分配。</p></article>
+    <article class="node control-node" data-node="cmd"><h3>三站请求 → 命令队列</h3><p>请求总量取下垂需求与总可用容量的小值。新命令从下一快拍起保持两拍。</p></article>
+
+    <article class="node station" data-node="port34">
+      <div class="station-title"><h3>IEEE 34</h3><span>并网于 Bus 8</span></div>
+      <div class="local"><p>本地相图、有效目标、频差与时钟</p><div class="device-route"><span>储能策略</span><i aria-label="先于">→</i><span>光伏策略</span></div><p class="meter-tag">OpenDSS 执行设备联合动作</p></div>
+    </article>
+    <article class="node station" data-node="port13">
+      <div class="station-title"><h3>IEEE 13</h3><span>并网于 Bus 6</span></div>
+      <div class="local"><p>本地相图、有效目标、频差与时钟</p><div class="device-route"><span>储能策略</span><i aria-label="先于">→</i><span>光伏策略</span></div><p class="meter-tag">OpenDSS 执行设备联合动作</p></div>
+    </article>
+    <article class="node station" data-node="port37">
+      <div class="station-title"><h3>IEEE 37</h3><span>并网于 Bus 5</span></div>
+      <div class="local"><p>本地相图、有效目标、频差与时钟</p><div class="device-route"><span>储能策略</span><i aria-label="先于">→</i><span>光伏策略</span></div><p class="meter-tag">OpenDSS 执行设备联合动作</p></div>
+    </article>
+
+    <article class="node plant-node" data-node="meter"><h3>三个 PCC 分别计量</h3><p>记录有功、无功、相对基线的实交与设备实发。快报同时携带下一拍可用能力。</p></article>
+    <article class="node plant-node" data-node="grid"><span class="metric">IEEE 9 · Simulink</span><h3>主网接收三路 ΔP、ΔQ</h3><p>将已到的各站功率增量写回对应端口，推进三机电力系统。</p></article>
+    <article class="node plant-node" data-node="hz"><h3>Bus 8 频率计</h3><p>每 0.2 s 采样。控制器读取早于决策时刻的样本，计算相对有载参考的频差。</p></article>
+  </div>
+  <figcaption id="runtime-caption"><strong>快层每 1 s 决策。</strong>三站共用一套储能和一套光伏策略参数，均已冻结。先抽取合法储能档位，再从与该档位相容的光伏动作中抽样。请求可能改变设备选择概率，实交由电路求解。</figcaption>
+</figure>
+</section>
+
+<section class="panel" id="training" role="tabpanel" aria-labelledby="train-tab">
+<figure aria-labelledby="train-title" aria-describedby="training-caption">
+  <div class="figure-title"><h2 id="train-title">一次慢层干预的成对 PPO 更新</h2><div class="legend"><span><i class="swatch" aria-hidden="true"></i>采样与优化</span><span><i class="swatch measure" aria-hidden="true"></i>原生分支回报</span></div></div>
+  <div class="diagram train-flow" id="train-diagram">
+    <canvas aria-hidden="true"></canvas>
+    <article class="node" data-node="seed"><h3>两套原生仿真从同一起点运行</h3><p>同一父权重、初态、扰动与随机流。核对焦点生效前的设备、PCC 与主网频率前缀。</p></article>
+    <article class="node control-node" data-node="focus"><h3>选定一个可干预慢窗</h3><p>从脉冲后预选的首个或第二个慢决策起，遇到需求 ≥ 1 kW 且至少两种合法分配的首窗。</p></article>
+    <article class="node control-node" data-node="armA"><h3><span class="branch-id">A</span>常规慢层随机流</h3><p>在焦点按当前策略抽样并实际派单。沿本支状态运行至 44 s，计算折扣余程回报 <span class="formula">G<sub>A</sub></span>。</p></article>
+    <article class="node control-node" data-node="armB"><h3><span class="branch-id">B</span>独立的焦点随机数</h3><p>仅在焦点从同一动作分布独立抽样，选择可能与 A 相同。实际运行本支，计算 <span class="formula">G<sub>B</sub></span>。</p></article>
+    <article class="node joined" data-node="credit"><h3>按实际执行轨迹计算慢层优势</h3>
+      <div class="credit-content"><div><p><strong>完整方法的焦点窗</strong></p><p>A 支用 <span class="formula">G<sub>A</sub> − G<sub>B</sub></span>，B 支用 <span class="formula">G<sub>B</sub> − G<sub>A</sub></span>。</p></div>
+      <div><p><strong>其余慢窗</strong></p><p>各支使用本窗起的 <span class="formula">G − V<sub>old</sub></span>。没有合格焦点时，整对都按此更新。</p></div></div>
+    </article>
+    <article class="node control-node" data-node="update"><h3>合并两支样本，更新慢层 actor 与 critic</h3><p>Actor 使用截断 PPO，critic 在所有慢窗拟合各支的实际 <span class="formula">G</span>。每对做 4 轮 Adam 更新，储能与光伏的 actor、critic 均冻结。</p></article>
+  </div>
+  <figcaption id="training-caption"><strong>回报来自物理轨迹。</strong>按实际生效的请求计入各站正欠交，按对应主网接收窗计入绝对频差，并计及释放段至 44 s。两支后续沿自己的状态决策，继续共享按时刻和角色索引的随机数。</figcaption>
+</figure>
+</section>
+
+<section class="panel" id="networks" role="tabpanel" aria-labelledby="net-tab">
+<figure aria-labelledby="net-title">
+  <div class="figure-title"><h2 id="net-title">策略网络与参数共享</h2></div>
+  <div class="network-sheet">
+    <section class="network-band" aria-label="集中慢层的两个网络">
+      <div class="band-head"><h3>慢层 actor 与 critic</h3><p>同一组观测按站排成 3 行，每行 23 维。两张网络使用独立参数，一起更新。</p></div>
+      <div class="layer-row" aria-label="慢层策略网络">
+        <div class="layer"><strong>Actor 输入</strong><small>三站观测逐行送入网络</small></div>
+        <div class="layer"><strong>共享 MLP　23 → 24 → 1</strong><small>每站生成一个优先分数</small></div>
+        <div class="layer"><strong>3 个站点 logit + 常数 0</strong><small>末项代表强制比例分配</small></div>
+        <div class="layer end"><strong>掩码 → 优先项</strong><small>训练时抽样；评估选最高分可行项</small></div>
+      </div>
+      <div class="layer-row" aria-label="慢层价值网络">
+        <div class="layer"><strong>Critic 输入</strong><small>同一组观测及有效站掩码</small></div>
+        <div class="layer"><strong>嵌入 MLP　23 → 24 → 16</strong><small>按站编码，与 actor 参数独立</small></div>
+        <div class="layer"><strong>有效站均值 + log(1+n)</strong><small>16 维池化，拼接有效站数项</small></div>
+        <div class="layer end"><strong>MLP　17 → 24 → 1</strong><small>标量状态价值 V，训练时拟合回报</small></div>
+      </div>
+    </section>
+    <section class="network-band" aria-label="站内快层图网络">
+      <div class="band-head"><h3>快层图网络 GraphReadout</h3><p>储能、光伏各自的 actor 和 critic 都采用下图结构。四个头参数独立，同一头跨三站共享。</p></div>
+      <div class="layer-row" aria-label="每个快层头的图编码与读出">
+        <div class="layer"><strong>每个相节点 18 维</strong><small>静态电气与设备特征、动态观测、有效目标</small></div>
+        <div class="layer"><strong>节点嵌入　18 → 16</strong><small>线性映射后作 tanh 激活</small></div>
+        <div class="layer"><strong>三路电气邻接消息</strong><small>导纳实部、虚部、幅值三路邻居与自身拼接，64 → 16</small></div>
+        <div class="layer readout"><strong>拼接成 38 维读出</strong><small>设备池均值 16 + 全站节点均值 16 + 上下文 6</small></div>
+      </div>
+      <p class="output-label">↓ 各头以自身的 38 维读出送入输出 MLP</p>
+      <div class="heads">
+        <div><strong>储能</strong>actor　38 → 24 → 3 个档位 logit<br>critic　38 → 24 → 1 个价值</div>
+        <div><strong>光伏</strong>actor　38 → 24 → 2 个档位 logit<br>critic　38 → 24 → 1 个价值</div>
+      </div>
+    </section>
+  </div>
+  <figcaption><strong>训练边界。</strong>联合开发阶段曾更新慢层、储能和光伏策略。本轮从该检查点初始化，只优化慢层 actor 和 critic。冻结快层在运行时仅调用 actor，按安全掩码抽取动作。</figcaption>
+</figure>
+</section>
+
+<section class="notes" id="details" aria-labelledby="detail-title">
+<h2 id="detail-title">读图与实现细节</h2>
+<details><summary>慢层输入、守恒分配与消息时钟</summary><div class="detail-body">
+<p>每站 23 维特征包含已到的 PCC 有功与无功、实交、可用功率、爬坡、约束标志、已生效目标、设备实发及上一完整两拍的平均实交和正欠交。附加报告时钟、下垂需求和频差。慢层 actor 共用逐站打分网络；critic 对有效站的嵌入求均值并纳入站数。</p>
+<p>每站先分到与容量成比例的份额。优先站向其可行最大份额移动一半，其他站按比例等量扣回。总下垂需求不超过 0.05 kW 时请求归零。容量受已报可用功率、上次实交和爬坡共同限制。</p>
+<p>站报在保持段末采样并有 0.1 s 传输延迟。第 <em>k</em> 拍慢层读取最新已到的 <em>k−2</em> 拍快报；历史特征另取最近两拍都已到齐的命令窗。各站在 <em>k+1</em>、<em>k+2</em> 两拍执行新目标。主网端只写入已到的 PCC 增量。</p>
+</div></details>
+<details><summary>设备策略、相节点图与安全掩码</summary><div class="detail-body">
+<p>每站相节点含 18 维特征，包括电压、相功率、储能 SOC、设备实发和该站目标。图边来自线路与变压器的复导纳。图网络汇聚邻居、设备节点和整站节点，再拼接 6 维上下文，即目标、频差与 4 个命令时钟特征。</p>
+<p>储能候选为 0、4、8 kW，光伏候选为 0、2 kW。枚举库不代表当拍可执行功率。OpenDSS 候选审查、可用角色、场景储能限额和目标是否为正先限定联合动作；光伏掩码还取决于已选储能档位。快层按回合种子、快拍、站点、角色取随机数。</p>
+<p>正式主面板中，种子 39023 的工况 0006 比较完整方法与同信息规则时，设备动作首先在 IEEE 13 有别，Bus 8 频率到 38.2 s 才首次分岔。该对照的共同最低点在 25.6 s。</p>
+</div></details>
+<details><summary>四个部署方法与训练来源</summary><div class="detail-body">
+<dl class="arm-list"><dt>完整方法</dt><dd>慢层读取实交和欠交，焦点用两支真实回报差。</dd>
+<dt>普通 PPO</dt><dd>使用相同的两支采样与输入，所有慢窗都用本支 <span class="formula">G − V<sub>old</sub></span>。</dd>
+<dt>屏蔽交付输入</dt><dd>保留成对更新；在慢层显式输入中用初始 PCC 功率并屏蔽直接交付、设备实发和短缺。物理能力上限与安全掩码继续有效。</dd>
+<dt>同信息规则</dt><dd>按上次实交和短缺在相同可行分配中打分。规则慢层不做学习更新，使用同一快层。</dd></dl>
+<p>三种学习方法均从同一联合开发检查点初始化，每种方法各用 3 个种子、每种子 128 个训练对。焦点两支抽到同一项仍保留，按轨迹核验同结果。正式评估中，学习型慢层选可行项的最高分，快层仍按对齐的随机数采样。</p>
+</div></details>
+<details><summary>对应源码与早期容量模型</summary><div class="detail-body">
+<p>正式三馈线运行版本 <code>8147cd9d</code>。以下为本仓相对路径，可与本页一起离线查阅。</p>
+<ul><li><a href="../../../research/lfc_dual_pcc/unified_marl.py">集中分配与本地执行</a>，<a href="../../../research/lfc_dual_pcc/clock_graph.py">因果消息与图策略读出</a>，<a href="../../../research/lfc_dual_pcc/phase_graph.py">相节点与电气邻接</a>。</li>
+<li><a href="../../../research/lfc_dual_pcc/three_ports.py">三处物理端口</a>，<a href="../../../research/lfc_dual_pcc/case_a_runtime.py">主网与 OpenDSS 交换顺序</a>。</li>
+<li><a href="../../../research/lfc_dual_pcc/run_study.py">原生 A/B 运行入口</a>，<a href="../../../research/lfc_dual_pcc/paired_policy.py">焦点抽样与成对更新</a>，<a href="../../../research/lfc_dual_pcc/study_policy.py">规则、屏蔽和快层随机数</a>，<a href="../../../research/lfc_dual_pcc/study_design.json">登记预算</a>。</li></ul>
+<p>早期降阶容量模型在双站场景中用一个集中分配器，在三站场景中由本地策略申报、统一出清。上图的三异构馈线实验由单一慢层策略给三站派单。三站共享设备模型参数，各自在本地相图上执行。</p>
+</div></details>
+</section>
+</main>
+<script>
+(() => {
+  'use strict';
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  const panels = tabs.map(tab => document.getElementById(tab.getAttribute('aria-controls')));
+  const figures = [...document.querySelectorAll('.diagram')];
+  let active = 0;
+  function setTab(index, focus = false) {
+    active = index;
+    tabs.forEach((tab, no) => {
+      tab.setAttribute('aria-selected', String(no === index));
+      tab.tabIndex = no === index ? 0 : -1;
+      panels[no].hidden = no !== index;
+    });
+    if (focus) tabs[index].focus();
+    paintAll();
+  }
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => setTab(index));
+    tab.addEventListener('keydown', event => {
+      const target = { ArrowLeft:(index + tabs.length - 1) % tabs.length, ArrowRight:(index + 1) % tabs.length, Home:0, End:tabs.length-1 }[event.key];
+      if (target !== undefined) { event.preventDefault(); setTab(target, true); }
+    });
+  });
+  function paint(diagram) {
+    const bounds = diagram.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    const canvas = diagram.querySelector('canvas');
+    const scale = Math.max(2, Math.min(3, window.devicePixelRatio || 1));
+    canvas.width = Math.round(bounds.width * scale);
+    canvas.height = Math.round(bounds.height * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.scale(canvas.width / bounds.width, canvas.height / bounds.height);
+    const nodes = {};
+    diagram.querySelectorAll('[data-node]').forEach(item => {
+      const r = item.getBoundingClientRect();
+      nodes[item.dataset.node] = {l:r.left-bounds.left, r:r.right-bounds.left, t:r.top-bounds.top, b:r.bottom-bounds.top,
+        x:(r.left+r.right)/2-bounds.left, y:(r.top+r.bottom)/2-bounds.top};
+    });
+    const style = getComputedStyle(diagram);
+    const blue = style.getPropertyValue('--blue').trim(), teal = style.getPropertyValue('--teal').trim();
+    const anchor = (n, side) => ({l:[n.l,n.y], r:[n.r,n.y], t:[n.x,n.t], b:[n.x,n.b]})[side];
+    function wire(points, measured = false, arrow = true) {
+      const clean = points.filter((p,i) => !i || p[0] !== points[i-1][0] || p[1] !== points[i-1][1]);
+      if (clean.length < 2) return;
+      const color = measured ? teal : blue;
+      ctx.save(); ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 1.65;
+      ctx.lineJoin = 'round'; ctx.setLineDash(measured ? [5,3] : []);
+      clean.forEach(([x,y],i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y)); ctx.stroke();
+      if (arrow) {
+        const e = clean[clean.length-1], prev = clean[clean.length-2];
+        const theta = Math.atan2(e[1]-prev[1],e[0]-prev[0]);
+        ctx.translate(e[0],e[1]);ctx.rotate(theta);ctx.fillStyle=color;ctx.beginPath();
+        ctx.moveTo(0,0);ctx.lineTo(-7,-3.3);ctx.lineTo(-7,3.3);ctx.closePath();ctx.fill();
+      }
+      ctx.restore();
+    }
+    function dot(x,y,measured = false) {
+      ctx.fillStyle=measured?teal:blue;ctx.beginPath();ctx.arc(x,y,2.8,0,2*Math.PI);ctx.fill();
+    }
+    function straight(a,sideA,b,sideB,measured=false) {
+      wire([anchor(a,sideA),anchor(b,sideB)],measured);
+    }
+    function horizontal(n1,n2,measured=false){straight(n1,'r',n2,'l',measured);}
+    function vertical(n1,n2,measured=false){straight(n1,'b',n2,'t',measured);}
+    function fan(source, branches, narrow) {
+      if (narrow) {
+        const x=branches[0].l-13, y=source.b+(branches[0].t-source.b)/2;
+        wire([anchor(source,'b'),[source.x,y],[x,y],[x,branches[branches.length-1].y]],false,false);
+        branches.forEach(n=>{wire([[x,n.y],anchor(n,'l')]);dot(x,n.y);});
+      } else {
+        const y=(source.b+branches[0].t)/2;
+        wire([anchor(source,'b'),[source.x,y]],false,false);
+        wire([[Math.min(source.x,...branches.map(n=>n.x)),y],[Math.max(source.x,...branches.map(n=>n.x)),y]],false,false);
+        branches.forEach(n=>{wire([[n.x,y],anchor(n,'t')]);dot(n.x,y);});
+      }
+    }
+    function collect(branches,target,narrow) {
+      const last=branches[branches.length-1];
+      if (narrow) {
+        const x=last.r+13, y=(last.b+target.t)/2;
+        branches.forEach(n=>{wire([anchor(n,'r'),[x,n.y]],true,false);dot(x,n.y,true);});
+        wire([[x,branches[0].y],[x,y],[target.x,y],anchor(target,'t')],true);
+      } else {
+        const y=(last.b+target.t)/2;
+        branches.forEach(n=>{wire([anchor(n,'b'),[n.x,y]],true,false);dot(n.x,y,true);});
+        wire([[Math.min(target.x,...branches.map(n=>n.x)),y],[Math.max(target.x,...branches.map(n=>n.x)),y]],true,false);
+        wire([[target.x,y],anchor(target,'t')],true);
+      }
+    }
+    if (diagram.id === 'run-diagram') {
+      const {obs,master,cmd,port34,port13,port37,meter,grid,hz}=nodes;
+      const compact=Math.abs(obs.x-master.x)<3, stations=[port34,port13,port37];
+      if(compact){vertical(obs,master);vertical(master,cmd);}else{horizontal(obs,master);horizontal(master,cmd);}
+      fan(cmd,stations,compact);collect(stations,meter,compact);
+      if(compact){vertical(meter,grid,true);vertical(grid,hz,true);}else{horizontal(meter,grid,true);horizontal(grid,hz,true);}
+      const left=compact?7:12, right=bounds.width-(compact?7:12), cap=compact?8:13;
+      wire([anchor(meter,'l'),[left,meter.y],[left,obs.y],anchor(obs,'l')],true);
+      wire([anchor(hz,'r'),[right,hz.y],[right,cap],[obs.x,cap],anchor(obs,'t')],true);
+    } else {
+      const {seed,focus,armA,armB,credit,update}=nodes;
+      const compact=Math.abs(seed.x-focus.x)<3;
+      if(compact)vertical(seed,focus);else horizontal(seed,focus);
+      fan(focus,[armA,armB],compact);collect([armA,armB],credit,compact);vertical(credit,update);
+    }
+  }
+  function paintAll(){figures.forEach(paint);}
+  setTab(0);
+  if ('ResizeObserver' in window) {
+    const ro=new ResizeObserver(paintAll);figures.forEach(f=>ro.observe(f));
+  }
+  window.addEventListener('resize',paintAll);
+  if (document.fonts) document.fonts.ready.then(paintAll);
+  const mediaRules=[...document.styleSheets[0].cssRules].filter(rule=>rule.media);
+  const narrowRules=mediaRules.find(rule=>rule.media.mediaText.startsWith('screen and'));
+  const paperRules=mediaRules.find(rule=>rule.media.mediaText==='print');
+  const narrowMedia=narrowRules.media.mediaText;
+  let beforeDetails=null;
+  function preparePrint(){
+    if(beforeDetails) return;
+    // Chromium can emit beforeprint under screen styling. Apply the exact paper
+    // grid now so canvas anchors use the same geometry that the PDF will use.
+    narrowRules.media.mediaText='not all';
+    paperRules.media.mediaText='all';
+    beforeDetails=[...document.querySelectorAll('details')].map(d=>[d,d.open]);
+    beforeDetails.forEach(([d])=>{d.open=true;});panels.forEach(p=>{p.hidden=false;});paintAll();
+  }
+  function restore(){
+    if(!beforeDetails) return;
+    paperRules.media.mediaText='print';
+    narrowRules.media.mediaText=narrowMedia;
+    beforeDetails.forEach(([d,open])=>{d.open=open;});beforeDetails=null;setTab(active);
+  }
+  window.addEventListener('beforeprint',preparePrint);window.addEventListener('afterprint',restore);
+  window.matchMedia('print').addEventListener('change',()=>requestAnimationFrame(paintAll));
+  document.getElementById('print').addEventListener('click',()=>window.print());
+})();
+</script>
+</body>
+</html>
