@@ -6,6 +6,7 @@ import yaml
 from utils.config_pipeline import ConfigLoader, leaves, parse_assignments
 from utils.config_validation import ConfigError
 from utils.entrypoint_preflight import require_preflight, uses_marl_preflight
+from utils.plugin_registry import load_plugin_module
 
 
 def main(argv=None, *, default_env=None):
@@ -18,12 +19,21 @@ def main(argv=None, *, default_env=None):
     parser.add_argument("--env-config", "--env_config", dest="env_config")
     parser.add_argument("--system", dest="system_ref")
     parser.add_argument("--set", action="append", default=[], metavar="PATH=VALUE")
+    parser.add_argument(
+        "--plugin",
+        action="append",
+        default=[],
+        metavar="MODULE[:FUNC]",
+        help="加载外部科研算法插件模块（不修改平台源码）",
+    )
     parser.add_argument("--print-config", action="store_true")
     parser.add_argument("--validate-config", action="store_true")
     parser.add_argument("--explain", metavar="PATH")
     parser.add_argument("--save-config", metavar="PATH")
     args, legacy = parser.parse_known_args(argv)
     try:
+        for plugin_spec in args.plugin:
+            load_plugin_module(plugin_spec)
         options = {
             key: getattr(args, key)
             for key in (
