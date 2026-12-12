@@ -210,6 +210,8 @@ def trace_header(core, frames):
     # Keep input content bound across clean directories and across machines.
     del resolved_env["dss_folder"]
     del resolved_env["data"]["path"]
+    if resolved_env.get("voltage_basis") == "phase_to_neutral":
+        del resolved_env["voltage_basis"]
     mapping = {
         name: core.dataset.group_for(name, core.config.data.load_groups)
         for name in core.circuit.loads

@@ -139,6 +139,7 @@ class DeviceControlEnv(gym.Env):
         self.dss_folder_path, self.dss_file = str(system.resolve()), cfg.dss_file
         self.horizon = cfg.max_episode_steps
         self.divergence_penalty = getattr(cfg, "divergence_penalty", 10000.0)
+        self.voltage_basis = getattr(cfg, "voltage_basis", "phase_to_neutral")
         self._diverged = False
         self.reg_act_num, self.bat_act_num, self.pv_act_num = (
             cfg.reg_act_num,
@@ -418,7 +419,8 @@ class DeviceControlEnv(gym.Env):
         kind, name = self._agent_devices()[index]
         seed, neighborhood = self._local_neighborhoods()[index]
         voltages = self.physical_state.voltages_pu
-        own = [voltages.get(seed, {}).get(phase, 0.0) for phase in (1, 2, 3)]
+        slots = (12, 23, 31) if self.voltage_basis == "line_to_line" else (1, 2, 3)
+        own = [voltages.get(seed, {}).get(phase, 0.0) for phase in slots]
         values = np.concatenate(
             [
                 np.asarray(list(voltages.get(bus, {}).values()))
@@ -706,7 +708,10 @@ class DeviceControlEnv(gym.Env):
         return values
 
     def _observe(self):
-        self.physical_state = self.circuit.read_state(light=self._light_state_read)
+        self.physical_state = self.circuit.read_state(
+            light=self._light_state_read,
+            voltage_basis=self.voltage_basis,
+        )
         powers = {n.lower(): v for n, v in self.physical_state.injections.items()}
         self.obs = {
             "bus_voltages": {
@@ -794,17 +799,24 @@ class DeviceControlEnv(gym.Env):
                     "winding": reg.tap_winding,
                 }
         digest = sha256(json.dumps(schema, sort_keys=True).encode()).hexdigest()
+        ll_labels = {12: "ab", 23: "bc", 31: "ca"}
+
+        def _v_name(bus, key):
+            if self.voltage_basis == "line_to_line":
+                return f"bus.{bus}.ll_{ll_labels.get(key, key)}.voltage_pu"
+            return f"bus.{bus}.phase{key}.voltage_pu"
+
         observation_schema = []
         if self._obs_buses is None:
             for bus, phases in self.physical_state.voltages_pu.items():
                 observation_schema.extend(
-                    f"bus.{bus}.phase{phase}.voltage_pu" for phase in phases
+                    _v_name(bus, phase) for phase in phases
                 )
         else:
             for bus in self._obs_buses:
                 phases = self.physical_state.voltages_pu.get(bus, {})
                 observation_schema.extend(
-                    f"bus.{bus}.phase{phase}.voltage_pu" for phase in phases
+                    _v_name(bus, phase) for phase in phases
                 )
             observation_schema += [
                 "bus.voltage_stat.min_pu",
@@ -848,6 +860,7 @@ class DeviceControlEnv(gym.Env):
                 } if getattr(self.config, "smartds_series", None) else None
             ),
             "task": type(self.config).__name__,
+            "voltage_basis": self.voltage_basis,
             "observation_mode": self.observation_mode,
             "local_observation_schema": (
                 self.local_observation_schema()
@@ -927,11 +940,12 @@ class DeviceControlEnv(gym.Env):
             "power_loss_kvar": float(self.circuit.total_loss()[1]),
             "total_power_kw": float(-self.circuit.total_power()[0]),
             "total_power_kvar": float(-self.circuit.total_power()[1]),
+            "voltage_basis": self.voltage_basis,
             "voltage_violation_count": count,
             "voltage_violations_per_bus": buses / max(len(self.all_bus_names), 1),
             "voltage_violation_rate": count / max(len(phases), 1),
-            "voltage_min_pu": float(min(phases)),
-            "voltage_max_pu": float(max(phases)),
+            "voltage_min_pu": float(min(phases)) if phases else 0.0,
+            "voltage_max_pu": float(max(phases)) if phases else 0.0,
             "battery_charge_kw": sum(max(-p, 0) for p in storage),
             "battery_discharge_kw": sum(max(p, 0) for p in storage),
             "power_loss_ratio": self.obs["power_loss_ratio"],

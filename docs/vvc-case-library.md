@@ -109,6 +109,23 @@ LineCode 热限，400 A 是软件默认读数，来源明确的过载计数保�
 南洋 `report.json` 的 SHA-256 为
 `60fe7701eab29dfd506f8f6de010bb47fe93a6c5d7cb0e90985c6176da2b11ff`。
 
+## 电压口径（`voltage_basis`）与能力分层矩阵
+
+`VVCConfig` 与共享执行层 `DSSSession.read_state` 支持配置 `env.voltage_basis`：
+
+- `phase_to_neutral`（默认）：逐相节点相电压标幺值（`1/2/3`），与所有既有配置和参考轨迹逐字节一致。
+- `line_to_line`：按母线复数相量差 `|V_a - V_b| / (sqrt(3) * kVBase)` 计算 AB/BC/CA 线间标幺电压（键 `12/23/31`，`observation_schema` 独立标注为 `ll_ab/ll_bc/ll_ca` 并自动生成独立 `observation_schema_sha256`，防止与相电压 checkpoint 混用），满足 IEEE 37 等 Delta / Open-Delta 馈线的合规计量要求。
+
+下表按 L1–L4 分层诚实区分已验收与未验收边界（不把静态加载或短训冒烟等同于留出有效）：
+
+| 算例 | 电压口径 | L1 加载/潮流 | L2 动作物理回归 | L3 短训冒烟 | L4 独立留出 |
+| --- | --- | --- | --- | --- | --- |
+| IEEE 13 | `phase_to_neutral` | 已验 | 已验 | 已验 | 仅冒烟，不作科研基准 |
+| IEEE 34 | `phase_to_neutral` | 已验 | 已验（24 步参考轨迹锁零偏差） | 已验 | 待独立研究仓完成 |
+| IEEE 123 | `phase_to_neutral` | 已验 | 已验（126 条线路无来源可核热限，400 A 默认值不作过载判据） | 已验（24 步 HAPPO 冒烟） | 待独立研究仓完成 |
+| IEEE 37 | `line_to_line` | 需外部公开原件 | 平台线间电压口径已验（含 Delta 浮地单测） | 需外部公开原件 | 未验收 |
+| Baran–Wu 69 | `phase_to_neutral` | 需外部 MATPOWER 转换 | 需外部转换与叠加层 | 未验收（尚无原生动态场景） | 未验收 |
+
 ## 集成边界
 
 现有 `34Bus`／`123Bus` 默认入口继续供既有实验使用。独立场景的底板路径、

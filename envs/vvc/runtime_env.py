@@ -23,11 +23,12 @@ class Env(DeviceControlEnv):
 
     def _reward(self, capdiff, regdiff, soc_err, dis_err, pvdiff):
         c = self.config
-        # 保留旧VVC的逐母线最差相上下界越限定义；真实失电相不被过滤。
+        # 保留旧VVC的逐母线最差相上下界越限定义；真实失电相不被过滤，仅跳过无读数母线（如线间口径下的单相母线）。
         violations = {
             name: min(0, c.voltage_max - max(values))
             + min(0, min(values) - c.voltage_min)
             for name, values in self.obs["bus_voltages"].items()
+            if values
         }
         voltage = sum(violations.values())
         power = -c.power_w * min(1, max(0, self.obs["power_loss_ratio"]))
