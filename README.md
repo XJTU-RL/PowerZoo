@@ -81,6 +81,8 @@ python scripts/train_centralized.py --config configs/experiments/vvc_13bus_smoke
 - **外部算法插件接入**：独立科研仓可通过 `python scripts/train.py --config <yaml> --plugin my_study.plugin:register` 在不修改平台主线源码的前提下注册自定义 Runner 与 Wrapper（`envs/powergrid/wrappers/`、`envs/powergrid/parallel_adapter.py`、`envs/powergrid/multi_session.py`）。
 - **版本与变更记录**：见 [CHANGELOG.md](CHANGELOG.md)。
 
+下一阶段的目录迁移、性能基线与实施顺序见[智能体训练与评估平台蓝图](docs/platform-blueprint.md)。
+
 ## 引用
 
 如果在研究中使用 PowerZoo，请引用 [Zheng 等，IEEE Transactions on Smart Grid](https://doi.org/10.1109/TSG.2025.3540416)：
