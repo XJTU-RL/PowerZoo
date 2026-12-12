@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Removed
+- 继续 #83 的清理，移除退役 QMIX 实现 `algorithms.actors.m_Qmix`、`models.policy_models.{m_qmix_policy,qmix_mlp_policy}` 及其专用的 `utils.{mlp_buffer,popart,segment_tree}`。直接导入这些旧模块的外部实验请固定旧提交，或迁移到 [QMIX/VDN 公共入口](docs/discrete-marl-vvc.md)。现役 Q 网络、混合器和配置保留。
+- 清除没有对应 Git 索引项的五条历史子模块声明。原生 DSS 仍由 Python 依赖提供。
+
 ## [1.1.0] - Research-Ready Platform & Cross-Platform Parity
 
 ### Added

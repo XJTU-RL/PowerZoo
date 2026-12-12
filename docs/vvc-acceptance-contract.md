@@ -33,8 +33,8 @@ Python 调用使用 `utils.capabilities.discover_capabilities()` 查询声明，
 | 检查点与评估 | `policy_reload` 用于恢复策略，`training_resume` 表示有训练续跑入口。独立评估需要分开的 validation 工况和 checkpoint 物理绑定。CBESS 的新格式支持在 train 检查点上回放事先指定摘要的 validation 剖面包。包摘要和划分校验不代替训练/验证日及内容去重的验收证据。 |
 
 当前能力声明覆盖 VVC、DSR 和 CBESS 中表列的入口。其它已注册环境在发现结果中保留其交互类型，
-预检对未声明的环境/算法组合给出明确错误。主线旧 QMIX 显示为未接入公共八节配置。
-算法分支可在合入时为各自真实入口补声明，随后接入同一预检函数。
+预检对未声明的环境/算法组合给出明确错误。离散 VVC 的 QMIX/VDN 使用公共八节配置，
+由 [ValueDecompositionRunner](../runners/value_decomposition_runner.py) 执行。
 集中 CLI 对已声明的 VVC、DSR、CBESS 组合，在解析最终配置后、冻结数据前执行静态预检；
 VVC/DSR 以当前包装器的实际物理设备和空间复核后再构造集中控制适配器，CBESS 继续使用原生后端校验。
 没有集中能力声明的旧入口不受该接点限制。配置预检不代替检查点散列或运行期兼容性校验。
