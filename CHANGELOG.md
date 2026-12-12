@@ -4,12 +4,23 @@
 
 ## [Unreleased]
 
+## [1.1.0] - Research-Ready Platform & Cross-Platform Parity
+
 ### Added
-- 明确平台开发与科研解耦架构：`docs/platform-development-guide.md` 与架构守卫测试 `tests/test_platform_decoupling.py`（禁止平台核心包反向导入 `research/`、禁止公共实验配置含本机绝对路径）。
-- 打包边界收敛：`setup.py` 通过 `find_packages(exclude=...)` 排除 `tests`、`templates`、`research`、`archive` 等非平台运行时目录，并在 `extras_require` 新增 `pettingzoo` 可选依赖组。
+- **独立进程统一回放与物理账本 CLI（`scripts/eval.py`、`utils/eval_replay.py`）**：支持 On-Policy / Off-Policy / Value-Decomposition（QMIX/VDN）/ 集中式 SB3 / 顺序独立 PPO（Stackelberg）全族冻结权重独立重放与基线配对对照（`hold`/`all_low`/`all_high`），严格验证参数摘要不变并导出结构化 JSON/CSV 物理账本。
+- **通用 PettingZoo Parallel 适配器与科研可组合 Wrapper 原语**：泛化 `envs/powergrid/parallel_adapter.py`（`PowerGridParallelAdapter`），并新增 `envs/powergrid/wrappers/`（`TelemetryDelayWrapper`、`LocalGraphObservationWrapper`、`ActionMaskWrapper`、`CustomRewardWrapper`）。
+- **外部算法/策略插件钩子**：新增 `utils/plugin_registry.py` 与 `scripts/train.py --plugin <module:factory>`，支持独立科研仓无需分叉主线即可接入自定义 Runner/策略。
+- **纯 OpenDSS 多馈线独立会话与精确快照/反事实分岔原语**：新增 `envs/powergrid/multi_session.py`（`MultiFeederSessionManager`、`capture_snapshot`/`restore_snapshot`、`branch_counterfactual`），实现多异构馈线隔离与 `atol=1e-7` 精确状态复原。
+- **线间电压口径与算例库能力分层**：`VVCConfig` 与 `DSSSession.read_state` 新增 `voltage_basis: phase_to_neutral | line_to_line`（按复数相量差 `|V_a - V_b|/(sqrt(3)*kVBase)` 计量 AB/BC/CA，服务 IEEE 37 等 Delta 馈线）；补齐 IEEE 123 L2/L3 回归、热限溯源声明与 `scenarios/vvc/cases.yaml` L1–L4 诚实边界。
+- **五大任务族契约对齐与跨平台分层 CI**：对齐 `vvc`/`smartgrid`/`dsr`/`district_dispatch`/`stackelberg` 的 `--validate-config`、掩码遵守与物理账本；升级 Windows/Linux 分层 PR 门禁并新增 Nightly PettingZoo 与规模基准矩阵（`.github/workflows/nightly-full-matrix.yml`）。
+- **独立科研仓脚手架模板与平台参考轨迹**：新增 `templates/research-study-template/` 与 `docs/case-studies/vvc-ieee34/` 24 步黄金参考及跨平台复验脚本。
+
+### Changed
+- **规模化热路径零偏差优化（`envs/powergrid/session.py`、`envs/powergrid/control_env.py`）**：在结构缓存中预缓存支路与注入元件有序清单，统一全网相电压单次批量读取（消除数千次 `SetActiveBus` 往返），去除 `element_info` 重复 `SetActiveElement`，使用 OpenDSS 原生 `Loads` 游标并在完整模式下复用已读负荷功率，保证与原有观测/物理量逐位等价。
+- **清理与边界收敛**：移除零引用历史 `runners/Qmix_runner.py` / `Qmix_base_runner.py`，建立 `scripts/README.md` 四层索引；`setup.py` 收敛打包边界并新增 `pettingzoo` extra。
 
 ### Fixed
-- Windows 原生跨平台基线修复：`.gitattributes` 对 `node_systems/**` 与 `scenarios/**` 启用 `-text` 保留跨平台精确字节与 SHA-256；`scripts/benchmark_scale.py` 与 `scripts/check_uk_mvlv.py` 改为跨平台条件导入 `resource` 并补充 Win32 峰值内存采集。
+- Windows 原生跨平台基线修复：`.gitattributes` 对 `node_systems/**` 与 `scenarios/**` 启用 `-text`；`envs/powergrid/scenario.py` 统一 LF 换行输出 `manifest.json`；`scripts/benchmark_scale.py` 与 `scripts/check_uk_mvlv.py` 补齐 Win32 峰值内存采集。
 
 ## [1.0.0] - Platform Baseline
 
