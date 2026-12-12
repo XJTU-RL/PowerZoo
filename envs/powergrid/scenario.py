@@ -158,7 +158,7 @@ def generate_dataset(output, config=None, steps=360):
                 }
             )
     (output / "manifest.json").write_text(
-        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
     return output / "manifest.json"
 
