@@ -47,7 +47,8 @@ let model,
   query = "";
 const scene = new Scene($("city"), $("motion"), hover, select);
 const isBus = (id) => model.devices[id].kind === "Bus";
-const title = (id) => (model.devices[id].switch ? "开关线" : names[model.devices[id].kind]);
+const title = (id) =>
+  model.devices[id].switch ? "开关线" : model.devices[id].profile || names[model.devices[id].kind];
 const firstP = (r) => r.powers?.[0][0];
 const peak = (r) => (r.currents_a?.length ? Math.max(...r.currents_a) : null);
 const minV = (r) => (Object.values(r.voltage).length ? Math.min(...Object.values(r.voltage)) : null);
@@ -105,7 +106,7 @@ async function run(op, args = {}) {
   busy = true;
   $("status").textContent = "求解中…";
   $("error").hidden = true;
-  $("case").disabled = true;
+  $("case").disabled = $("network").disabled = true;
   try {
     const data = await api({ op, token, version: frame?.version, ...args });
     if (op === "open") {
@@ -124,6 +125,7 @@ async function run(op, args = {}) {
     $("time").textContent =
       "T + " + num(frame.seconds / 3600, 0) + " h    ·    第 " + frame.version + " 帧";
     $("undo").disabled = !frame.undo;
+    updateSky();
     counts();
     if (page) show(page);
     document.body.dataset.frame = frame.version;
@@ -133,7 +135,9 @@ async function run(op, args = {}) {
     error(e.message);
   } finally {
     busy = false;
-    $("case").value = model?.wind ? "wind" : "base";
+    $("network").value = model?.network || "13Bus";
+    $("network").disabled = false;
+    $("case").value = model?.weather_bounds ? "hybrid" : model?.wind ? "wind" : "base";
     $("case").disabled = false;
   }
 }
@@ -152,6 +156,7 @@ function counts() {
 function hide() {
   page = key = "";
   panel.hidden = true;
+  scene.panelFit(false);
   scene.selected = null;
   scene.draw();
 }
@@ -161,6 +166,7 @@ function select(id, locate = false) {
     return;
   }
   key = id;
+  scene.panelFit(false);
   scene.selected = id;
   if (locate || scene.covered(id)) scene.focus(id);
   else scene.draw();
@@ -178,14 +184,19 @@ function show(which) {
     compare: "工况对比",
     scale: "全网负荷",
     detail: key,
+    sky: "风光与天气",
+    loads: "负荷分类",
   };
   $("panelHead").querySelector("strong").textContent = labels[page];
   const scroll = same ? panel.scrollTop : 0;
   panel.hidden = false;
+  scene.panelFit(["loads", "sky", "scale", "compare"].includes(which));
   const views = {
     list: () => list(false),
     issues: () => list(true),
     layers,
+    sky: climate,
+    loads,
     compare,
     scale: () => edit(all),
     detail,
@@ -217,7 +228,7 @@ function list(issues) {
   const search = $("find");
   function filter() {
     const results = ids.filter((id) =>
-      [id, title(id), ...(model.devices[id].parents || [])]
+      [id, title(id), names[model.devices[id].kind], ...(model.devices[id].parents || [])]
         .join(" ")
         .toLowerCase()
         .includes(search.value.trim().toLowerCase()),
@@ -245,6 +256,7 @@ function layers() {
       flow: "有功流向",
       green: "街区与景观",
       phase: "分相电压 · pu",
+      demand: "负荷类型与实际功率",
     })
       .map(
         ([k, label]) =>
@@ -293,6 +305,185 @@ function extreme(f, kind) {
   if (!valid.length) return;
   return kind === "voltage" ? Math.min(...valid) : Math.max(...valid);
 }
+const pv = "PVSystem.solar",
+  turbine = "Generator.wind";
+const output = (id, f = frame) => (f?.readings[id] ? -firstP(f.readings[id]) : null);
+const weatherIcon =
+  '<svg width="36" height="34" viewBox="0 0 42 37"><circle cx="16" cy="15" r="10" fill="#ffb439"/><path d="M16 0v3M1 15h3M5 4l3 3m19-3-3 3M1 25l5-3" stroke="#efa02f" stroke-width="2.6" stroke-linecap="round"/><path d="M14 32a7 7 0 0 1-1-14 10 10 0 0 1 19 1 6.5 6.5 0 0 1 1 13Z" fill="#a9dff3" stroke="#589cbc" stroke-width="1.4"/></svg>';
+function updateSky() {
+  const w = frame.weather;
+  $("sky").innerHTML =
+    weatherIcon +
+    (w
+      ? "<span>" +
+        num(w.sun, 0) +
+        " W/m² · " +
+        num(w.ambient, 1) +
+        " °C · " +
+        num(w.speed, 1) +
+        " m/s<small>光伏 " +
+        num(output(pv), 1) +
+        " kW　风电 " +
+        num(output(turbine), 1) +
+        " kW</small></span>"
+      : "<span>天气与电源<small>切换到风光工况</small></span>");
+}
+function gauge(amount, max) {
+  return '<meter min="0" max="' + max + '" value="' + Math.min(max, Math.max(0, amount)) + '"></meter>';
+}
+function energy(id) {
+  const d = model.devices[id];
+  return item(id) + gauge(output(id), d.kva);
+}
+function climate() {
+  const w = frame.weather;
+  if (!w) {
+    content.innerHTML =
+      "<p>当前工况未启用天气。切换后将在 " +
+      model.network +
+      ' 的独立副本中加入光伏和风机，重新从初始工况开始。</p><button class="primary" id="hybrid">开启风光与天气</button>';
+    $("hybrid").onclick = () => openCase("hybrid");
+    return;
+  }
+  const t = w.settings;
+  const inputs = [
+    ["sun", "辐照度", "W/m²", 10],
+    ["ambient", "环境温度", "°C", 1],
+    ["speed", "风速", "m/s", 0.1],
+    ["spread", "随机波动", "%", 1],
+  ];
+  const presets = {
+    晴朗: [960, 28, 5, 0],
+    多云: [410, 21, 8, 35],
+    大风: [650, 18, 14, 20],
+    夜间: [0, 16, 4, 0],
+  };
+  content.innerHTML =
+    '<div class="production">' +
+    energy(pv) +
+    energy(turbine) +
+    "</div>" +
+    '<p class="note">实际辐照度 ' +
+    num(w.sun, 0) +
+    " W/m² · 组件 " +
+    num(w.panel, 1) +
+    " °C · 风速 " +
+    num(w.speed, 1) +
+    " m/s</p>" +
+    '<div class="flex presets">' +
+    Object.keys(presets)
+      .map((p) => "<button>" + p + "</button>")
+      .join("") +
+    "</div>" +
+    inputs
+      .map(([key, label, unit, step]) => {
+        const [min, max] = model.weather_bounds[key];
+        return (
+          '<label class="weatherInput">' +
+          label +
+          " <small>" +
+          unit +
+          '</small><output id="' +
+          key +
+          'Value">' +
+          t[key] +
+          '</output><input id="' +
+          key +
+          '" type="range" min="' +
+          min +
+          '" max="' +
+          max +
+          '" step="' +
+          step +
+          '" value="' +
+          t[key] +
+          '"></label>'
+        );
+      })
+      .join("") +
+    '<div class="flex"><label for="seed">随机种子</label><input type="number" id="seed" min="0" max="999999" value="' +
+    t.seed +
+    '"></div>' +
+    '<label class="row">启用分时负荷与温度响应<input type="checkbox" id="schedule" ' +
+    (t.schedule ? "checked" : "") +
+    "></label>" +
+    '<button id="applyWeather" class="primary">预览天气</button>' +
+    '<p class="note">人工情景 · 滑块为中心值。波动 100% 时辐照度、气温、风速的扰动上限分别为 ±400 W/m²、±6 °C、±6 m/s。相同种子和时刻复用样本，单步才换样。无自动日照曲线。</p>';
+  for (const [id] of inputs) $(id).oninput = () => ($(id + "Value").textContent = $(id).value);
+  document.querySelectorAll(".presets button").forEach(
+    (btn) =>
+      (btn.onclick = () => {
+        inputs.forEach(([id], i) => {
+          $(id).value = presets[btn.textContent][i];
+          $(id).oninput();
+        });
+      }),
+  );
+  $("applyWeather").onclick = () =>
+    run("weather", {
+      ...Object.fromEntries(inputs.map(([id]) => [id, $(id).valueAsNumber])),
+      seed: $("seed").valueAsNumber,
+      schedule: $("schedule").checked,
+    });
+}
+function loads() {
+  const groups = {};
+  for (const [id, d] of Object.entries(model.devices)) {
+    if (!d.profile) continue;
+    (groups[d.profile] ??= []).push(id);
+  }
+  const total = (ids) => ids.reduce((s, id) => s + firstP(frame.readings[id]), 0);
+  content.innerHTML =
+    "<strong>实际用电　" +
+    num(frame.load, 1) +
+    ' kW</strong><p class="note">按馈线内相对铭牌功率假设用途，保留原生负荷模型。类别倍率会覆盖该组的单台倍率。</p>' +
+    (frame.weather?.settings.schedule
+      ? "<p>示例时刻 " + ((12 + frame.weather.index) % 24) + " 时 · 已叠加温度与时段系数</p>"
+      : "") +
+    Object.entries(groups)
+      .sort((a, b) => total(b[1]) - total(a[1]))
+      .map(([name, ids]) => {
+        const kw = total(ids);
+        const scales = new Set(ids.map((k) => frame.values[k]));
+        const ratio = frame.load > 0 ? kw / frame.load : null;
+        return (
+          '<section class="loadGroup"><b>' +
+          name +
+          " · " +
+          ids.length +
+          " 台</b><strong>" +
+          num(kw, 1) +
+          " kW　" +
+          (ratio == null ? "—" : percent(ratio)) +
+          "</strong>" +
+          gauge(kw, frame.load || 1) +
+          '<div class="flex">倍率 <input aria-label="' +
+          name +
+          '倍率" type="number" min="0" max="2" step=".01" placeholder="混合" value="' +
+          (scales.size === 1 ? frame.values[ids[0]] : "") +
+          '"><button data-profile="' +
+          name +
+          '">预览</button><small>时温 ×' +
+          num(frame.multipliers[name] ?? 1, 2) +
+          "</small></div>" +
+          "<details><summary>查看设备</summary>" +
+          ids.map(item).join("") +
+          "</details></section>"
+        );
+      })
+      .join("");
+  document
+    .querySelectorAll("[data-profile]")
+    .forEach(
+      (button) =>
+        (button.onclick = () =>
+          run("group", {
+            profile: button.dataset.profile,
+            value: button.previousElementSibling.valueAsNumber,
+          })),
+    );
+}
+
 function summary() {
   const ref = reference || previous;
   return (
@@ -302,6 +493,10 @@ function summary() {
     (ref ? " · 括号为相对第 " + ref.version + " 帧的变化" : "") +
     "</p>" +
     metric("主网进口 kW", frame.grid[0], ref?.grid[0]) +
+    (frame.weather
+      ? metric("光伏实发 kW", output(pv), output(pv, ref)) +
+        metric("风电实发 kW", output(turbine), output(turbine, ref))
+      : "") +
     metric("实际负荷 kW", frame.load, ref?.load) +
     metric("网损 kW", frame.losses[0], ref?.losses[0]) +
     metric("全网最低相电压 pu", extreme(frame, "voltage"), extreme(ref, "voltage"), 5) +
@@ -464,10 +659,27 @@ function detail() {
     '<div class="note">第 ' +
     frame.version +
     " 帧 · " +
-    (editable ? "手动控制" : "只读") +
+    (editable ? "手动控制" : frame.weather && [pv, turbine].includes(key) ? "天气驱动" : "只读") +
     (ref ? " · Δ 相对第 " + ref.version + " 帧" : "") +
     "</div>";
   if (r.voltage) html += voltages(r, old);
+  if (r.loading_pu != null) html += gauge(r.loading_pu, 1);
+  if (r.soc != null) html += gauge(r.soc, 1);
+  if ([pv, turbine].includes(key)) {
+    html += metric("实际发出 kW", output(key), output(key, ref)) + gauge(output(key), d.kva);
+    if (frame.weather) {
+      const w = frame.weather;
+      html +=
+        key === pv
+          ? row("辐照度 W/m²", num(w.sun, 1)) +
+            row("环境 / 组件 °C", num(w.ambient, 1) + " / " + num(w.panel, 1)) +
+            row("峰值 / 逆变器", d.pmpp + " kW / " + d.kva + " kVA")
+          : row("风速 m/s", num(w.speed, 2)) +
+            row("曲线设定 kW", num(w.wind_kw)) +
+            "<small>3 m/s 切入，12 m/s 额定，25 m/s 切出。电压影响实发。</small>";
+      html += '<button id="adjustWeather">调节天气</button>';
+    }
+  }
   if (r.enabled === false) html += row("状态", "停用，量测不可用");
   if (r.powers)
     html +=
@@ -486,9 +698,18 @@ function detail() {
     html +=
       metric("SOC %", 100 * r.soc, old && 100 * old.soc) +
       row("额定 / 保留", d.max_kwh + " kWh / " + percent(d.reserve));
-  if (d.kind === "Load") html += row("铭牌 kW / kvar", d.kw + " / " + d.kvar);
+  if (d.kind === "Load")
+    html +=
+      row("铭牌 kW / kvar", d.kw + " / " + d.kvar) +
+      row("原生模型 / 假设用途", d.load_model + " / " + d.profile) +
+      row("时段与温度系数", num(frame.multipliers[d.profile] ?? 1, 3));
   if (d.kind === "Generator")
-    html += '<p class="note">680 三相 · 600 kVA · 恒 PQ，Q=0。人工假设出力，无实测曲线。</p>';
+    html +=
+      '<p class="note">' +
+      esc(d.buses[0]) +
+      " 三相 · " +
+      d.kva +
+      " kVA · PQ 模型，Q=0。人工假设出力。</p>";
   content.innerHTML = html;
   edit(key);
   html = tr ? trace(tr) : "";
@@ -512,9 +733,11 @@ function detail() {
       .join("");
   }
   html +=
-    "<details><summary>模型来源与映射</summary><p>13Bus / " +
+    "<details><summary>模型来源与映射</summary><p>" +
+    esc(model.network) +
+    " / " +
     esc(model.master) +
-    (model.wind ? " + wind.dss" : "") +
+    model.overlays.map((name) => " + " + esc(name)).join("") +
     "</p><small>SHA-256 · " +
     model.sha +
     "</small>" +
@@ -524,6 +747,7 @@ function detail() {
     "</details>";
   content.insertAdjacentHTML("beforeend", html);
   $("locate").onclick = () => scene.focus(key);
+  if ($("adjustWeather")) $("adjustWeather").onclick = () => show("sky");
   if ($("native"))
     $("native").ontoggle = (e) => {
       const el = e.target;
@@ -534,7 +758,7 @@ function detail() {
     };
 }
 $("panelHead").querySelector("button").onclick = hide;
-for (const id of ["list", "layers", "issues", "compare", "scale"])
+for (const id of ["list", "layers", "issues", "compare", "scale", "loads", "sky"])
   $(id).onclick = () => (page === id ? hide() : show(id));
 for (const op of ["undo", "reset", "step"]) $(op).onclick = () => run(op);
 $("fit").onclick = () => {
@@ -549,8 +773,11 @@ $("pause").onclick = () => {
   $("pause").innerHTML = icon(scene.paused ? "play" : "pause");
   $("pause").title = scene.paused ? "继续动画" : "仅暂停视觉动画";
 };
-$("case").onchange = (e) => run("open", { wind: e.target.value === "wind" });
+function openCase(mode) {
+  return run("open", { network: $("network").value, wind: mode === "wind", weather: mode === "hybrid" });
+}
+$("case").onchange = $("network").onchange = () => openCase($("case").value);
 window.onkeydown = (e) => {
   if (e.key === "Escape") hide();
 };
-run("open", { wind: false });
+openCase("base");

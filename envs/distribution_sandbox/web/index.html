@@ -17,9 +17,14 @@
           <path d="M19 4 7 18h8l-2 10 12-15h-8z" fill="#fff4a6" /></svg
         >PowerZoo
       </div>
-      <select id="case" aria-label="工况">
-        <option value="base">13Bus · 原生馈线</option>
-        <option value="wind">13Bus · 风电扩展示例</option>
+      <select id="network" aria-label="配电网络">
+        <option>13Bus</option>
+        <option>34Bus</option>
+      </select>
+      <select id="case" aria-label="电源工况">
+        <option value="base">原生馈线</option>
+        <option value="wind">风电 · 手动设定</option>
+        <option value="hybrid">风光 · 天气驱动</option>
       </select>
       <span id="time"></span><span id="status">连接 OpenDSS…</span>
       <button id="issues" title="查看告警设备"></button>
@@ -28,6 +33,7 @@
       <button id="list" data-icon="list">设备清单</button>
       <button id="layers" data-icon="layers">图层</button>
     </nav>
+    <button id="sky" title="打开天气与电源"></button>
     <section id="legend">
       <strong>线路负载率 <small>模型参考</small></strong>
       <div><i></i><span id="normal"></span><i></i><span id="heavy"></span><i></i> &gt;100%</div>
@@ -43,7 +49,7 @@
       <button id="pause" title="仅暂停视觉动画"></button>
       <button id="step" class="primary" data-icon="step">单步 1 h</button>
       <button id="scale" data-icon="tune">全网负荷</button>
-      <button id="compare" data-icon="compare">工况对比</button>
+      <button id="loads">负荷分类</button><button id="compare" data-icon="compare">工况对比</button>
       <button id="undo" data-icon="undo" title="撤销"></button>
       <button id="reset" data-icon="reset">复位</button>
     </footer>

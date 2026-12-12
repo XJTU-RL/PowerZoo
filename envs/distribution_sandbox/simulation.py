@@ -1,12 +1,12 @@
-"""独立沙盘。只保留 13Bus 静态手动工况的可重建输入。"""
+"""独立沙盘。保留两套馈线手动工况的可重建输入。"""
 
 from dataclasses import dataclass, replace
 import math
 import json
 
 from .mapping import capture, catalog, native_properties
+from .weather import BOUNDS, PV, WIND, Weather, apply_generation, factors, load_profile
 
-WIND = "Generator.wind"
 ALL = "Load.*"
 
 
@@ -17,9 +17,15 @@ def control(low, high, step, value, label):
 def controls(session, devices):
     scale = control(0, 2, 0.01, 1, "负荷倍率 ×")
     result = {ALL: scale}
+    peak_kw = max(load.kw for load in session.loads.values())
     for name, load in session.loads.items():
         key = "Load." + name
-        devices[key].update(kw=load.kw, kvar=load.kvar)
+        devices[key].update(
+            kw=load.kw,
+            kvar=load.kvar,
+            profile=load_profile(load.kw, peak_kw),
+            load_model=session.read_property(key, "model"),
+        )
         result[key] = scale
     for name, reg in session.regulators.items():
         index = round(
@@ -40,7 +46,11 @@ def controls(session, devices):
     if WIND in devices:
         kva = float(session.read_property(WIND, "kVA"))
         devices[WIND]["kva"] = kva
-        result[WIND] = control(0, kva, 1, 0, "假设风电 · kW")
+        if PV in devices:
+            solar = session.pvs["solar"]
+            devices[PV].update(kva=solar.kva, pmpp=solar.pmpp)
+        else:
+            result[WIND] = control(0, kva, 1, 0, "假设风电 · kW")
     return {
         key: spec
         for key, spec in result.items()
@@ -53,9 +63,10 @@ class Point:
     values: dict
     seconds: float
     soc: dict
+    weather: Weather | None
 
 
-def change(point, specs, key, value):
+def change(point, specs, key, value, group=None):
     if not isinstance(key, str) or key not in specs:
         raise ValueError("设备只读或不存在")
     spec = specs[key]
@@ -66,19 +77,33 @@ def change(point, specs, key, value):
         raise ValueError(f'调整粒度为 {spec["step"]}')
     values = point.values.copy()
     if key == ALL:
-        values.update({k: value for k in values if k.startswith("Load.")})
+        values.update(
+            {
+                k: value
+                for k in values
+                if k.startswith("Load.") and (group is None or k in group)
+            }
+        )
     else:
         values[key] = value
     return replace(point, values=values)
 
 
-def dispatch(session, values):
+def dispatch(session, point, devices):
+    values = point.values
+    weather = (
+        point.weather.sample(round(point.seconds / session.step_seconds))
+        if point.weather
+        else None
+    )
+    multipliers = factors(weather)
     requests = {}
     for key, value in values.items():
         kind, name = key.split(".", 1)
         if kind == "Load":
             load = session.loads[name]
-            requests[key] = dict(kw=value * load.kw, kvar=value * load.kvar)
+            scale = value * multipliers.get(devices[key]["profile"], 1)
+            requests[key] = dict(kw=scale * load.kw, kvar=scale * load.kvar)
         elif kind == "RegControl":
             reg = session.regulators[name]
             requests[key] = dict(
@@ -89,12 +114,16 @@ def dispatch(session, values):
         elif kind == "Storage":
             requests[key] = dict(kw=value)
     trace = session.apply(requests)
-    if WIND in values:
+    if weather or WIND in values:
         # 仅此处允许向独立 overlay 的普通 Generator 写入经过白名单验证的数值。
-        kw = values[WIND]
+        kw = (
+            apply_generation(session, weather, devices[WIND]["kva"])
+            if weather
+            else values[WIND]
+        )
         session.command(f"Edit Generator.wind kW={kw:.12g} kvar=0")
         trace[WIND] = dict(requested=dict(kw=kw), applied=dict(kw=kw))
-    return trace
+    return trace, weather, multipliers
 
 
 def measured(trace, readings):
@@ -111,7 +140,8 @@ def measured(trace, readings):
 
 
 class Sandbox:
-    def __init__(self, session, limits):
+    def __init__(self, session, limits, network="13Bus"):
+        self.network = network
         self.session = session
         self.limits = limits
         self.devices = catalog(session)
@@ -120,6 +150,7 @@ class Sandbox:
             {k: v["initial"] for k, v in self.specs.items() if k != ALL},
             0,
             {k: d.initial_soc for k, d in session.batteries.items()},
+            Weather() if PV in self.devices else None,
         )
         self.history = []
         self.version = 0
@@ -135,6 +166,9 @@ class Sandbox:
             sha=self.session.model_sha256,
             master=self.session.master,
             wind=WIND in self.devices,
+            network=self.network,
+            weather_bounds=BOUNDS if PV in self.devices else None,
+            overlays=self.session.overlays,
         )
 
     def _restore(self, point):
@@ -158,7 +192,7 @@ class Sandbox:
         interval = None
         if advance:
             s.begin_interval(point.seconds)
-            interval = dispatch(s, point.values)
+            interval, _, _ = dispatch(s, point, self.devices)
             s.solve()
             if WIND in interval:
                 interval[WIND]["measured"] = dict(zip(("kw", "kvar"), -s.powers(WIND)))
@@ -167,11 +201,18 @@ class Sandbox:
                 point, seconds=s.time_s, soc={k: d.soc for k, d in s.batteries.items()}
             )
             self._restore(point)
-        trace = dispatch(s, point.values)
+        trace, weather, multipliers = dispatch(s, point, self.devices)
         s.solve()
         data = capture(s, self.devices, self.limits)
         measured(trace, data["readings"])
-        frame = dict(data, values=point.values, trace=trace, interval=interval)
+        frame = dict(
+            data,
+            values=point.values,
+            trace=trace,
+            interval=interval,
+            weather=weather,
+            multipliers=multipliers,
+        )
         # 不可序列化（包括 NaN/Inf）的解也不能提交版本，否则浏览器无法再撤销。
         json.dumps(frame, allow_nan=False)
         self.valid = True
@@ -181,6 +222,21 @@ class Sandbox:
         history = self.history.copy()
         if op == "preview" and args.keys() == {"key", "value"}:
             history.append(change(history[-1], self.specs, **args))
+        elif (
+            op == "weather"
+            and self.initial.weather
+            and args.keys() == (BOUNDS.keys() | {"schedule"})
+        ):
+            history.append(replace(history[-1], weather=Weather(**args)))
+        elif op == "group" and args.keys() == {"profile", "value"}:
+            group = {
+                k
+                for k, d in self.devices.items()
+                if d["kind"] == "Load" and d["profile"] == args["profile"]
+            }
+            if not group:
+                raise ValueError("未知负荷类别")
+            history.append(change(history[-1], self.specs, ALL, args["value"], group))
         elif op == "reset" and not args:
             history = [self.initial]
         elif op == "undo" and len(history) > 1 and not args:

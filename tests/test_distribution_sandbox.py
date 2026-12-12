@@ -1,4 +1,4 @@
-"""13Bus 沙盘的真实 OpenDSS 对拍；故障和缺测用明确的受控输入。"""
+"""双馈线沙盘的真实 OpenDSS 对拍；故障和缺测用明确的受控输入。"""
 
 from hashlib import sha256
 import json
@@ -20,11 +20,14 @@ MODEL = ROOT / "node_systems/13Bus"
 def hashes():
     files = [
         ROOT / "configs/systems/13Bus.yaml",
+        ROOT / "configs/systems/34Bus.yaml",
+        ROOT / "configs/experiments/vvc_34bus_smoke.yaml",
+        ROOT / "node_systems/34Bus_PV/pv_physics.dss",
         ROOT / "configs/experiments/vvc_13bus_smoke.yaml",
     ]
     return {
         p: sha256(p.read_bytes()).digest()
-        for p in [*files, *MODEL.rglob("*")]
+        for p in [*files, *MODEL.rglob("*"), *(ROOT / "node_systems/34Bus").rglob("*")]
         if p.is_file()
     }
 
@@ -47,9 +50,9 @@ def preview(box, key, value):
     return box.run("preview", key=key, value=value)
 
 
-def independent(tmp_path, scale, wind=None):
+def independent(tmp_path, scale, wind=None, model=MODEL):
     # 原生 C-API 新上下文，不经过 DSSSession / prepare / 帧组装。
-    folder = Path(shutil.copytree(MODEL, tmp_path / "independent"))
+    folder = Path(shutil.copytree(model, tmp_path / "independent"))
     engine = dss.DSS.NewContext()
     engine.AllowChangeDir = False
     engine.Text.Command = f'compile "{folder / "network.dss"}"'
@@ -268,3 +271,126 @@ def test_unrated_and_open_switch_on_private_copy(box):
     assert not readings["Line.671692"]["closed"]
     assert set(readings["Bus.675"]["status"].values()) == {"断开"}
     assert box.run("reset")["readings"]["Line.671692"]["closed"]
+
+
+def test_34_native_reference_and_overlays(tmp_path):
+    engine = independent(tmp_path, 1, model=ROOT / "node_systems/34Bus")
+    c = engine.ActiveCircuit
+    for wind in (False, True):
+        b = create(wind=wind, network="34Bus")
+        try:
+            assert len(c.AllBusNames) == 37 and c.Loads.Count == 68
+            native = set(c.AllElementNames) | {"Bus." + n for n in c.AllBusNames}
+            assert set(b.devices) == native | ({"Generator.wind"} if wind else set())
+            np.testing.assert_allclose(
+                b.frame["grid"], -c.TotalPower, atol=1e-4, rtol=0
+            )
+            np.testing.assert_allclose(
+                b.frame["losses"], c.Losses / 1000, atol=1e-4, rtol=0
+            )
+            for name in c.AllBusNames:
+                c.SetActiveBus(name)
+                measured = b.frame["readings"]["Bus." + name]["voltage"]
+                for n, v in zip(c.ActiveBus.Nodes, c.ActiveBus.puVmagAngle[::2]):
+                    assert measured[n] == pytest.approx(v, abs=1e-7)
+            for key in c.AllElementNames:
+                c.SetActiveElement(key)
+                if key.startswith("RegControl."):
+                    assert b.devices[key]["link"] in b.devices
+                else:
+                    np.testing.assert_allclose(
+                        b.frame["readings"][key]["powers"],
+                        c.ActiveCktElement.TotalPowers.reshape(-1, 2),
+                        atol=1e-4,
+                        rtol=0,
+                    )
+            if wind:
+                base = b.frame["grid"][0]
+                assert preview(b, "Generator.wind", 450)["grid"][0] < base
+        finally:
+            b.session.close()
+    engine.ClearAll()
+
+
+@pytest.mark.parametrize("network", ["13Bus", "34Bus"])
+def test_hybrid_weather_and_replay(network):
+    b = create(network=network, weather=True)
+    try:
+        assert {d["profile"] for d in b.devices.values() if "profile" in d} == {
+            "住宅",
+            "工厂",
+            "商铺",
+            "办公楼",
+        }
+        settings = b.frame["weather"]["settings"]
+
+        def sample(**overrides):
+            return b.run("weather", **(settings | overrides))
+
+        def kw(f, key):
+            return -f["readings"][key]["powers"][0][0]
+
+        zero = sample(speed=0, sun=0)
+        assert kw(zero, "PVSystem.solar") == pytest.approx(0, abs=1e-6)
+        assert kw(zero, "Generator.wind") == pytest.approx(0, abs=1e-6)
+        cool = sample(ambient=10)
+        hot = sample(ambient=35)
+        assert 0 < kw(hot, "PVSystem.solar") < kw(cool, "PVSystem.solar")
+        assert cool["grid"][0] < hot["grid"][0] < zero["grid"][0]
+        assert kw(sample(speed=12), "Generator.wind") > 500
+        assert abs(kw(sample(speed=25), "Generator.wind")) < 1e-6
+        start = sample(spread=75, seed=191)
+        assert start["weather"] == sample(spread=75, seed=191)["weather"]
+        assert start["seconds"] == 0
+        step = b.run("step")
+        assert step["weather"]["index"] == 1
+        assert step["weather"]["sun"] != start["weather"]["sun"]
+        assert b.run("undo")["weather"] == start["weather"]
+        assert b.run("step")["readings"] == step["readings"]
+        for v in [
+            dict(speed=36),
+            dict(sun=-1),
+            dict(seed=True),
+            dict(ambient=float("nan")),
+            dict(spread=101),
+            dict(schedule=2),
+        ]:
+            with pytest.raises(ValueError):
+                sample(**v)
+        assert b.run("reset")["weather"]["settings"] == settings
+    finally:
+        b.session.close()
+
+
+def test_category_dispatch_and_controls(box):
+    with pytest.raises(ValueError):
+        box.run("weather", sun=0)
+    with pytest.raises(ValueError):
+        box.run("group", profile="不存在", value=1)
+    f = box.run("group", profile="工厂", value=0.7)
+    assert f["values"]["Load.671"] == 0.7 and f["values"]["Load.634b"] == 1
+    assert f["trace"]["Load.671"]["requested"]["kw"] == pytest.approx(1155 * 0.7)
+    b = create(weather=True)
+    try:
+        settings = b.frame["weather"]["settings"]
+        noon = b.run("weather", **(settings | {"schedule": True, "ambient": 35}))
+        assert noon["multipliers"]["工厂"] == pytest.approx(1.11)
+        assert noon["trace"]["Load.671"]["requested"]["kw"] == pytest.approx(
+            1155 * 1.11
+        )
+        for _ in range(6):
+            evening = b.run("step")
+        assert evening["multipliers"]["住宅"] > noon["multipliers"]["住宅"]
+        assert evening["multipliers"]["办公楼"] < noon["multipliers"]["办公楼"]
+        with pytest.raises(ValueError):
+            preview(b, "Generator.wind", 400)
+    finally:
+        b.session.close()
+
+
+def test_network_allowlist():
+    pool = Sessions(create)
+    for args in [dict(network="../34Bus"), dict(weather="yes"), dict(path="34Bus")]:
+        with pytest.raises(ValueError):
+            pool.handle("open", wind=False, **args)
+    assert not pool.active

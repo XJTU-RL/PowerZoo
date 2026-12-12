@@ -29,24 +29,47 @@ TYPES = {
     "js": "text/javascript",
     "css": "text/css",
 }
-OVERLAY = "New Generator.wind bus1=680.1.2.3 phases=3 kV=4.16 kW=0 kvar=0 kVA=600 model=1 status=fixed"
+NETWORKS = {
+    "13Bus": ("vvc_13bus_smoke", "680", "633", 4.16),
+    "34Bus": ("vvc_34bus_smoke", "890", "844", 24.9),
+}
 
 
-def create(wind=False):
+def add_sources(folder, curves, wind_bus, solar_bus, solar_kv, weather):
+    commands = [
+        f"New Generator.wind bus1={wind_bus}.1.2.3 phases=3 kV=4.16 kW=0 kvar=0 kVA=600 model=1 status=fixed"
+    ]
+    if weather:
+        commands.extend(
+            [
+                curves.read_text(encoding="utf-8"),
+                f"New PVSystem.solar phases=3 bus1={solar_bus}.1.2.3 kV={solar_kv} kVA=400 Pmpp=360 pf=1"
+                " %cutin=0 %cutout=0 P-TCurve=MyPvsT EffCurve=MyEff",
+            ]
+        )
+    name = "hybrid.dss" if weather else "wind.dss"
+    (folder / name).write_text("\n".join(commands), encoding="utf-8")
+    return name
+
+
+def create(wind=False, network="13Bus", weather=False):
+    experiment, wind_bus, solar_bus, solar_kv = NETWORKS[network]
     loader = ConfigLoader()
-    args = loader.load(experiment="configs/experiments/vvc_13bus_smoke.yaml").env_args
+    args = loader.load(experiment=f"configs/experiments/{experiment}.yaml").env_args
     folder = loader.base_path / args["dss_folder"]
     overlays = list(args["overlays"])
     with TemporaryDirectory() as temporary:
-        if wind:
+        if wind or weather:
             folder = Path(shutil.copytree(folder, Path(temporary) / "wind"))
-            (folder / "wind.dss").write_text(OVERLAY, encoding="ascii")
-            overlays.append("wind.dss")
+            curves = loader.base_path / "node_systems/34Bus_PV/pv_physics.dss"
+            overlays.append(
+                add_sources(folder, curves, wind_bus, solar_bus, solar_kv, weather)
+            )
         session = DSSSession(
             folder, args["dss_file"], overlays, args["data"]["step_seconds"]
         )
     try:
-        return Sandbox(session, [args["voltage_min"], args["voltage_max"]])
+        return Sandbox(session, [args["voltage_min"], args["voltage_max"]], network)
     except Exception:
         session.close()
         raise
@@ -65,11 +88,20 @@ class Sessions:
 
     def handle(self, op, token=None, version=None, **args):
         self.expire()
-        if op == "open" and args.keys() == {"wind"} and type(args["wind"]) is bool:
+        if op == "open":
+            if (
+                set(args) - {"wind", "network", "weather"}
+                or type(args.get("wind")) is not bool
+                or type(args.get("weather", False)) is not bool
+                or not isinstance(args.get("network", "13Bus"), str)
+                or args.get("network", "13Bus") not in NETWORKS
+                or (args["wind"] and args.get("weather"))
+            ):
+                raise ValueError("不支持的网络或电源模式")
             if len(self.active) >= 16:
                 raise ValueError("本地会话已满，请关闭闲置页面")
             token = token_urlsafe(24)
-            box = self.factory(args["wind"])
+            box = self.factory(**args)
             self.active[token] = (monotonic(), box)
             return dict(token=token, model=box.description(), frame=box.frame)
         if not isinstance(token, str) or token not in self.active:

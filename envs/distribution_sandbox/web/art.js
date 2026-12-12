@@ -251,9 +251,72 @@ export function painter(c) {
     box(0, 14, 11, 40, 2, 13, dark);
     if (soc > 0) box(-18 + 18 * soc, 15, 13, 36 * soc, 1, 9, "#55ef98");
   }
+  function solar(kw) {
+    box(0, 0, 0, 97, 58, 2, "#b4c59c");
+    for (const y of [-16, 12]) {
+      for (const x of [-34, -12, 10, 32]) {
+        box(x, y, 2, 3, 3, 9, steel);
+        const plate = (u, v) => [x + u, y + v, 15 - v * 0.47];
+        face([plate(-10, -12), plate(10, -12), plate(10, 12), plate(-10, 12)], "#244780");
+        for (let a = -10; a < 10; a += 5)
+          for (let b = -12; b < 12; b += 6) {
+            face(
+              [
+                plate(a + 0.5, b + 0.4),
+                plate(a + 4.5, b + 0.4),
+                plate(a + 4.5, b + 5.5),
+                plate(a + 0.5, b + 5.5),
+              ],
+              kw > 1 ? "#447acd" : "#37538b",
+            );
+          }
+        for (const a of [-10, 10]) edge(plate(a, -12), plate(a, 12), "#dceafa", 1);
+        for (const b of [-12, 12]) edge(plate(-10, b), plate(10, b), "#dceafa", 1);
+        if (kw > 180) edge(plate(-9, 0), plate(3, -11), "#b2dcff9e", 2.8);
+      }
+    }
+    box(-43, 22, 2, 9, 10, 15, cream);
+    box(-44, 27, 11, 7, 1, 3, kw > 1 ? teal : steel);
+  }
+  function office(index) {
+    box(0, 0, 0, 42, 28, 4, steel);
+    for (let z = 4; z < 47; z += 11) {
+      box(0, 0, z, 36, 25, 9, ["#5096ad", "#387e89", "#b0805c", "#697fb6"][index % 4]);
+      for (let x = -16; x < 18; x += 8) box(x, 13, z, 1.5, 1, 9, "#b4e0e7");
+      for (let y = -9; y < 12; y += 6) box(-18, y, z, 1, 1.5, 9, "#a1c8cf");
+      box(0, 0, z + 9, 39, 28, 2, cream);
+    }
+    box(5, 0, 48, 15, 12, 6, steel);
+    cylinder(5, 0, 54, 4, 2, dark);
+    box(-20, 0, 11, 9, 17, 2, gold);
+  }
+  function shop() {
+    box(0, 0, 0, 44, 31, 3, "#cebca4");
+    box(0, 0, 3, 42, 28, 22, "#ffe7b4");
+    box(0, 14, 5, 36, 1, 12, "#548799");
+    box(-21, 1, 3, 1, 12, 14, dark);
+    box(0, 0, 25, 45, 31, 3, "#dc7050");
+    box(0, 1, 28, 38, 22, 1, "#ffe1bb");
+    for (let x = -20; x < 20; x += 5) {
+      const col = x % 2 ? "#fe6747" : cream;
+      face(
+        [
+          [x, 14, 21],
+          [x + 5, 14, 21],
+          [x + 5, 22, 17],
+          [x, 22, 17],
+        ],
+        col,
+      );
+      box(x + 2.5, 22, 14, 5, 1, 3, col);
+    }
+    box(-16, 17, 3, 7, 6, 5, teal);
+    box(13, 17, 3, 7, 6, 5, gold);
+  }
   function device(desc, row, index) {
     const draw = {
-      Load: () => (desc.kw >= 400 ? workshop() : house(index)),
+      Load: () => ({ 工厂: workshop, 办公楼: office, 商铺: shop, 住宅: house })[desc.profile](index),
+      PVSystem: () => solar(-row.powers[0][0]),
       Bus: () => pole(desc.nodes),
       Vsource: substation,
       Transformer: () => transformer(desc.link),

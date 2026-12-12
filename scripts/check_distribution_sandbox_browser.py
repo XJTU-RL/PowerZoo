@@ -6,9 +6,9 @@ from statistics import median
 
 # 从生产布局获取对象锚点，再用真实鼠标命中测试核验详情，不能直接调用选择器逻辑。
 ANCHORS = """async model=>{
- const {pos,wires}= (await import('/scene.js')).layout(model.devices)
+ const {pos,wires,extent}= (await import('/scene.js')).layout(model.devices,model.network)
  const clicks={}
- const fit=Math.min(innerWidth/1530,(innerHeight-120)/875)
+ const fit=Math.min(innerWidth/1530,(innerHeight-120)/875)/extent
  for(const [id,[x,y]] of Object.entries(pos)){
    const d=model.devices[id]
    const [u,v]=d.kind==="Line"&&!d.switch
@@ -54,27 +54,27 @@ def verify(page, output, port):
 
     def save(name):
         if output:
-            page.mouse.move(1, 1)
+            page.mouse.move(65, 40)
             page.screenshot(path=output / (name + ".jpg"), quality=94)
 
-    def change(name, value=None):
+    def change(name, value=None, button=None):
         if value is not None:
             page.fill("#number", str(value))
         with page.expect_response(
             lambda r: r.url.endswith("/api")
             and f'"op":"{name}"' in (r.request.post_data or "")
         ) as req:
-            click(name)
+            click(button or name)
         frame = req.value.json()["frame"]
         page.wait_for_selector(f'body[data-frame="{frame["version"]}"]')
         return frame
 
-    def switch(case):
+    def switch(case, control="case"):
         with page.expect_response(
             lambda r: r.url.endswith("/api")
             and '"op":"open"' in (r.request.post_data or "")
         ) as req:
-            page.select_option("#case", case)
+            page.select_option("#" + control, case)
         page.wait_for_selector('body[data-frame="1"]')
         return req.value.json()
 
@@ -84,15 +84,21 @@ def verify(page, output, port):
     page.wait_for_selector('body[data-frame="1"]')
     first = page.evaluate("performance.getEntriesByName('sandbox-frame')[0].startTime")
     save("overview")
-    objects = page.evaluate(ANCHORS, data["model"])
-    assert set(objects) == set(data["frame"]["readings"])
-    for key, (x, y) in objects.items():
-        page.mouse.click(x, y)
-        assert (
-            page.is_visible("#panel") and page.inner_text("#panelHead").strip() == key
-        ), key
-        click("fit")
-    print(f"点选 {len(objects)} 个对象，首帧 {first:.1f} ms")
+
+    def hit_test(case):
+        objects = page.evaluate(ANCHORS, case["model"])
+        assert set(objects) == set(case["frame"]["readings"])
+        for key, (x, y) in objects.items():
+            page.mouse.click(x, y)
+            assert (
+                page.is_visible("#panel")
+                and page.inner_text("#panelHead").strip() == key
+            ), key
+            click("fit")
+        print(f"点选 {len(objects)} 个对象")
+
+    print(f"首帧 {first:.1f} ms")
+    hit_test(data)
     page.mouse.move(700, 460)
     page.mouse.wheel(0, -540)
     page.mouse.down()
@@ -151,6 +157,46 @@ def verify(page, output, port):
     print(
         f"3 s 动画帧回调 {fps:.1f} Hz，20 次预览中位 {median(samples):.1f} ms，P95 {sorted(samples)[18]:.1f} ms"
     )
+
+    click("fit")
+    native34 = switch("34Bus", "network")
+    assert native34["model"]["network"] == "34Bus"
+    save("native34")
+    hit_test(native34)
+    hybrid = switch("hybrid")
+    assert hybrid["model"]["network"] == "34Bus"
+    save("hybrid34")
+    hit_test(hybrid)
+    click("sky")
+    page.locator(".presets button").get_by_text("多云").click()
+    page.fill("#seed", "375")
+    page.check("#schedule")
+    cloudy = change("weather", button="applyWeather")
+    assert cloudy["weather"]["settings"]["seed"] == 375
+    save("weather34")
+    step = change("step")
+    assert step["weather"]["sun"] != cloudy["weather"]["sun"]
+    assert change("undo")["weather"] == cloudy["weather"]
+    click("loads")
+    page.get_by_label("工厂倍率").fill("0.85")
+    with page.expect_response("**/api") as req:
+        page.locator('[data-profile="工厂"]').click()
+    group = req.value.json()["frame"]
+    assert group["values"]["Load.s890"] == 0.85
+    page.wait_for_selector(f'body[data-frame="{group["version"]}"]')
+    save("loads34")
+    find("Load.s890")
+    save("factory34")
+    find("PVSystem.solar")
+    save("solar34")
+    click("fit")
+    native = switch("base")
+    assert native["frame"]["readings"] == native34["frame"]["readings"]
+    switch("13Bus", "network")
+    hybrid13 = switch("hybrid")
+    save("hybrid13")
+    hit_test(hybrid13)
+    assert switch("base")["frame"]["readings"] == data["frame"]["readings"]
 
 
 def main():

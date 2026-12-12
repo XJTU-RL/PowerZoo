@@ -15,6 +15,7 @@ export const names = {
   Vsource: "电源",
   Capacitor: "电容器",
   Generator: "示例风机",
+  PVSystem: "光伏阵列",
 };
 export function category(row, threshold) {
   if (!row.closed || row.loading_pu == null) return "unknown";
@@ -33,6 +34,7 @@ const lots = {
   ],
   671: [[-108, 37]],
   692: [[12, 87]],
+  633: [[44, 115]],
   634: [
     [-79, -80],
     [10, -96],
@@ -54,7 +56,90 @@ const lots = {
     [193, -12],
   ],
 };
-export function layout(devices) {
+// 从 IEEE34_BusXY 对照各母线后为细长主干折行，坐标仅影响布景。
+const district = {
+  sourcebus: [-798, -274],
+  800: [-785, -105],
+  802: [-961, 0],
+  806: [-975, 172],
+  808: [-786, 239],
+  810: [-727, 396],
+  812: [-645, 144],
+  814: [-553, 17],
+  "814r": [-493, -133],
+  850: [-406, -234],
+  816: [-223, -156],
+  818: [-323, -306],
+  820: [-466, -426],
+  822: [-646, -444],
+  824: [-302, 25],
+  826: [-493, 145],
+  828: [-353, 228],
+  830: [-341, 425],
+  854: [-146, 465],
+  856: [-35, 571],
+  852: [-81, 304],
+  "852r": [-65, 148],
+  832: [88, 24],
+  888: [60, -164],
+  890: [-83, -300],
+  858: [285, 197],
+  864: [125, 367],
+  834: [535, 20],
+  842: [473, -164],
+  844: [650, -312],
+  846: [818, -199],
+  848: [984, -87],
+  860: [727, 151],
+  836: [958, 102],
+  840: [1085, 224],
+  862: [824, 325],
+  838: [615, 428],
+};
+const landmarks = {
+  "Vsource.source": [-891, -199],
+  "Storage.batt1": [-72, -412],
+  "Storage.batt2": [205, -15],
+  "Generator.wind": [-188, -372],
+  "PVSystem.solar": [590, -451],
+  "Capacitor.c844": [696, -211],
+  "Capacitor.c848": [1060, -27],
+  "Load.s844": [767, -317],
+  "Load.s890": [-197, -230],
+};
+
+// 在接入母线附近找空地，优先避开主干、杆塔、既有建筑及水面。
+function placeLot(origin, pos, wires) {
+  let best,
+    score = -Infinity;
+  const points = Object.values(pos);
+  for (const radius of [78, 108, 142, 173]) {
+    for (let i = 0; i < 24; i++) {
+      const p = add(origin, [
+        radius * Math.cos((i * Math.PI) / 12),
+        radius * Math.sin((i * Math.PI) / 12),
+      ]);
+      const [x, y] = p;
+      const space = Math.min(86, ...points.map((q) => distance(p, q)));
+      const center = add(p, [0, -21]);
+      const wireGap = Math.min(
+        55,
+        ...wires.map(({ path: [a, b, c] }) => Math.min(nearest(center, a, b), nearest(center, b, c))),
+      );
+      const outside = Math.hypot(x / 1180, y / 665) > 1 || (x > 75 && x < 540 && y < -236 && y > -445);
+      const cost =
+        space + wireGap * 0.7 - radius * 0.36 - (outside ? 66 : 0) - Math.max(0, 62 - space) * 3;
+      if (cost > score) {
+        score = cost;
+        best = p;
+      }
+    }
+  }
+  return best;
+}
+
+export function layout(devices, network = "13Bus") {
+  const large = network === "34Bus";
   const entries = Object.entries(devices),
     pos = {},
     wires = [],
@@ -71,6 +156,10 @@ export function layout(devices) {
     south = axis(1, [324, 204, 93, -12, -108, -225, -308]);
   const free = (p) => !Object.values(pos).some((q) => distance(p, q) < 54);
   for (const [id, d] of buses) {
+    if (large && district[id.slice(4)]) {
+      pos[id] = district[id.slice(4)];
+      continue;
+    }
     if (!d.xy) continue;
     const x = east(d.xy[0]),
       y = south(d.xy[1]),
@@ -88,7 +177,9 @@ export function layout(devices) {
       if (free(p)) pos[id] = p;
     }
   }
-  for (const [id, d] of entries) {
+  const branches = ([k, d]) =>
+    Number(d.kind === "Transformer" || d.kind === "Line") * 2 + Number(large && !!landmarks[k]);
+  for (const [id, d] of entries.sort((a, b) => branches(b) - branches(a))) {
     if (d.kind === "Bus" || d.kind === "RegControl") continue;
     const [parent, other] = d.parents;
     const a = pos[parent],
@@ -108,11 +199,11 @@ export function layout(devices) {
       const i = used[parent] || 0;
       used[parent] = i + 1;
       const shift = lots[parent.slice(4)]?.[i] || [60 + i * 65, 30];
-      pos[id] = add(a, shift);
-      leads.push([add(a, [0, -40]), add(pos[id], [0, -20])]);
+      pos[id] = large ? landmarks[id] || placeLot(a, pos, wires) : add(a, shift);
+      leads.push({ id, path: [add(a, [0, -40]), add(pos[id], [0, -20])] });
     }
   }
-  return { pos, wires, leads };
+  return { pos, wires, leads, extent: large ? 1.65 : 1 };
 }
 
 function label(c, [x, y], text, bg, ink = "white", size = 13) {
@@ -139,11 +230,64 @@ function segment(path, t) {
   return [...mix(a, b, t * 2 - i), Math.atan2(b[1] - a[1], b[0] - a[0])];
 }
 
+// 天气只改变布景与粒子，不触发物理解算。
+function atmosphere(c, clock, w, extent) {
+  c.save();
+  c.scale(extent, extent);
+  const { oval, stroke } = painter(c);
+  const cloudiness = Math.max(0, 1 - w.sun / 1000);
+  const breeze = clock * w.speed;
+  for (const [x, y, k] of [
+    [-574, -244, 1.2],
+    [509, 316, 0.86],
+    [522, -293, 0.65],
+    [-700, 163, 0.8],
+  ]) {
+    c.save();
+    c.translate(x + Math.sin(breeze * 0.07) * 24, y);
+    c.scale(k, k);
+    c.globalAlpha = 0.36 + 0.59 * cloudiness;
+    oval(-6, 10, 49, 8, "#639cab39");
+    oval(5, 0, 48, 11, "#eefcff");
+    for (const [u, v, r] of [
+      [21, -7, 15],
+      [-19, -8, 19],
+      [3, -16, 23],
+    ]) {
+      oval(u, v, r, r * 0.74, "#fbffff");
+    }
+    c.restore();
+  }
+  if (w.speed > 0)
+    for (let i = 0; i < 10; i++) {
+      const t = (i * 0.619 + breeze * 0.043) % 1,
+        x = (i % 2 ? -699 : 532) + t * 150,
+        y = -195 + ((i * 113) % 430);
+      c.globalAlpha = Math.sin(t * Math.PI) * Math.min(0.78, w.speed / 22);
+      stroke(
+        [
+          [x, y],
+          [x + 12 + w.speed * 1.3, y - 5],
+        ],
+        "#ffffff",
+        2,
+      );
+      stroke(
+        [
+          [x + 6, y + 4],
+          [x + 12 + w.speed * 0.8, y + 1],
+        ],
+        "#ffffff",
+        1.3,
+      );
+    }
+  c.restore();
+}
 export class Scene {
   constructor(canvas, overlay, hover, select) {
     this.canvas = canvas;
     this.overlay = overlay;
-    this.layers = { names: true, flow: true, green: true, phase: false };
+    this.layers = { names: true, flow: true, green: true, phase: false, demand: false };
     this.threshold = 0.8;
     this.clock = 0;
     this.paused = false;
@@ -165,7 +309,8 @@ export class Scene {
   update(model, frame) {
     if (model !== this.model) {
       this.model = model;
-      Object.assign(this, layout(model.devices));
+      Object.assign(this, layout(model.devices, model.network));
+      this.fit = this.baseFit / this.extent;
       this.terrain = null;
     }
     this.frame = frame;
@@ -179,7 +324,8 @@ export class Scene {
       el.width = this.w * this.ratio;
       el.height = this.h * this.ratio;
     }
-    this.fit = Math.min(this.w / 1530, (this.h - 120) / 875);
+    this.baseFit = Math.min(this.w / 1530, (this.h - 120) / 875);
+    this.fit = this.baseFit / (this.extent || 1);
     this.draw();
   }
   home() {
@@ -187,17 +333,30 @@ export class Scene {
     this.zoom = 1;
     this.draw();
   }
+  panelFit(active) {
+    if (active && this.w > 960 && this.zoom === 1 && this.pan.every((x) => x === 0)) {
+      this.zoom = Math.min(1, (this.w - 405) / (this.fit * this.extent * 1530));
+      this.pan = [-187, 0];
+      this.adjusted = true;
+      this.draw();
+    } else if (!active && this.adjusted) {
+      this.adjusted = false;
+      this.home();
+    }
+  }
   covered(id) {
     return this.pos[id][0] * this.fit * this.zoom + this.pan[0] > this.w / 2 - 410;
   }
   focus(id) {
-    this.zoom = 2.55;
+    this.adjusted = false;
+    this.zoom = 2.55 * this.extent;
     const [x, y] = this.pos[id],
       s = this.zoom * this.fit;
     this.pan = [-x * s - Math.min(this.w * 0.2, 171), -(y - 18) * s];
     this.draw();
   }
   scale(f, x = this.w / 2, y = this.h / 2) {
+    this.adjusted = false;
     const z = Math.max(0.58, Math.min(5, this.zoom * f));
     const [a, b] = this.world(x, y);
     this.pan = add(this.pan, [a * (this.zoom - z) * this.fit, b * (this.zoom - z) * this.fit]);
@@ -251,6 +410,7 @@ export class Scene {
       }
       moved ||= distance(start, [x, y]) > 4;
       if (moved) {
+        this.adjusted = false;
         this.pan = add(this.pan, [x - prev[0], y - prev[1]]);
         this.draw();
       }
@@ -287,16 +447,28 @@ export class Scene {
         const ctx = el.getContext("2d");
         ctx.setTransform(2, 0, 0, 2, 1600, 1000);
         ctx.lineCap = ctx.lineJoin = "round";
-        landscape(ctx, Object.values(this.pos));
+        landscape(
+          ctx,
+          Object.values(this.pos).map((p) => p.map((v) => v / this.extent)),
+        );
         this.terrain = el;
       }
+      c.save();
+      c.scale(this.extent, this.extent);
       c.drawImage(this.terrain, -800, -500, 1600, 1000);
+      if (this.frame.weather) {
+        c.globalCompositeOperation = "source-atop";
+        c.fillStyle = "rgba(40,67,126," + Math.max(0, 0.34 - this.frame.weather.sun / 2580) + ")";
+        c.fillRect(-800, -500, 1600, 1000);
+      }
+      c.restore();
     }
     const sorted = Object.entries(this.pos).sort((a, b) => a[1][1] - b[1][1]);
+    const occupied = [];
     for (const [id, [x, y]] of sorted) {
       const d = devices[id];
       if (d.kind === "RegControl" || (d.kind === "Line" && !d.switch)) continue;
-      const size = { Vsource: 66, Storage: 42, Load: 35, Bus: 15 }[d.kind] || 24;
+      const size = { PVSystem: 58, Vsource: 66, Storage: 42, Load: 35, Bus: 15 }[d.kind] || 24;
       shadow(x, y, size, size * 0.47);
       if (id === this.selected) {
         oval(x, y, size + 7, size * 0.52 + 5, "#fff490ce");
@@ -307,7 +479,8 @@ export class Scene {
         c.stroke();
       }
     }
-    for (const lead of this.leads) stroke(lead, "#475464", 2.4);
+    for (const { id, path } of this.leads)
+      stroke(path, id === this.selected ? "#ffbc20" : "#475464", id === this.selected ? 5 : 2.4);
     for (const { id, path } of this.wires) {
       const row = readings[id],
         state = category(row, this.threshold),
@@ -350,13 +523,22 @@ export class Scene {
       this.targets.push({ id, at: [x, y - 19], r: d.kind === "Bus" ? 18 : 32 });
       if (d.kind === "Generator") this.targets.push({ id, at: [x, y - 78], r: 38 });
     }
-    for (const [id, [x, y]] of sorted) {
+    const priority = ([id]) =>
+      id === this.selected ? 0 : devices[id].kind === "Line" ? 3 : devices[id].kind === "Load" ? 2 : 1;
+    for (const [id, [x, y]] of sorted.sort((a, b) => priority(a) - priority(b))) {
       const d = devices[id],
         row = readings[id];
       const mark = (at, txt, color, fg, size) => {
+        const k = Math.min(this.extent > 1 ? 1.42 : 1.15, 1.4 / (this.fit * this.zoom));
+        const half = (txt.length * 4.1 + 9) * k;
+        const overlap = occupied.some(
+          ([x, y, w]) => Math.abs(at[0] - x) < w + half && Math.abs(at[1] - y) < 23 * k,
+        );
+        if (overlap && id !== this.selected && (d.kind === "Load" || d.kind === "Line" || size === 11))
+          return;
+        occupied.push([...at, half]);
         c.save();
         c.translate(...at);
-        const k = Math.min(1.15, 1.4 / (this.fit * this.zoom));
         c.scale(k, k);
         label(
           c,
@@ -374,15 +556,20 @@ export class Scene {
         const bad = states.some((s) => s === "低压" || s === "高压");
         const off = states.find((s) => ["缺测", "断开", "失电"].includes(s));
         const color = off ? "#737e91" : bad ? "#bc4331" : "#244863";
-        const where =
-          id === "Bus.650" ? [x - 58, y - 5] : id === "Bus.sourcebus" ? [x - 56, y + 17] : [x, y + 12];
+        const where = ["Bus.854", "Bus.814r", "Bus.852r"].includes(id)
+          ? [x - 55, y - 16]
+          : id === "Bus.650"
+            ? [x - 58, y - 5]
+            : id === "Bus.sourcebus"
+              ? [x - 56, y + 17]
+              : [x, y + 12];
         if (this.layers.names)
           mark(
             where,
             (id.slice(4) === "sourcebus" ? "电源" : id.slice(4).toUpperCase()) + (off || ""),
             color,
           );
-        if (this.layers.phase || this.zoom > 2) {
+        if (this.layers.phase || this.zoom / this.extent > 2) {
           const txt = [...d.nodes]
             .sort()
             .map((n) => phases[n] + " " + (row.voltage[n]?.toFixed(3) ?? "—"))
@@ -408,14 +595,22 @@ export class Scene {
           "#096d6d",
         );
       }
+      if (d.kind === "PVSystem")
+        mark([x, y + 25], "光伏 " + Math.round(-row.powers[0][0]) + " kW", "#3759ac");
       if (d.kind === "Generator")
         mark([x, y + 17], "风电 " + Math.round(-row.powers[0][0]) + " kW", "#186b89");
       if (d.kind === "Capacitor") mark([x, y + 17], row.state ? "电容 · 投" : "电容 · 切", "#365572");
       if (d.switch) mark([x, y + 14], row.closed ? "合" : "分", "#365572");
-      if (d.kind === "Load" && this.zoom > 1.6)
+      if (
+        d.kind === "Load" &&
+        (this.zoom / this.extent > 1.6 || this.layers.demand || this.selected === id)
+      )
         mark(
           [x, y + 15],
-          id.slice(5) +
+          d.profile +
+            " " +
+            Math.round(row.powers[0][0]) +
+            " kW" +
             " · " +
             d.nodes
               .filter(Boolean)
@@ -424,7 +619,7 @@ export class Scene {
           "#fffcf1",
           "#30475a",
         );
-      if (d.kind === "Line" && !d.switch && this.zoom > 1.55) {
+      if (d.kind === "Line" && !d.switch && this.zoom / this.extent > 1.55) {
         const mid = this.wires.find((w) => w.id === id).path[1];
         mark(
           add(mid, [0, -21]),
@@ -438,6 +633,20 @@ export class Scene {
   motion() {
     const c = this.context(this.overlay);
     const { stroke, oval } = painter(c);
+    if (this.frame.weather) atmosphere(c, this.clock, this.frame.weather, this.extent);
+    if (this.layers.flow)
+      for (const {
+        id,
+        path: [a, b],
+      } of this.leads) {
+        if (!["Storage", "Generator", "PVSystem"].includes(this.model.devices[id].kind)) continue;
+        const p = this.frame.readings[id].powers?.[0][0];
+        if (!(Math.abs(p) > 0.01)) continue;
+        const t = (this.clock * (0.4 + Math.min(1, Math.abs(p) / 400))) % 1;
+        const [x, y] = mix(a, b, p > 0 ? t : 1 - t);
+        oval(x, y, 5, 5, "#137369");
+        oval(x, y, 3, 3, "#fff7a1");
+      }
     if (this.layers.flow)
       for (const { id, path } of this.wires) {
         const row = this.frame.readings[id],
