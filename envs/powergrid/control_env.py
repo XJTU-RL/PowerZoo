@@ -904,6 +904,16 @@ class DeviceControlEnv(gym.Env):
         pv_kw = sum(p[0] for p in pv_powers)
         rated = sum(pv.pmpp for pv in self.circuit.pvs.values())
         storage = [-self.circuit.powers("Storage." + n)[0] for n in self.bat_names]
+        if not self._light_state_read:
+            total_load_kw = float(
+                sum(
+                    -p[0]
+                    for el, p in self.physical_state.injections.items()
+                    if el.lower().startswith("load.")
+                )
+            )
+        else:
+            total_load_kw = float(self.circuit.total_load_power()[0])
         return {
             **summarize_branch_stats(self.physical_state.branches),
             "step_seconds": self.circuit.step_seconds,
@@ -926,7 +936,7 @@ class DeviceControlEnv(gym.Env):
             "irradiance_kw_m2": float(self.current_row[4]),
             "array_temperature_c": float(self.current_row[5]),
             "power_loss_kw": float(self.circuit.total_loss()[0]),
-            "total_load_kw": float(self.circuit.total_load_power()[0]),
+            "total_load_kw": total_load_kw,
             "pv_power_kw": float(pv_kw),
             "pv_output_kw": float(pv_kw),
             "pv_utilization": float(pv_kw / rated) if rated else 0.0,

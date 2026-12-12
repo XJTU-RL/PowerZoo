@@ -169,6 +169,9 @@ class DSSSession:
                     cached["batteries"], cached["pvs"], cached["svg_elements"]
                 )
                 self.bus_names = cached["bus_names"]
+                self._branch_elements = cached["branch_elements"]
+                self._full_injection_elements = cached["full_injection_elements"]
+                self._light_injection_elements = cached["light_injection_elements"]
                 # discover 的编译期副作用与运行态字段在缓存命中时必须重放：
                 # 每次 compile 后引擎回到模型初始状态（DispMode/status/SOC），
                 # 而缓存的设备对象可能带着上回合的运行态残留。
@@ -224,6 +227,27 @@ class DSSSession:
                             buses[0], bus, key=element, element=element
                         )
         self.bus_names = sorted(self.native.AllBusNames)
+        all_elements = list(self.native.AllElementNames)
+        self._branch_elements = tuple(
+            sorted(
+                e
+                for e in all_elements
+                if e.lower().startswith(("line.", "transformer."))
+            )
+        )
+        self._full_injection_elements = tuple(
+            sorted(
+                e
+                for e in all_elements
+                if e.lower().startswith(("load.", "pvsystem.", "storage.", "generator."))
+            )
+        )
+        self._light_injection_elements = tuple(
+            element
+            for prefix in ("pvsystem.", "storage.", "generator.")
+            for element in self._connections
+            if element.startswith(prefix)
+        )
         self._structure_cache = {
             "sha": self.model_sha256,
             "connections": self._connections,
@@ -236,6 +260,9 @@ class DSSSession:
             "pvs": self.pvs,
             "svg_elements": self.svg_elements,
             "bus_names": self.bus_names,
+            "branch_elements": self._branch_elements,
+            "full_injection_elements": self._full_injection_elements,
+            "light_injection_elements": self._light_injection_elements,
         }
 
     def require_element(self, element):
@@ -483,18 +510,16 @@ class DSSSession:
         """端口不合并、不取绝对值；电流原生A，损耗kW/kvar。"""
         self.require_element(element)
         obj = self.native.ActiveCktElement
+        conn = self._connection_from_active(element, obj)
         return {
-            **self.connection(element),
+            **conn,
             "currents_a": np.asarray(obj.CurrentsMagAng)[::2].astype(float).tolist(),
             "powers": np.asarray(obj.TotalPowers).reshape(-1, 2).astype(float).tolist(),
             "losses": (np.asarray(obj.Losses, dtype=float) / 1000).tolist(),
             "normal_amps": float(obj.NormalAmps),
         }
 
-    def connection(self, element):
-        """无需求解的原生连接、可用状态和逐端子逐导体开断状态。"""
-        self.require_element(element)
-        obj = self.native.ActiveCktElement
+    def _connection_from_active(self, element, obj):
         geometry = self._connections.get(element.lower())
         if (
             geometry is None
@@ -513,6 +538,11 @@ class DSSSession:
             ],
         }
 
+    def connection(self, element):
+        """无需求解的原生连接、可用状态和逐端子逐导体开断状态。"""
+        self.require_element(element)
+        return self._connection_from_active(element, self.native.ActiveCktElement)
+
     def enable_elements(self, states):
         """整帧验证原生Enabled开关；故障不可修复等业务规则由任务约束。"""
         for element, enabled in states.items():
@@ -528,9 +558,7 @@ class DSSSession:
 
     def _branch_state(self):
         result = {}
-        for element in sorted(self.native.AllElementNames):
-            if not element.lower().startswith(("line.", "transformer.")):
-                continue
+        for element in self._branch_elements:
             info = self.element_info(element)
             if element.lower().startswith("line."):
                 currents = [
@@ -608,7 +636,36 @@ class DSSSession:
         return np.asarray(self.native.TotalPower, dtype=float)
 
     def total_load_power(self):
-        return sum((self.powers("Load." + n) for n in self.loads), start=np.zeros(2))
+        loads_if = self.native.Loads
+        idx = loads_if.First
+        if idx == 0:
+            return np.zeros(2, dtype=float)
+        total_p = 0.0
+        total_q = 0.0
+        active = self.native.ActiveCktElement
+        while idx > 0:
+            vals = active.TotalPowers
+            p, q = float(vals[0]), float(vals[1])
+            if not (math.isfinite(p) and math.isfinite(q)):
+                raise RuntimeError(f"Load.{loads_if.Name}功率读数无效")
+            total_p += p
+            total_q += q
+            idx = loads_if.Next
+        return np.array([total_p, total_q], dtype=float)
+
+    def _batch_phase_voltages(self):
+        """单次批量读取全网相电压（与逐母线 phase_voltages 同源同值），避免数千次 SetActiveBus。"""
+        names = self.native.AllNodeNames
+        values = self.native.AllBusVmagPu
+        voltages = {}
+        for node, value in zip(names, values):
+            bus, _, phase = node.rpartition(".")
+            if phase in ("1", "2", "3"):
+                val = float(value)
+                if not math.isfinite(val):
+                    raise RuntimeError(f"{bus}相电压读数无效")
+                voltages.setdefault(bus.lower(), {})[int(phase)] = val
+        return {n: voltages.get(n, {}) for n in self.bus_names}
 
     def read_state(self, light=False, voltage_basis="phase_to_neutral"):
         # 计时口径：本段（完整读取）内嵌 step.branch_state 子段——父子
@@ -629,36 +686,23 @@ class DSSSession:
                 f"measurement_valid={self._measurement_valid} "
                 f"converged={converged}"
             )
+        if voltage_basis == "line_to_line":
+            active_buses = {
+                node.rpartition(".")[0].lower()
+                for node in self.native.AllNodeNames
+                if node.rpartition(".")[2] in ("1", "2", "3")
+            }
+            voltages = {
+                n: self.line_to_line_voltages(n) if n in active_buses else {}
+                for n in self.bus_names
+            }
+        else:
+            voltages = self._batch_phase_voltages()
         if light:
-            # 训练步精简读取：phase_to_neutral 用一次 AllBusVmagPu 批量按节点名分组；
-            # line_to_line 逐母线按复数相量差计算 AB/BC/CA 线间标幺电压。
-            # 注入只取可控设备类（负荷类注入与全网支路明细省略）。
-            if voltage_basis == "line_to_line":
-                active_buses = {
-                    node.rpartition(".")[0].lower()
-                    for node in self.native.AllNodeNames
-                    if node.rpartition(".")[2] in ("1", "2", "3")
-                }
-                voltages = {
-                    n: self.line_to_line_voltages(n) if n in active_buses else {}
-                    for n in self.bus_names
-                }
-            else:
-                names = self.native.AllNodeNames
-                values = self.native.AllBusVmagPu
-                voltages = {}
-                for node, value in zip(names, values):
-                    bus, _, phase = node.rpartition(".")
-                    if phase in ("1", "2", "3"):
-                        voltages.setdefault(bus.lower(), {})[int(phase)] = float(value)
-                # 与完整读取同键序同覆盖（按 bus_names 排序、保留无相节点母线的
-                # 空映射），保证两种模式的观测向量逐位同序。
-                voltages = {n: voltages.get(n, {}) for n in self.bus_names}
-            injections = {}
-            for prefix in ("pvsystem.", "storage.", "generator."):
-                for element in self._connections:
-                    if element.startswith(prefix):
-                        injections[element] = tuple(-self.powers(element))
+            injections = {
+                element: tuple(-self.powers(element))
+                for element in self._light_injection_elements
+            }
             return GridState(
                 self.time_s,
                 voltages,
@@ -668,28 +712,10 @@ class DSSSession:
                 {n: b.soc for n, b in self.batteries.items()},
                 None,
             )
-        active_buses = {
-            node.rpartition(".")[0].lower()
-            for node in self.native.AllNodeNames
-            if node.rpartition(".")[2] in ("1", "2", "3")
-        }
-        elements = [
-            e
-            for e in self.native.AllElementNames
-            if e.lower().startswith(("load.", "pvsystem.", "storage.", "generator."))
-        ]
-        voltage_reader = (
-            self.line_to_line_voltages
-            if voltage_basis == "line_to_line"
-            else self.phase_voltages
-        )
         return GridState(
             self.time_s,
-            {
-                n: voltage_reader(n) if n in active_buses else {}
-                for n in self.bus_names
-            },
-            {e: tuple(-self.powers(e)) for e in sorted(elements)},
+            voltages,
+            {e: tuple(-self.powers(e)) for e in self._full_injection_elements},
             tuple(-self.total_power()),
             tuple(self.total_loss()),
             {n: b.soc for n, b in self.batteries.items()},
