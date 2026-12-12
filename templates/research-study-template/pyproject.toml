@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "powerzoo-study-template"
+version = "0.1.0"
+description = "Independent research study template consuming a pinned PowerZoo platform baseline"
+requires-python = ">=3.10"
+dependencies = [
+    # 正式新建科研仓时，将下方引用替换为具体发布的平台 Tag（如 @v1.0.0）或精确 Commit SHA。
+    "PowerZoo @ git+https://github.com/XJTU-RL/PowerZoo.git@37d0a5f2e840b42d828be39d33430e949805d2e8",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
