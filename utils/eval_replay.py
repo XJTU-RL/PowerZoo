@@ -82,18 +82,40 @@ def _hold_action_for_core(core, action_spaces):
     return out
 
 
+def _valid_discrete_indices(sp, avail_i) -> list[int]:
+    if avail_i is None:
+        return list(range(int(sp.n)))
+    arr = np.asarray(avail_i).reshape(-1)
+    valid = [idx for idx, flag in enumerate(arr[: int(sp.n)]) if float(flag) > 0.5]
+    return valid if valid else list(range(int(sp.n)))
+
+
 def _baseline_policy_fn(name: str, core, action_spaces) -> Callable:
     name = name.lower()
     if name == "hold":
         def _act(obs, avail, reset_flag):
-            return _hold_action_for_core(core, action_spaces)
+            raw = _hold_action_for_core(core, action_spaces)
+            if avail is None:
+                return raw
+            out = []
+            for idx, (sp, act) in enumerate(zip(action_spaces, raw)):
+                if sp.__class__.__name__ == "Discrete" and idx < len(avail):
+                    valid = _valid_discrete_indices(sp, avail[idx])
+                    target = int(np.asarray(act).reshape(-1)[0])
+                    chosen = min(valid, key=lambda v: abs(v - target))
+                    out.append([chosen])
+                else:
+                    out.append(act)
+            return out
         return _act
     if name == "all_low":
         def _act(obs, avail, reset_flag):
             acts = []
-            for sp in action_spaces:
+            for idx, sp in enumerate(action_spaces):
                 if sp.__class__.__name__ == "Discrete":
-                    acts.append([0])
+                    av = avail[idx] if (avail is not None and idx < len(avail)) else None
+                    valid = _valid_discrete_indices(sp, av)
+                    acts.append([valid[0]])
                 else:
                     val = np.where(np.isfinite(sp.low), sp.low, -1.0)
                     acts.append(np.asarray(val, dtype=np.float32))
@@ -102,9 +124,11 @@ def _baseline_policy_fn(name: str, core, action_spaces) -> Callable:
     if name == "all_high":
         def _act(obs, avail, reset_flag):
             acts = []
-            for sp in action_spaces:
+            for idx, sp in enumerate(action_spaces):
                 if sp.__class__.__name__ == "Discrete":
-                    acts.append([int(sp.n - 1)])
+                    av = avail[idx] if (avail is not None and idx < len(avail)) else None
+                    valid = _valid_discrete_indices(sp, av)
+                    acts.append([valid[-1]])
                 else:
                     val = np.where(np.isfinite(sp.high), sp.high, 1.0)
                     acts.append(np.asarray(val, dtype=np.float32))
@@ -144,6 +168,8 @@ def _extract_step_physics(wrapper, info: dict[str, Any], v_min_limit: float, v_m
 
     loss_kw = info.get("power_loss_kw")
     if loss_kw is None:
+        loss_kw = info.get("losses_kw")
+    if loss_kw is None:
         losses = getattr(getattr(core, "physical_state", None), "losses", None)
         if losses is not None and len(losses) >= 1:
             loss_kw = float(losses[0])
@@ -151,6 +177,8 @@ def _extract_step_physics(wrapper, info: dict[str, Any], v_min_limit: float, v_m
         loss_kw = float(loss_kw)
 
     balance = info.get("active_balance_error_kw")
+    if balance is None:
+        balance = info.get("balance_error_kw")
     balance = float(balance) if balance is not None else None
 
     converged = info.get("dss_converged")
@@ -559,6 +587,103 @@ def _run_centralized_episodes(
     return rows, digest_before, digest_after
 
 
+def _sequential_baseline_actions(name: str, action_spaces) -> tuple[int, list[int]]:
+    name = name.lower()
+    if name == "hold":
+        picks = [int(sp.n // 2) for sp in action_spaces]
+    elif name == "all_low":
+        picks = [0 for _ in action_spaces]
+    elif name == "all_high":
+        picks = [int(sp.n - 1) for sp in action_spaces]
+    else:
+        raise ValueError(f"不支持的基线策略：{name}（支持 hold / all_low / all_high）")
+    return picks[0], picks[1:]
+
+
+def _run_sequential_episodes(
+    env,
+    *,
+    episodes: int,
+    seed: int,
+    v_min_limit: float,
+    v_max_limit: float,
+    baseline: Optional[str] = None,
+    models: Optional[list] = None,
+) -> list[dict[str, Any]]:
+    """执行顺序博弈环境（如 Stackelberg）的确定性独立回放并返回标准物理账本行。"""
+    from envs.stackelberg.training import sample as seq_sample
+
+    rows = []
+    n_avail = len(env.dataset.episodes)
+    for ep in range(episodes):
+        leader_obs = env.reset(load_profile_idx=ep % n_avail, seed=seed + ep)
+        ep_reward = 0.0
+        steps = 0
+        conv_steps = 0
+        conv_seen = False
+        balances, losses, v_mins, v_maxs, v_means = [], [], [], [], []
+        viol_steps = 0
+        soc_mins, soc_maxs = [], []
+
+        while True:
+            if models is not None:
+                leader_act, _, _ = seq_sample(models[0], leader_obs, deterministic=True)
+                follower_obs = env.publish_price(leader_act)
+                follower_acts = [
+                    seq_sample(m, o, deterministic=True)[0]
+                    for m, o in zip(models[1:], follower_obs)
+                ]
+            else:
+                leader_act, follower_acts = _sequential_baseline_actions(
+                    baseline or "hold", env.action_spaces
+                )
+                env.publish_price(leader_act)
+            leader_obs, utilities, done, info = env.respond(follower_acts)
+            ep_reward += float(np.sum(utilities))
+            steps += 1
+            phys = _extract_step_physics(env, info, v_min_limit, v_max_limit)
+            if phys["converged"] is not None:
+                conv_seen = True
+                if phys["converged"]:
+                    conv_steps += 1
+            if phys["active_balance_error_kw"] is not None:
+                balances.append(abs(phys["active_balance_error_kw"]))
+            if phys["loss_kw"] is not None:
+                losses.append(phys["loss_kw"])
+            if phys["v_min_pu"] is not None:
+                v_mins.append(phys["v_min_pu"])
+                v_maxs.append(phys["v_max_pu"])
+                v_means.append(phys["v_mean_pu"])
+                if phys["violated_nodes"] > 0:
+                    viol_steps += 1
+            if phys["soc_min"] is not None:
+                soc_mins.append(phys["soc_min"])
+                soc_maxs.append(phys["soc_max"])
+            if done or steps >= int(getattr(env, "horizon", 10000)):
+                break
+
+        rows.append(
+            {
+                "episode": ep,
+                "scenario_id": getattr(env, "entry", {}).get("id")
+                if isinstance(getattr(env, "entry", None), dict)
+                else None,
+                "steps": steps,
+                "converged_steps": conv_steps if conv_seen else None,
+                "max_abs_balance_error_kw": round(max(balances), 6) if balances else None,
+                "v_min_pu": round(min(v_mins), 6) if v_mins else None,
+                "v_max_pu": round(max(v_maxs), 6) if v_maxs else None,
+                "v_mean_pu": round(float(np.mean(v_means)), 6) if v_means else None,
+                "voltage_violation_steps": viol_steps,
+                "mean_loss_kw": round(float(np.mean(losses)), 4) if losses else None,
+                "soc_min": round(min(soc_mins), 6) if soc_mins else None,
+                "soc_max": round(max(soc_maxs), 6) if soc_maxs else None,
+                "episode_reward": round(ep_reward, 6),
+            }
+        )
+    return rows
+
+
 def _compute_delta(summary: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any]:
     delta = {}
     for key in ("v_min_pu", "v_max_pu", "v_mean_pu", "mean_loss_kw", "episode_reward_mean"):
@@ -616,64 +741,147 @@ def evaluate_replay(
     torch.manual_seed(seed)
     np.random.seed(seed)
 
-    with closing(make_power_env(env_family, loaded.env_args, rank=0, seed=seed)) as wrapper:
-        manifest = getattr(wrapper, "get_physics_manifest", lambda: None)() or {}
-        if baseline is not None:
-            mode = f"baseline:{baseline}"
-            policy_fn = _baseline_policy_fn(baseline, getattr(wrapper, "env", wrapper), wrapper.action_space)
-            episode_rows = _run_marl_episodes(wrapper, policy_fn, episodes, seed, v_min_lim, v_max_lim)
-            digest_before = digest_after = None
-            ckpt_label = None
-        else:
-            ckpt_path = Path(checkpoint)
-            kind, resolved_ckpt = _detect_checkpoint_kind(ckpt_path, algo_name)
-            ckpt_label = resolved_ckpt.name
-            if kind == "centralized":
-                chosen_backend = backend or "sb3_ppo"
-                mode = f"checkpoint:{chosen_backend}"
-                episode_rows, digest_before, digest_after = _run_centralized_episodes(
-                    resolved_ckpt, chosen_backend, wrapper, episodes, seed, v_min_lim, v_max_lim
+    from utils.environment_registry import environment_spec
+
+    spec = environment_spec(env_family)
+    if spec.interaction == "sequential":
+        from envs.stackelberg.pricing_env import SequentialPricingEnv
+        from envs.stackelberg.training import _space_env
+        from stable_baselines3 import PPO
+
+        with closing(SequentialPricingEnv(loaded.env_args)) as seq_env:
+            manifest = getattr(seq_env, "physics_manifest", lambda: {})() or {}
+            if baseline is not None:
+                mode = f"baseline:{baseline}"
+                episode_rows = _run_sequential_episodes(
+                    seq_env,
+                    episodes=episodes,
+                    seed=seed,
+                    v_min_limit=v_min_lim,
+                    v_max_limit=v_max_lim,
+                    baseline=baseline,
                 )
+                digest_before = digest_after = None
+                ckpt_label = None
             else:
-                mode = f"checkpoint:{kind}"
-                if kind == "on_policy":
-                    policy_fn, modules = _load_on_policy_policy(
-                        resolved_ckpt, algo_name, loaded.algo_args, wrapper, device
+                ckpt_dir = Path(checkpoint)
+                if not ckpt_dir.is_dir():
+                    raise FileNotFoundError(f"sequential_ppo checkpoint 目录不存在：{ckpt_dir}")
+                manifest_file = ckpt_dir / "physics_manifest.json"
+                if manifest_file.is_file():
+                    expected_m = json.loads(manifest_file.read_text(encoding="utf-8"))
+                    if manifest != expected_m:
+                        raise ValueError("sequential_ppo checkpoint 物理/经济契约与当前环境不一致")
+                models = [
+                    PPO.load(
+                        ckpt_dir / f"agent_{idx}.zip",
+                        env=_space_env(obs_sp, act_sp),
+                        device="cpu",
                     )
-                elif kind == "off_policy":
-                    policy_fn, modules = _load_off_policy_policy(
-                        resolved_ckpt, algo_name, loaded.algo_args, wrapper, device
+                    for idx, (obs_sp, act_sp) in enumerate(
+                        zip(seq_env.observation_spaces, seq_env.action_spaces)
+                    )
+                ]
+                try:
+                    for m in models:
+                        m.policy.set_training_mode(False)
+                    mode = "checkpoint:sequential_ppo"
+                    ckpt_label = ckpt_dir.name
+                    digest_before = _param_digest([m.policy for m in models])
+                    episode_rows = _run_sequential_episodes(
+                        seq_env,
+                        episodes=episodes,
+                        seed=seed,
+                        v_min_limit=v_min_lim,
+                        v_max_limit=v_max_lim,
+                        models=models,
+                    )
+                    digest_after = _param_digest([m.policy for m in models])
+                finally:
+                    for m in models:
+                        m.get_env().close()
+
+            if digest_before is not None and digest_before != digest_after:
+                raise RuntimeError("回放期间模型参数发生变化，违反固定权重独立回放契约")
+
+            summary = _aggregate_episodes(episode_rows)
+            baseline_report = None
+            delta_vs_baseline = None
+            if compare_baseline:
+                b_rows = _run_sequential_episodes(
+                    seq_env,
+                    episodes=episodes,
+                    seed=seed,
+                    v_min_limit=v_min_lim,
+                    v_max_limit=v_max_lim,
+                    baseline=compare_baseline,
+                )
+                baseline_summary = _aggregate_episodes(b_rows)
+                baseline_report = {
+                    "name": compare_baseline,
+                    "summary": baseline_summary,
+                    "episodes": b_rows,
+                }
+                delta_vs_baseline = _compute_delta(summary, baseline_summary)
+    else:
+        with closing(make_power_env(env_family, loaded.env_args, rank=0, seed=seed)) as wrapper:
+            manifest = getattr(wrapper, "get_physics_manifest", lambda: None)() or {}
+            if baseline is not None:
+                mode = f"baseline:{baseline}"
+                policy_fn = _baseline_policy_fn(baseline, getattr(wrapper, "env", wrapper), wrapper.action_space)
+                episode_rows = _run_marl_episodes(wrapper, policy_fn, episodes, seed, v_min_lim, v_max_lim)
+                digest_before = digest_after = None
+                ckpt_label = None
+            else:
+                ckpt_path = Path(checkpoint)
+                kind, resolved_ckpt = _detect_checkpoint_kind(ckpt_path, algo_name)
+                ckpt_label = resolved_ckpt.name
+                if kind == "centralized":
+                    chosen_backend = backend or "sb3_ppo"
+                    mode = f"checkpoint:{chosen_backend}"
+                    episode_rows, digest_before, digest_after = _run_centralized_episodes(
+                        resolved_ckpt, chosen_backend, wrapper, episodes, seed, v_min_lim, v_max_lim
                     )
                 else:
-                    policy_fn, modules = _load_value_decomp_policy(
-                        resolved_ckpt, algo_name, loaded.algo_args, wrapper, device
+                    mode = f"checkpoint:{kind}"
+                    if kind == "on_policy":
+                        policy_fn, modules = _load_on_policy_policy(
+                            resolved_ckpt, algo_name, loaded.algo_args, wrapper, device
+                        )
+                    elif kind == "off_policy":
+                        policy_fn, modules = _load_off_policy_policy(
+                            resolved_ckpt, algo_name, loaded.algo_args, wrapper, device
+                        )
+                    else:
+                        policy_fn, modules = _load_value_decomp_policy(
+                            resolved_ckpt, algo_name, loaded.algo_args, wrapper, device
+                        )
+                    digest_before = _param_digest(modules)
+                    episode_rows = _run_marl_episodes(
+                        wrapper, policy_fn, episodes, seed, v_min_lim, v_max_lim
                     )
-                digest_before = _param_digest(modules)
-                episode_rows = _run_marl_episodes(
-                    wrapper, policy_fn, episodes, seed, v_min_lim, v_max_lim
+                    digest_after = _param_digest(modules)
+
+            if digest_before is not None and digest_before != digest_after:
+                raise RuntimeError("回放期间模型参数发生变化，违反固定权重独立回放契约")
+
+            summary = _aggregate_episodes(episode_rows)
+            baseline_report = None
+            delta_vs_baseline = None
+            if compare_baseline:
+                b_fn = _baseline_policy_fn(
+                    compare_baseline, getattr(wrapper, "env", wrapper), wrapper.action_space
                 )
-                digest_after = _param_digest(modules)
-
-        if digest_before is not None and digest_before != digest_after:
-            raise RuntimeError("回放期间模型参数发生变化，违反固定权重独立回放契约")
-
-        summary = _aggregate_episodes(episode_rows)
-        baseline_report = None
-        delta_vs_baseline = None
-        if compare_baseline:
-            b_fn = _baseline_policy_fn(
-                compare_baseline, getattr(wrapper, "env", wrapper), wrapper.action_space
-            )
-            b_rows = _run_marl_episodes(
-                wrapper, b_fn, episodes, seed, v_min_lim, v_max_lim
-            )
-            baseline_summary = _aggregate_episodes(b_rows)
-            baseline_report = {
-                "name": compare_baseline,
-                "summary": baseline_summary,
-                "episodes": b_rows,
-            }
-            delta_vs_baseline = _compute_delta(summary, baseline_summary)
+                b_rows = _run_marl_episodes(
+                    wrapper, b_fn, episodes, seed, v_min_lim, v_max_lim
+                )
+                baseline_summary = _aggregate_episodes(b_rows)
+                baseline_report = {
+                    "name": compare_baseline,
+                    "summary": baseline_summary,
+                    "episodes": b_rows,
+                }
+                delta_vs_baseline = _compute_delta(summary, baseline_summary)
 
     ledger = {
         "schema_version": 1,

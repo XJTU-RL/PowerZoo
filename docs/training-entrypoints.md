@@ -159,3 +159,19 @@ SmartGrid仍有低电压场景；各环境短训练均不用于宣称策略收�
 District差异训练日志另外汇总于`results/validation/config_simplicity/`。生成结果不提交Git。
 验收快照记录的`dss_folder`是已清理的临时副本；若要继续使用验收权重，需显式把该路径
 覆盖为相应正式模型目录。正常启动训练时的配置快照则记录用户指定的模型路径。
+
+## 多任务统一预检与独立回放契约（v1.1 对齐）
+
+五类纯 OpenDSS 原生任务（`vvc`、`smartgrid`、`dsr`、`district_dispatch`、`stackelberg`）现已统一接入：
+
+- **配置预检**：`python scripts/train.py --config <experiment.yaml> --validate-config`
+- **固定权重/基线独立回放与物理账本导出**：`python scripts/eval.py --config <experiment.yaml> --baseline hold --compare-baseline all_high --episodes 1 --output <dir>`（或 `--checkpoint <path>`）
+
+| 任务家族 | 交互模式 | 动作掩码遵守 | `scripts/train.py --validate-config` | `scripts/eval.py` 物理账本 | 边界说明 |
+| --- | --- | --- | --- | --- | --- |
+| `vvc` | 同步 MARL / 集中式 | 无 | 已验 | 已验（基线 + On/Off-Policy/QMIX/SB3） | 支持 `phase_to_neutral` / `line_to_line` 电压口径 |
+| `smartgrid` | 同步 MARL / 集中式 | 无 | 已验 | 已验（基线 + 物理指标） | 含 PV/储能/SVG 与可选 Lagrangian 奖励 |
+| `dsr` | 同步 MARL（带故障掩码） | 已验（严格过滤 `available_actions`） | 已验 | 已验（含失电节点真实 0 p.u. 计量） | 故障恢复失电节点不伪造非零电压 |
+| `district_dispatch` | 同步 MARL | 无 | 已验 | 已验（分区潮流/损耗/奖励） | 需保持与拓扑一致的分区映射 |
+| `stackelberg` | 顺序主从博弈 (`sequential_ppo`) | 无 | 已验 | 已验（基线 + 顺序独立 PPO 冻结权重回放） | 逐主体元收益，不混用同步 MARL worker |
+
