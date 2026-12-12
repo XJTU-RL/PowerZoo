@@ -14,7 +14,7 @@ PowerZoo 平台与具体论文研究具有相反的生命周期：
 
 1. **单向依赖**：科研代码依赖固定版本的 PowerZoo 平台；平台核心代码（`envs/`、`algorithms/`、`runners/`、`utils/`、`common/`、`scripts/`）**严禁反向导入** `research/` 或任何单篇论文专属逻辑（由 `tests/test_platform_decoupling.py` 强制守卫）。
 2. **一科研线一独立仓库，一论文一独立 Overleaf 项目**：
-   * 平台仓只维护通用底座；科研探索与投稿实验在独立科研仓库中通过固定版本（Git Tag 或 Commit SHA）依赖平台。
+   * 平台仓只维护通用底座；科研探索与投稿实验在独立科研仓库中通过固定版本（Git Tag 或 Commit SHA）依赖平台。新建科研仓可直接复制官方脚手架模板 [templates/research-study-template/](../templates/research-study-template/README.md)。
    * 每条科研主线的本地目录按 `code/` 与 `paper/` 分离；绑定 Overleaf 的论文仓库只保留纯 LaTeX 源码（`main.tex`、`references.bib`、图表等），**不得把平台或实验大代码库推入论文仓库根目录**，也不得让不同科研线共用同一个 Overleaf 项目。
 3. **短命分支 + 标签冻结**：
    * 平台主仓仅保留 `main`、极少数在途任务分支及文档外链保护分支；PR 合并后应及时删除远端分支（建议开启仓库的 *Automatically delete head branches*）。

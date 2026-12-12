@@ -1,0 +1,16 @@
+# Python & caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Large experiment outputs (keep only small curated ledgers/summaries in Git)
+results/
+tmp_ledger/
+checkpoints/
+*.pt
+*.pth
+*.zip
+*.tar.gz
