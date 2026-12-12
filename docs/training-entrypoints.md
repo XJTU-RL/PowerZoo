@@ -174,4 +174,3 @@ District差异训练日志另外汇总于`results/validation/config_simplicity/`
 | `dsr` | 同步 MARL（带故障掩码） | 已验（严格过滤 `available_actions`） | 已验 | 已验（含失电节点真实 0 p.u. 计量） | 故障恢复失电节点不伪造非零电压 |
 | `district_dispatch` | 同步 MARL | 无 | 已验 | 已验（分区潮流/损耗/奖励） | 需保持与拓扑一致的分区映射 |
 | `stackelberg` | 顺序主从博弈 (`sequential_ppo`) | 无 | 已验 | 已验（基线 + 顺序独立 PPO 冻结权重回放） | 逐主体元收益，不混用同步 MARL worker |
-
