@@ -1,9 +1,11 @@
 """从同一已求解状态计算支路负载率与电压统计，不调用 OpenDSS。"""
 
+from math import isfinite
+
 
 def line_loading(info):
     """只计实际相导体，排除中性导体。未提供有效额定电流时保留缺测。"""
-    if info["normal_amps"] <= 0:
+    if not isfinite(info["normal_amps"]) or info["normal_amps"] <= 0:
         return None
     currents = (
         value
@@ -16,7 +18,7 @@ def line_loading(info):
 
 def transformer_loading(info, rated_amps):
     """每绕组分别检查各相。任一绕组缺额定值时不宣称整台设备合规。"""
-    if not rated_amps or any(amps <= 0 for amps in rated_amps):
+    if not rated_amps or any(not isfinite(amps) or amps <= 0 for amps in rated_amps):
         return None
     conductors, phases = info["conductors"], info["phases"]
     currents = info["currents_a"]

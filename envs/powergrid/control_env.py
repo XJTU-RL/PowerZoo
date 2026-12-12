@@ -1,17 +1,24 @@
 """同步设备运行流程，供独立VVC与SmartGrid任务共用；不包含任务奖励。"""
 
+from abc import ABC, abstractmethod
 from pathlib import Path
 from hashlib import sha256
 import json
 import math
 import numpy as np
 import gymnasium as gym
+from envs.powergrid.device_layout import (
+    DEVICE_FIELDS,
+    action_layout,
+    action_schema,
+    observation_schema,
+)
 from envs.powergrid.measurements import summarize_branch_stats, voltage_summary
 from envs.powergrid.session import DSSSession
 from envs.powergrid.scenario import prepare_dataset, apply_operating_row
 
 
-class DeviceControlEnv(gym.Env):
+class DeviceControlEnv(gym.Env, ABC):
     def __init__(
         self,
         folder_path,
@@ -31,65 +38,26 @@ class DeviceControlEnv(gym.Env):
         self.config = cfg = config
         smartds_spec = getattr(cfg, "smartds_series", None)
         if smartds_spec:
-            # SMART-DS 真实逐设备时序：episode=天，训练/评估按天留出。
+            from envs.powergrid.smartds_source import resolve_source
             from utils.external_cases import locate_entry, manifest_path
-            from envs.powergrid.smartds_timeseries import SmartDSEpisodeDataset
 
-            folder, master = locate_entry(
-                smartds_spec["case"], smartds_spec["entry"]
+            source = resolve_source(
+                smartds_spec, locate_entry=locate_entry, manifest_path=manifest_path
             )
-            layout = folder.parents[4]
-            expected_manifest = smartds_spec.get("manifest_sha256")
-            if expected_manifest and sha256(
-                Path(manifest_path(smartds_spec["case"])).read_bytes()
-            ).hexdigest() != expected_manifest:
-                raise ValueError("SMART-DS 外部清单摘要与训练快照不符")
-            rel_master = str(folder.relative_to(layout)) + "/" + master
-            digest_key = (
-                "dataset_sha256_validation" if smartds_spec.get("split", "train") == "validation"
-                else "dataset_sha256"
-            )
-            if any(smartds_spec.get(key) for key in ("dataset_sha256", "dataset_sha256_validation")):
-                if not smartds_spec.get(digest_key):
-                    raise ValueError(f"SMART-DS 缺少当前 split 的冻结摘要：{digest_key}")
-            self.dataset = SmartDSEpisodeDataset(
-                layout,
-                rel_master,
-                days={
-                    "train": smartds_spec["train_days"],
-                    "validation": smartds_spec.get("validation_days", []),
-                },
-                split=smartds_spec.get("split", "train"),
-                # 快照恢复：prepare_run 按 split 冻结的对应摘要（无预填不校验）。
-                # 摘要组成含 split（不同 split 是不同数据切片），评估 worker
-                # 须取 validation 口径的期望值而非 train 的。
-                content_sha256=smartds_spec.get(digest_key),
-            )
-            if smartds_spec.get(digest_key):
-                # 恢复校验在构造期触发（访问惰性摘要并比对），数据版本
-                # 不符立即失败而不是等到首个 info。
-                _ = self.dataset.sha256
-            if len(self.dataset.day_indices[self.dataset.split]) == 0:
-                raise ValueError(
-                    f"smartds_series split={self.dataset.split} 没有可用天"
-                )
-            if self.dataset.max_episode_steps_ok(cfg.max_episode_steps) is False:
+            self.dataset = source.dataset
+            system, master = self.dataset.series_source
+            if cfg.data.step_seconds != self.dataset.step_seconds:
+                raise ValueError("smartds_series 需要 data.step_seconds=900（15 分钟原始采样）")
+            if not self.dataset.max_episode_steps_ok(cfg.max_episode_steps):
                 raise ValueError("episode 步数超过一天 96 步")
         else:
             self.dataset = prepare_dataset(cfg.data, cfg.max_episode_steps)
-        system = layout if smartds_spec else Path(
-            cfg.dss_folder or f"node_systems/{cfg.system_name}"
-        )
+            system = Path(cfg.dss_folder or f"node_systems/{cfg.system_name}")
+            master = cfg.dss_file
         if not system.is_absolute():
             system = Path(folder_path) / system
-        self.circuit = DSSSession(
-            system, rel_master if smartds_spec else cfg.dss_file,
-            overlays, cfg.data.step_seconds, svg_elements
-        )
+        self.circuit = DSSSession(system, master, overlays, cfg.data.step_seconds, svg_elements)
         if smartds_spec:
-            if self.circuit.step_seconds != 900:
-                self.circuit.close()
-                raise ValueError("smartds_series 需要 data.step_seconds=900（15 分钟原始采样）")
             try:
                 self.dataset.bind(self.circuit)
             except Exception:
@@ -139,8 +107,7 @@ class DeviceControlEnv(gym.Env):
             raise ValueError(f"未知观测模式：{observation_mode}")
         self.observation_mode = observation_mode
         # PV 控制权三态（SMART-DS 引入；legacy 逐字节保持旧布尔路径）：
-        # - legacy：pv_control_enabled 布尔语义，全部 PV 全量探测（探测写入
-        #   %Pmpp=100 kvar=0 且保持——既有训练路径依赖此行为）。
+        # - legacy：pv_control_enabled 布尔语义，全部 PV 全量探测并还原驱动设定。
         # - rl：只控制 pv_control_devices（缺省全部 PV），探测仅限接管名单且
         #   探测前后恢复设定；未接管 PV 不写不探测（保持模型 pf/kvar 设定）；
         #   绑定被接管 PV 的原生 InvControl 每回合重编译后显式停用并记录。
@@ -200,21 +167,15 @@ class DeviceControlEnv(gym.Env):
             getattr(cfg, "observation_buses", None),
             getattr(cfg, "observation_neighborhood", None),
         )
-        self.agent_spaces = (
-            [gym.spaces.Discrete(2) for _ in self.controlled_caps]
-            + [gym.spaces.Discrete(self.reg_act_num) for _ in self.controlled_regs]
-            + [self._space(self.bat_act_num, 1) for _ in self.bat_names]
-            # PV 动作维度：pq=2（有功分数+无功命令）；q_only=1（有功不控、
-            # 保持当步可用功率，仅无功命令）。控制数量与顺序取自
-            # pv_control_list（回合内稳定）。
-            + [
-                self._space(
-                    self.pv_act_num, 1 if self.pv_action_mode == "q_only" else 2
-                )
-                for _ in self.pv_control_list
-            ]
-            + [self._space(float("inf"), 1) for _ in self.svg_names]
-        )
+        pv_dim = 1 if self.pv_action_mode == "q_only" else 2
+        self._devices, self.agent_spaces = action_layout((
+            ("Capacitor", self.controlled_caps, 2, 1),
+            ("RegControl", self.controlled_regs, self.reg_act_num, 1),
+            ("Storage", self.bat_names, self.bat_act_num, 1),
+            ("PVSystem", self.pv_control_list, self.pv_act_num, pv_dim),
+            ("Generator", self.svg_names, float("inf"), 1),
+        ))
+        self._local_devices = tuple((kind.lower(), name) for kind, name in self._devices)
         self.base_load_kw = sum(load.kw for load in self.circuit.loads.values())
         if self.base_load_kw <= 0:
             self.circuit.close()
@@ -235,14 +196,6 @@ class DeviceControlEnv(gym.Env):
         except Exception:
             self.close()
             raise
-
-    @staticmethod
-    def _space(n, dimension):
-        return (
-            gym.spaces.Box(-1, 1, (dimension,), dtype=np.float32)
-            if n == float("inf")
-            else gym.spaces.Discrete(int(n))
-        )
 
     def _resolve_observation_buses(self, buses, neighborhood):
         """在首次 reset 前固定投影母线有序名单；跨步稳定是 schema 对齐的前提。
@@ -304,11 +257,9 @@ class DeviceControlEnv(gym.Env):
 
     def _voltage_statistics(self, voltages):
         """投影模式下保留全网电压量纲：min/max/mean 与越限比例取自全量 dict。"""
-        values = np.concatenate(
-            [np.asarray(v) for v in voltages.values() if len(v)]
-        )
+        values = np.asarray([v for phases in voltages.values() for v in phases], dtype=float)
         if not values.size:
-            return [0.0, 0.0, 0.0, 0.0, 0.0]
+            raise ValueError("电压投影缺少有效量测")
         below = values < self.config.voltage_min
         above = values > self.config.voltage_max
         return [
@@ -327,13 +278,7 @@ class DeviceControlEnv(gym.Env):
 
     def _agent_devices(self):
         """动作空间构造序的 (设备类, 设备名) 列表；与 agent_spaces 对齐。"""
-        return (
-            [("capacitor", name) for name in self.controlled_caps]
-            + [("regcontrol", name) for name in self.controlled_regs]
-            + [("storage", name) for name in self.bat_names]
-            + [("pvsystem", name) for name in self.pv_control_list]
-            + [("generator", name) for name in self.svg_names]
-        )
+        return self._local_devices
 
     def _local_neighborhoods(self):
         """每智能体的 k 跳邻域母线集合（拓扑静态，惰性构建一次）。"""
@@ -411,40 +356,27 @@ class DeviceControlEnv(gym.Env):
             float((values < low).mean()),
             float((values > high).mean()),
         ]
-        hour = (self.circuit.time_s / 3600.0) % 24.0
+        hour = (self.physical_state.time_s / 3600.0) % 24.0
         clock = [math.sin(2 * math.pi * hour / 24), math.cos(2 * math.pi * hour / 24)]
         progress = [self.t / max(self.horizon, 1)]
         # 设备特征：全部类型定长 7 槽（不足补 0），配合类型 one-hot 使所有
         # 智能体的局部观测同维——并行环境按 (n_envs, n_agents, dim) 堆叠
         # 要求统一维度；类型身份由 one-hot 段携带，分组共享仍按动作空间分。
-        if kind == "capacitor":
-            device = [float(self.obs["cap_statuses"][name])]
-        elif kind == "regcontrol":
-            device = [float(self.obs["reg_statuses"][name])]
-        elif kind == "storage":
-            soc, power = self.obs["bat_statuses"][name]
-            device = [float(soc), float(power)]
-        elif kind == "pvsystem":
+        device = np.atleast_1d(self.obs[DEVICE_FIELDS[kind]][name]).tolist()
+        if kind == "pvsystem":
             pv = self.circuit.pvs[name]
-            p, q = self.obs["pv_statuses"][name]
             available = self.available_pv_kw.get(name, 0.0)
             kw = available * pv.fraction
             headroom = math.sqrt(max(0.0, pv.kva**2 - kw**2))
-            device = [
-                float(p),
-                float(q),
+            device += [
                 float(available / pv.pmpp),
                 float(min(pv.kvar_max, headroom) / pv.kva),
                 float(min(pv.kvar_max_abs, headroom) / pv.kva),
                 float(pv.fraction),
                 float(pv.q_fraction),
             ]
-        else:  # generator(SVG)
-            p, q = self.obs["svg_statuses"][name]
-            device = [float(p), float(q)]
         device = device[:7] + [0.0] * (7 - len(device))
-        kinds = ("capacitor", "regcontrol", "storage", "pvsystem", "generator")
-        onehot = [1.0 if kind == k else 0.0 for k in kinds]
+        onehot = [1.0 if kind == k else 0.0 for k in DEVICE_FIELDS]
         vector = np.asarray(
             onehot + own + summary + clock + progress + device, dtype=np.float32
         )
@@ -719,20 +651,12 @@ class DeviceControlEnv(gym.Env):
     def wrap_obs(self, obs):
         values = []
         voltages = obs["bus_voltages"]
-        if self._obs_buses is None:
-            for value in voltages.values():
-                values.extend(np.asarray(value).reshape(-1))
-        else:
-            for name in self._obs_buses:
-                values.extend(np.asarray(voltages[name]).reshape(-1))
+        buses = voltages if self._obs_buses is None else self._obs_buses
+        for bus in buses:
+            values.extend(voltages[bus])
+        if self._obs_buses is not None:
             values.extend(self._voltage_statistics(voltages))
-        for key in (
-            "cap_statuses",
-            "reg_statuses",
-            "bat_statuses",
-            "pv_statuses",
-            "svg_statuses",
-        ):
+        for key in DEVICE_FIELDS.values():
             for value in obs[key].values():
                 values.extend(np.asarray(value).reshape(-1))
         values.extend(
@@ -750,84 +674,23 @@ class DeviceControlEnv(gym.Env):
         return result
 
     def get_physics_manifest(self):
-        elements = (
-            ["Capacitor." + n for n in self.controlled_caps]
-            + ["RegControl." + n for n in self.controlled_regs]
-            + ["Storage." + n for n in self.bat_names]
-            + ["PVSystem." + n for n in self.pv_control_list]
-        )
-        elements += ["Generator." + n for n in self.svg_names]
-        schema = [
-            {"element": element, "space": str(space)}
-            for element, space in zip(elements, self.agent_spaces)
-        ]
-        for entry in schema:
-            if entry["element"].startswith("RegControl."):
-                reg = self.circuit.regulators[entry["element"].split(".", 1)[1]]
-                entry["actuator"] = {
-                    "element": "Transformer." + reg.transformer,
-                    "winding": reg.tap_winding,
-                }
+        schema = action_schema(self._devices, self.agent_spaces, self.circuit.regulators)
         digest = sha256(json.dumps(schema, sort_keys=True).encode()).hexdigest()
-        ll_labels = {12: "ab", 23: "bc", 31: "ca"}
-
-        def _v_name(bus, key):
-            if self.voltage_basis == "line_to_line":
-                return f"bus.{bus}.ll_{ll_labels.get(key, key)}.voltage_pu"
-            return f"bus.{bus}.phase{key}.voltage_pu"
-
-        observation_schema = []
-        if self._obs_buses is None:
-            for bus, phases in self.physical_state.voltages_pu.items():
-                observation_schema.extend(
-                    _v_name(bus, phase) for phase in phases
-                )
-        else:
-            for bus in self._obs_buses:
-                phases = self.physical_state.voltages_pu.get(bus, {})
-                observation_schema.extend(
-                    _v_name(bus, phase) for phase in phases
-                )
-            observation_schema += [
-                "bus.voltage_stat.min_pu",
-                "bus.voltage_stat.max_pu",
-                "bus.voltage_stat.mean_pu",
-                "bus.voltage_stat.violation_low_ratio",
-                "bus.voltage_stat.violation_high_ratio",
-            ]
-        for key in (
-            "cap_statuses",
-            "reg_statuses",
-            "bat_statuses",
-            "pv_statuses",
-            "svg_statuses",
-        ):
-            for name, value in self.obs[key].items():
-                observation_schema.extend(
-                    f"{key}.{name}[{i}]" for i in range(np.asarray(value).size)
-                )
-        observation_schema += [
-            "irradiance_kw_m2",
-            "temperature_c_div100",
-            "load.residential",
-            "load.commercial",
-            "load.industrial",
-            "episode_progress",
-        ]
-        observation_schema += self._task_observation_names()
-        if len(observation_schema) != len(self.wrap_obs(self.obs)):
+        fields = observation_schema(
+            self.physical_state.voltages_pu,
+            self.obs,
+            self.voltage_basis,
+            self._obs_buses,
+            self._task_observation_names(),
+        )
+        if len(fields) != len(self.wrap_obs(self.obs)):
             raise RuntimeError("观测值与语义清单长度不一致")
         return {
             **self.circuit.manifest(),
             "smartds_dataset": (
-                {
-                    "split_sha256": {
-                        split: self.dataset.sha256_for_split(split)
-                        for split, days in self.dataset.day_indices.items() if days
-                    },
-                    "days": self.dataset.day_indices,
-                    "mapping": self.dataset._ensure_series().mapping(),
-                } if getattr(self.config, "smartds_series", None) else None
+                self.dataset.physics_manifest()
+                if getattr(self.config, "smartds_series", None)
+                else None
             ),
             "task": type(self.config).__name__,
             "voltage_basis": self.voltage_basis,
@@ -850,9 +713,9 @@ class DeviceControlEnv(gym.Env):
                 },
             },
             "observation_projection": self._obs_projection,
-            "observation_schema": observation_schema,
+            "observation_schema": fields,
             "observation_schema_sha256": sha256(
-                json.dumps(observation_schema).encode()
+                json.dumps(fields).encode()
             ).hexdigest(),
             "action_schema": schema,
             "action_schema_sha256": digest,
@@ -964,8 +827,9 @@ class DeviceControlEnv(gym.Env):
     def _task_observation(self):
         return []
 
+    @abstractmethod
     def _reward(self, capdiff, regdiff, soc_err, dis_err, pvdiff):
-        raise NotImplementedError("具体任务必须实现奖励")
+        """任务按已求解的同一帧返回有限奖励和分项说明。"""
 
     def _task_observation_names(self):
         return []

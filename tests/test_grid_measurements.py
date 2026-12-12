@@ -25,6 +25,7 @@ def test_line_excludes_neutral_and_rejects_misaligned_phases():
     line = {"normal_amps": 50, "currents_a": [40, 80, 60, 85], "nodes": [1, 0, 1, 0]}
     assert line_loading(line) == pytest.approx(1.2)
     assert line_loading({**line, "normal_amps": 0}) is None
+    assert line_loading({**line, "normal_amps": float("nan")}) is None
     assert line_loading({**line, "nodes": [0] * 4}) is None
     with pytest.raises(ValueError):
         line_loading({**line, "nodes": [1]})
@@ -34,6 +35,7 @@ def test_transformer_uses_peak_phase_per_winding_and_own_rating():
     info = {"phases": 3, "conductors": 4, "currents_a": [3, 4, 5, 500, 7, 8, 12, 900]}
     assert transformer_loading(info, [5, 10]) == pytest.approx(1.2)
     assert transformer_loading(info, [5, 0]) is None
+    assert transformer_loading(info, [5, float("nan")]) is None
     branches = {"a": {"loading_pu": 1.0000005}, "b": {"loading_pu": None}}
     assert summarize_branch_stats(branches)["branch_overload_count"] == 1
     assert summarize_branch_stats(branches, tolerance=1e-6)["branch_overload_count"] == 0
