@@ -111,6 +111,14 @@ jobs:
       - name: Validate native DSS, spawn workers, and HAPPO update
         run: python scripts/check_runtime.py --train
 
+      # Simulations must write to temporary or results directories, never to the
+      # tracked circuit models and research data they read from.
+      - name: Tracked circuit models and research data are unchanged
+        run: |
+          git diff --exit-code --stat -- node_systems scenarios data
+          dirty="$(git status --porcelain --untracked-files=all -- node_systems scenarios data)"
+          test -z "$dirty" || { echo "$dirty"; exit 1; }
+
       - name: Upload coverage to Codecov
         if: matrix.python-version == '3.10'
         uses: codecov/codecov-action@v6

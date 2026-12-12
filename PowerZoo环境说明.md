@@ -1,6 +1,6 @@
 # PowerZoo 环境说明
 
-本文是当前六类电力任务的导航。安装步骤见 [README](README.md)，
+本文是当前七类电力任务的导航。安装步骤见 [README](README.md)，
 配置字段与覆盖顺序见 [配置说明](docs/configuration.md)。旧版直接向构造器传入
 `dss_folder_path`、`reward_type: "powerzoo"` 的示例已不适用。
 
@@ -13,7 +13,8 @@
 | `district_dispatch` | 区域 DER 协同调度、实际功率计量与成本 | [区域调度说明](docs/district-physics.md) |
 | `dsr` / `dsr_13bus` | 有源静态配电网恢复 | [恢复任务说明](docs/dsr-physics.md) |
 | `stackelberg` / `stackelberg_13bus` | 顺序定价、真实负荷响应与逐主体结算 | [顺序定价说明](docs/pricing-physics.md) |
-| `lfc` | OHASAC 论文算例：OpenDSS 配电网 + Simulink 输电网联合仿真的负荷频率控制（13/34Bus） | [LFC 开发约定](docs/development.md) |
+| `cbess` | PISTG-LDCPPO 论文场景：33 节点配电网的储能协调，只走集中控制入口 | [复现偏离说明](docs/pistg-repro-deviations.md) |
+| `lfc` | OHASAC 论文算例：OpenDSS 配电网 + Simulink 输电网联合仿真的负荷频率控制（13/34Bus） | [LFC 说明](envs/lfc/README.md) |
 
 `powerzoo` 是 `vvc` 的历史别名。DSR 当前表示恢复任务，不沿用旧版需求侧响应语义。
 环境注册集中在 [`utils/environment_registry.py`](utils/environment_registry.py)。
@@ -42,7 +43,7 @@ python scripts/train.py --config configs/experiments/vvc_13bus_smoke.yaml
 vvc/smartgrid/dsr/stackelberg/district 五类任务使用 [`envs/powergrid/`](envs/powergrid/) 的原生 DSS context、设备与场景组件，
 各自保留任务目标、奖励和交互顺序。模型容量、接线与设备额定值取自 DSS。
 运行时使用模型副本，场景数据按 manifest、单位、时间和摘要校验。
-LFC 为忠实论文内核，使用全局 DSS 引擎并按 worker 进程隔离（见 [LFC 开发约定](docs/development.md)）。
+LFC 为忠实论文内核，使用全局 DSS 引擎并按 worker 进程隔离（见 [LFC 说明](envs/lfc/README.md)）。
 
 集中式基线用于与多智能体控制比较，不另写一套物理仿真：
 
@@ -65,4 +66,4 @@ LFC 为 `check_lfc.py`（MATLAB 联合仿真层经 `--matlab` 分层执行）。
 旧实现保存在 [`archive/`](archive/)，带 manifest 和内容校验。
 [物理一致性方案](docs/physical-consistency-plan.md) 的原始问题章节、
 [配置审计](docs/configuration-audit.md) 与 `docs/plans/` 中的历史设计保留用于追溯，
-不能作为现行 API 的用法指南。开发分支、测试与提交约定见 [开发流程](docs/development.md)。
+不能作为现行 API 的用法指南。分支、提交与验证约定见 [AGENTS.md](AGENTS.md) 和[参与开发](docs/development.md)。

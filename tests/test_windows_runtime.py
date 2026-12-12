@@ -103,27 +103,65 @@ dataset.prepare_dataset(DataConfig(episodes_per_split=6),24)
             process.communicate()
 
 
-def test_gitattributes_preserves_exact_circuit_and_scenario_bytes():
-    """Circuit models and scenario overlays must keep exact bytes under autocrlf."""
-    root = Path(__file__).resolve().parents[1]
-    targets = [
-        "node_systems/34Bus/network.dss",
-        "node_systems/123Bus/network.dss",
-        "scenarios/vvc/34Bus/storage.dss",
-        "scenarios/vvc/123Bus/storage.dss",
-    ]
+def _git_bytes(cwd, *args, stdin=None):
     result = subprocess.run(
-        ["git", "-C", str(root), "check-attr", "text", "--", *targets],
+        ["git", *args],
+        cwd=str(cwd),
+        input=stdin,
         capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=30,
+        timeout=300,
     )
-    assert result.returncode == 0, result.stdout + result.stderr
-    lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
-    assert len(lines) == len(targets)
-    for line in lines:
-        assert line.endswith(": text: unset"), line
+    assert result.returncode == 0, (result.stdout + result.stderr).decode(
+        "utf-8", "replace"
+    )
+    return result.stdout
+
+
+def test_gitattributes_preserves_exact_circuit_and_scenario_bytes(tmp_path):
+    """A fresh autocrlf checkout must reproduce every tracked model and overlay byte for byte.
+
+    Sampling a few known paths lets a partial fix pass, so all tracked files under
+    node_systems/ and scenarios/ are checked out into a temporary directory.
+    """
+    root = Path(__file__).resolve().parents[1]
+    expected = {}
+    for entry in _git_bytes(
+        root, "ls-files", "-s", "-z", "--", "node_systems", "scenarios"
+    ).split(b"\0"):
+        if entry:
+            meta, path = entry.split(b"\t", 1)
+            expected[path] = meta.split()[1]
+    assert expected, "no tracked circuit models or scenario overlays"
+
+    checkout = tmp_path / "fresh"
+    checkout.mkdir()
+    _git_bytes(
+        root,
+        "-c",
+        "core.autocrlf=true",
+        "checkout-index",
+        "-z",
+        "--stdin",
+        f"--prefix={checkout.as_posix()}/",
+        stdin=b"\0".join(expected) + b"\0",
+    )
+    actual = _git_bytes(
+        checkout,
+        "hash-object",
+        "--no-filters",
+        "--stdin-paths",
+        stdin=b"\n".join(expected) + b"\n",
+    ).split()
+    assert len(actual) == len(expected)
+    rewritten = [
+        path.decode("utf-8", "replace")
+        for (path, sha), got in zip(expected.items(), actual)
+        if got != sha
+    ]
+    assert not rewritten, (
+        f"{len(rewritten)} of {len(expected)} files change bytes on checkout: "
+        f"{rewritten[:10]}"
+    )
 
 
 def test_benchmark_and_uk_mvlv_scripts_peak_rss_cross_platform(monkeypatch):
@@ -139,3 +177,19 @@ def test_benchmark_and_uk_mvlv_scripts_peak_rss_cross_platform(monkeypatch):
         monkeypatch.setattr(module.sys, "platform", "unknown-os")
         assert module._peak_rss_gb() is None
         monkeypatch.undo()
+
+
+def test_peak_rss_helpers_report_gib_on_linux(monkeypatch):
+    """两个脚本的峰值内存都按 GiB 报告；Linux 的 ru_maxrss 单位是 KiB。"""
+    import types
+
+    from scripts import benchmark_scale, check_uk_mvlv
+
+    stub = types.SimpleNamespace(
+        RUSAGE_SELF=0,
+        getrusage=lambda _who: types.SimpleNamespace(ru_maxrss=1024**2),
+    )
+    for module in (benchmark_scale, check_uk_mvlv):
+        monkeypatch.setattr(module, "resource", stub)
+        monkeypatch.setattr(module.sys, "platform", "linux")
+        assert module._peak_rss_gb() == 1.0, module.__name__

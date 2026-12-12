@@ -158,7 +158,7 @@ District 的拓扑、位置、容量用于建立运行对象，必须与 DSS 对
   选择算例与智能体数（10/20），`dss_file` 指定训练模型，评估文件自动取 `<stem>_eval.dss`。
   `long_term_load_disturbance`、`use_irrad` 分别对应论文长时程扰动与辐照度实验口径。
   联合仿真依赖本机 MATLAB R2024a~R2025b，无 MATLAB 时仅做配置与数据校验；
-  开发与运行边界见[开发约定](development.md)的 LFC 节。
+  开发与运行边界见 [LFC 说明](../envs/lfc/README.md)。
 
 ## 最终值、来源和重放
 
@@ -217,7 +217,7 @@ DSR 和 District 各自推荐的训练节与环境设置放在同一个环境文
 
 LFC（OHASAC 论文算例）于 2026-11 按同一入口接入，是第六个环境家族；其短训练设置为
 `configs/training/lfc_smoke.yaml`，算法 `ohasac` 与 MATLAB 联合仿真的运行边界见
-[开发约定](development.md)的 LFC 节。
+[LFC 说明](../envs/lfc/README.md)。
 
 
 ## 配置精简历史（物理重建前的2026-10-28基线）

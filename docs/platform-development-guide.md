@@ -1,26 +1,18 @@
 # PowerZoo 平台开发指南与科研解耦规范
 
-本文面向 PowerZoo 平台维护者与基于 PowerZoo 开展科研实验的开发者，定义**通用平台基线**与**科研案例研究**之间的工程边界、目录职责、分支治理、扩展接口与分级验收标准。
+本文面向 PowerZoo 平台维护者与基于 PowerZoo 开展科研实验的开发者，定义**通用平台基线**与**科研案例研究**之间的工程边界、目录职责、扩展接口与分级验收标准。分支、署名与 PR 约定只有一份事实源：[AGENTS.md](../AGENTS.md)，由 `scripts/check_repo_conventions.py` 和 CI 核对。
 
 ---
 
 ## 1. 核心设计原则：平台核与科研线彻底解耦
 
-PowerZoo 平台与具体论文研究具有相反的生命周期：
-* **平台线（`XJTU-RL/PowerZoo`）**追求接口稳定、配置驱动、跨平台可复现、持续清理冗余并高频合入 `main`。
-* **科研线（具体论文/案例）**需要快速试错、冻结特定时间点的仿真协议、超参数与封存留出结果，且需要独立维护论文 LaTeX 与 Overleaf 同步。
+平台线（`XJTU-RL/PowerZoo`）追求接口稳定、配置驱动、跨平台可复现；科研线需要快速试错、冻结特定时间点的仿真协议，并独立维护论文。
 
-因此必须遵守四条解耦原则：
 
-1. **单向依赖**：科研代码依赖固定版本的 PowerZoo 平台；平台核心代码（`envs/`、`algorithms/`、`runners/`、`utils/`、`common/`、`scripts/`）**严禁反向导入** `research/` 或任何单篇论文专属逻辑（由 `tests/test_platform_decoupling.py` 强制守卫）。
-2. **一科研线一独立仓库，一论文一独立 Overleaf 项目**：
-   * 平台仓只维护通用底座；科研探索与投稿实验在独立科研仓库中通过固定版本（Git Tag 或 Commit SHA）依赖平台。新建科研仓可直接复制官方脚手架模板 [templates/research-study-template/](../templates/research-study-template/README.md)。
-   * 每条科研主线的本地目录按 `code/` 与 `paper/` 分离；绑定 Overleaf 的论文仓库只保留纯 LaTeX 源码（`main.tex`、`references.bib`、图表等），**不得把平台或实验大代码库推入论文仓库根目录**，也不得让不同科研线共用同一个 Overleaf 项目。
-3. **短命分支 + 标签冻结**：
-   * 平台主仓仅保留 `main`、极少数在途任务分支及文档外链保护分支；PR 合并后应及时删除远端分支（建议开启仓库的 *Automatically delete head branches*）。
-   * 历史阶段快照、封存实验基线与发布里程碑使用 **Git Tag**（如 `vX.Y.Z`、`archive/*`）冻结，不靠长期堆积远端分支保存历史。
-4. **单向精选回流（Research → Platform）**：
-   * 科研过程中沉淀的通用算例、标准适配器、稳定算法基线或诊断工具，经剥离论文硬编码、补齐配置契约与物理回归后，以独立干净 PR 回流至平台 `main`；一次性实验脚本与审稿补实验 hack 留在各自科研仓。
+1. **单向依赖**：科研代码依赖固定版本（Git Tag 或 Commit SHA）的平台；平台核心包（`envs/`、`algorithms/`、`runners/`、`utils/`、`common/`、`scripts/`）不得导入 `research/`，由 `tests/test_platform_decoupling.py` 守卫。
+2. **一科研线一独立仓库，一论文一独立 Overleaf 项目**：平台仓只维护通用底座；新建科研仓可直接复制脚手架模板 [templates/research-study-template/](../templates/research-study-template/README.md)；绑定 Overleaf 的论文仓库只放 LaTeX 源码，不放入平台或实验代码库，不同科研线不共用 Overleaf 项目。
+3. **短命分支 + 标签冻结**：PR 合并后及时删除远端分支；历史快照、封存实验基线与发布里程碑用 Git Tag（如 `vX.Y.Z`、`archive/*`）冻结。
+4. **单向精选回流（Research → Platform）**：科研过程中沉淀的通用算例、标准适配器、稳定算法基线或诊断工具，剥离论文硬编码、补齐配置契约与物理回归后，以独立 PR 回流平台；一次性实验脚本与审稿补实验的临时改动留在各自科研仓。
 
 ---
 
@@ -36,54 +28,38 @@ PowerZoo 平台与具体论文研究具有相反的生命周期：
 
 ---
 
-## 3. 工作区、分支与提交规范
+## 3. 平台扩展点开发指南
 
-详细日常命令参见 [分支与 worktree 开发](development.md)，平台侧强制执行以下规则：
+平台侧新增能力优先落在三个扩展点，科研线无需复制改写平台源码。
 
-1. **主目录只读，任务全走独立 worktree**：
-   * 主工作区保留干净的 `main`，仅做只读检查或确认干净后的快进同步。
-   * 每个独立平台任务新建独立分支 `sheldon123z/<topic>` 与独立目录 `.claude/worktrees/<分支名将 / 替换为 ->`。
-   * 依赖/跨平台环境修复与 RL 奖励、动作、观测、算法流程改动必须**分开分支、分开提交、分开验收**。
-2. **禁止在配置中写死本机路径**：
-   * `configs/experiments/*.yaml` 与 `configs/envs_cfgs/*.yaml` 中一律使用相对仓库根的路径或配置引用（`system_ref`、`training_ref`），严禁写入 `C:\`、`D:\`、`/Users/`、`/home/` 等本机绝对路径。
-3. **提交署名与 PR 规范**：
-   * 提交前通过 `git var GIT_AUTHOR_IDENT` 与 `git var GIT_COMMITTER_IDENT` 核对身份；不附加工具或机器人署名。
-   * 新建 PR 前先确认授权，不自动合并；PR 正文固定包含四章节：`变更摘要`、`Mock 与真实数据状态`、`验证记录`、`风险与回滚`。
-
----
-
-## 4. 三大平台扩展点开发指南
-
-为了让科研线“无需复制魔改平台源码即可开展创新”，平台侧新增能力必须优先落在这三个扩展点：
-
-### 4.1 新增算例与工况（配置驱动）
-1. 在 `node_systems/<case>/` 放置静态 DSS 入口与依赖，不运行时重写设备定义；在 `.gitattributes` 保持 `-text` 以确保跨平台精确字节与 SHA-256 一致。
+### 3.1 新增算例与工况（配置驱动）
+1. 在 `node_systems/<case>/` 放置静态 DSS 入口与依赖，不在运行时重写设备定义；`.gitattributes` 对 `node_systems/**` 与 `scenarios/**` 保持 `-text`，保证跨平台精确字节与 SHA-256 一致。
 2. 场景叠加层放入 `scenarios/<family>/<case>/`，在算例清单（如 `scenarios/vvc/cases.yaml`）中记录上游来源、摘要与能力边界（例如线间电压口径、是否具备线路热限）。
-3. 在 `configs/envs_cfgs/` 与 `configs/experiments/` 组合最小实验配置，严禁将特定算例细节硬编码到 `scripts/train.py`。
+3. 在 `configs/envs_cfgs/` 与 `configs/experiments/` 组合最小实验配置，不把特定算例的细节写进 `scripts/train.py`。
 
-### 4.2 新增任务环境或外部接口（Wrapper 优先）
+### 3.2 新增任务环境或外部接口（Wrapper 优先）
 1. 新任务优先组合 `envs/powergrid/session.py`（`DSSSession`）与 `DeviceControlEnv`，不强行继承某一特定任务的奖励设计。
 2. 在 `utils/environment_registry.py` 登记配置 dataclass、包装器与交互类型（同步协作 vs 顺序非合作）。
 3. 新增外部框架接口（如 PettingZoo Parallel、Gymnasium 单智能体封装）必须通过**同初态、同动作序列的物理一致性对照**，确认适配器不改变节点电压、设备出力与终止语义。
 
-### 4.3 新增算法或集中控制后端（注册接入 + 能力预检）
-1. 多智能体算法接入 `runners.RUNNER_REGISTRY` 并走 `scripts/train.py`；集中式单智能体算法走 `scripts/train_centralized.py`，不混淆两者口径。
-2. 在能力预检中显式声明支持的动作空间（离散 / 连续 / 混合）、观测模式与多进程约束；对不支持的组合在启动仿真前显式报错拒绝。
-3. 必须支持从磁盘独立进程加载固定权重执行策略回放（不更新参数、由原生仿真器重新计算物理量）。
+### 3.3 新增算法或集中控制后端（注册接入 + 能力预检）
+1. 多智能体算法接入 `runners.RUNNER_REGISTRY` 并走 `scripts/train.py`；集中式单智能体算法走 `scripts/train_centralized.py`，两者口径不混用。
+2. 在能力预检中显式声明支持的动作空间（离散 / 连续 / 混合）、观测模式与多进程约束；不支持的组合在启动仿真前显式报错。
+3. 必须支持从磁盘以独立进程加载固定权重执行策略回放（不更新参数，由原生仿真器重新计算物理量）。
 
 ---
 
-## 5. 跨平台基线与分级验收标准
+## 4. 跨平台基线与分级验收标准
 
-### 5.1 跨平台硬要求（Windows 原生 + Linux）
-* **依赖与安装**：以 `requirements.txt` 为准，Windows 完整约束见 `constraints/windows-py310.txt`；切换 worktree 后执行 `python -m pip install --no-deps -e .` 与 `python -m pip check`。
-* **无 POSIX 专有强依赖**：公共模块与脚本不得在顶层无条件 `import resource` / `fcntl` 等仅限 Unix 的模块；平台指标缺失时显式返回 `None`，不得伪造 `0`。
-* **路径与编码**：统一使用 `pathlib.Path`；读写文本/JSON/YAML 文件显式指定 `encoding="utf-8"`；所有仿真与日志输出写入临时目录或结果目录，不污染版本库。
-* **多进程兼容**：Windows 使用 `spawn` 启动子进程，环境参数与配置对象必须可 pickle，且带空格路径的临时目录必须正常通过 OpenDSS 编译。
+### 4.1 跨平台硬要求（Windows 原生 + Linux）
 
-### 5.2 四态分离验收矩阵
+- **依赖与安装**：以 `requirements.txt` 为准，Windows 完整约束见 `constraints/windows-py310.txt`；切换 worktree 后执行 `python -m pip install --no-deps -e .` 与 `python -m pip check`。
+- **静态守卫**（`tests/test_platform_hard_requirements.py`）：公共模块与脚本不在顶层无条件导入 `resource`、`fcntl`、`msvcrt` 等平台专用模块；文本读写显式指定 `encoding`；缩进不引入制表符；CI 覆盖最低支持的 Python 版本。
+- **运行期要求**：平台指标缺失时显式返回 `None`，不伪造 `0`；Windows 使用 `spawn` 启动子进程，配置对象可 pickle，带空格路径的临时目录须通过 OpenDSS 编译（`tests/test_windows_runtime.py`）。仿真与日志输出写入临时目录或结果目录；CI 在运行检查后核对受版本控制的算例与研究数据未被改写。
 
-每次平台交付必须按以下四个层次分别报告，**禁止用前一层的通过冒充后一层**：
+### 4.2 四态分离验收矩阵
+
+每次平台交付按以下四个层次分别报告，**不得用前一层的通过冒充后一层**：
 
 | 验收级别 | 验证内容 | 典型命令 / 证据 | 不可替代声明 |
 | :--- | :--- | :--- | :--- |
@@ -94,9 +70,10 @@ PowerZoo 平台与具体论文研究具有相反的生命周期：
 
 ---
 
-## 6. 科研成果回流平台准入清单
+## 5. 科研成果回流平台准入清单
 
-当某条科研线中的通用能力准备回流到 `XJTU-RL/PowerZoo` 时，须逐项满足：
+通用能力回流 `XJTU-RL/PowerZoo` 前，须逐项满足：
+
 - [ ] 已剥离论文专属路径、私密数据引用、临时画图脚本与硬编码超参；
 - [ ] 已接入统一配置管线并通过 `--validate-config` 与能力预检；
 - [ ] 附带不依赖外部私有数据的最小回归测试（含负例测试）及 L2 物理动作响应验证；

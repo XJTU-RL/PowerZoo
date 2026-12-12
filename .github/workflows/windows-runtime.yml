@@ -61,3 +61,9 @@ jobs:
           tests/test_config_pipeline.py
           tests/test_unified_config.py
           -o addopts="" -q
+      # Simulations must write to temporary or results directories, never to the
+      # tracked circuit models and research data they read from.
+      - name: Tracked circuit models and research data are unchanged
+        run: |
+          $dirty = git status --porcelain --untracked-files=all -- node_systems scenarios data
+          if ($dirty) { $dirty; exit 1 }

@@ -22,6 +22,7 @@
 | `check_smartgrid.py` / `generate_smartgrid_data.py` | SmartGrid 数据契约、原生与短训练验收 |
 | `check_dsr.py` / `check_district.py` / `check_pricing.py` | 故障恢复（DSR）、区域调度、顺序定价物理验收 |
 | `check_lfc.py` | LFC 环境配置校验及可选 MATLAB 联合仿真检查（`--matlab`） |
+| `replay_ieee34_vvc.py` | 生成或核对固定动作的 IEEE34 原生 VVC 参考轨迹（`run` / `check`，见 `docs/case-studies/vvc-ieee34/native-reference.md`） |
 
 ## 3. 外部算例接入与规模性能基准
 
@@ -40,3 +41,9 @@
 * `check_lfc123_storage_absorption.py`、`check_lfc_123_*`（`availability_dynamic` / `coupling` / `feedback_engineering` / `transfer`）
 * `check_lfc_bus8_return_order.py`、`check_lfc_platform_witness.py`、`verify_lfc_platform_evidence.py`
 * `lfc_bus8_exchange.py`、`lfc_bus8_receiver.py`、`plot_lfc_bus8_calibration.py`、`score_lfc123_storage_absorption.py`、`summarize_lfc_bus8_calibration.py`
+
+## 5. 仓库约定核对
+
+| 脚本 | 用途 |
+| :--- | :--- |
+| `check_repo_conventions.py` | 核对分支命名、worktree 位置、提交署名与 PR 正文章节；子命令 `all`（默认）、`branch`、`worktree`、`commits --base <ref>`、`pr-body --pr-body <文件或 ->`，由 CI 的 Repo conventions 作业调用 |

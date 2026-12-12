@@ -71,7 +71,7 @@ def _peak_rss_gb():
     if resource is not None:
         # darwin 的 ru_maxrss 单位是字节，Linux 是 KiB；按平台归一到 GB。
         raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        return raw / 1024**3 if sys.platform == "darwin" else raw / 1024**2 / 1024
+        return raw / 1024**3 if sys.platform == "darwin" else raw / 1024**2
     if sys.platform == "win32":
         raw = _win_peak_rss_bytes()
         return raw / 1024**3 if raw is not None else None
