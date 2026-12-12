@@ -32,7 +32,7 @@ pytest -m unit
 pytest -m integration
 
 # PowerZoo environment tests
-pytest -m vvc
+pytest -m powerzoo
 
 # PowerZoo_LLM environment tests (SmartGrid)
 pytest -m smartgrid

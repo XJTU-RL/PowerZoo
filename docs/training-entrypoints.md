@@ -19,7 +19,7 @@ SmartGrid集中控制PPO使用SB3后端，共用配置解析、启动准备和�
 2026-11 起 LFC（OHASAC 论文算例）作为第六个环境家族接入同一入口：实验见
 `configs/experiments/lfc_13bus_ohasac_quickstart.yaml`，短训练设置为
 `configs/training/lfc_smoke.yaml`；MATLAB 联合仿真依赖与算法 `ohasac` 的运行边界见
-[开发约定](development.md)的 LFC 节。
+[LFC 说明](../envs/lfc/README.md)。
 
 ```mermaid
 flowchart TD
