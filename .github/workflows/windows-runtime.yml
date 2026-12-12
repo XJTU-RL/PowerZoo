@@ -2,7 +2,7 @@ name: Windows runtime
 
 on:
   push:
-    branches: [main, "sheldon123z/**", "codex/**"]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -10,10 +10,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows-cpu:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       PYTHONUTF8: "1"
       MPLBACKEND: Agg
@@ -38,5 +42,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Validate native DSS, actual rollout, spawn workers, and HAPPO update
         run: python scripts/check_runtime.py --train
-      - name: Run Windows regression tests
-        run: python -m pytest tests/test_windows_runtime.py tests/test_powergrid_session.py tests/test_pr60_regressions.py tests/test_mappo_group_fp.py tests/test_local_observation.py tests/test_config_pipeline.py tests/test_unified_config.py -o addopts="" -q
+      - name: Run Windows platform guardrail and physics regressions
+        run: >
+          python -m pytest
+          tests/test_platform_decoupling.py
+          tests/test_packaging_contract.py
+          tests/test_ci_workflows.py
+          tests/test_windows_runtime.py
+          tests/test_powergrid_session.py
+          tests/test_multi_session_snapshot.py
+          tests/test_vvc_ieee34_native_reference.py
+          tests/test_vvc_case_library.py
+          tests/test_parallel_and_wrappers.py
+          tests/test_external_policy_plugin.py
+          tests/test_pr60_regressions.py
+          tests/test_mappo_group_fp.py
+          tests/test_local_observation.py
+          tests/test_config_pipeline.py
+          tests/test_unified_config.py
+          -o addopts="" -q

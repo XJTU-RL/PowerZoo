@@ -1,0 +1,74 @@
+name: Nightly Full Matrix & Scale Benchmark
+
+on:
+  schedule:
+    # Weekly deep audit every Monday 02:00 UTC
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pettingzoo-and-deep-smoke:
+    name: Linux PettingZoo & Discrete MARL Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      MPLBACKEND: Agg
+      PYTHONUTF8: "1"
+      POWERZOO_DISCRETE_VVC_SMOKE: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+          cache: pip
+      - name: Install CPU PyTorch, core requirements, and PettingZoo extra
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.6.0+cpu --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements.txt -r requirements-dev.txt
+          python -m pip install "pettingzoo>=1.24.0,<2.0.0"
+          python -m pip install --no-deps -e .
+          python -m pip check
+      - name: Run PettingZoo Parallel protocol and wrapper parity tests
+        run: |
+          python -m pytest tests/test_vvc_parallel_protocol.py tests/test_parallel_and_wrappers.py -o addopts="" -v -ra
+      - name: Run deep discrete VVC and full regression suite
+        run: |
+          python -m pytest tests/test_runners.py tests/test_case_library_37_69_123.py tests/test_vvc_ieee34_native_reference.py -o addopts="" -v -ra
+
+  scale-benchmark:
+    name: Linux Scale Benchmark Diagnostic
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      MPLBACKEND: Agg
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+          cache: pip
+      - name: Install CPU PyTorch and core requirements
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.6.0+cpu --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements.txt
+          python -m pip install --no-deps -e .
+          python -m pip check
+      - name: Run scale benchmark (34Bus_PV & 9500Node_light)
+        run: |
+          python scripts/benchmark_scale.py --cases 34Bus_PV 9500Node_light --steps 6 --output benchmark_scale.json
+      - name: Upload benchmark diagnostic artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: powerzoo-scale-benchmark
+          path: benchmark_scale.json
+          retention-days: 30
