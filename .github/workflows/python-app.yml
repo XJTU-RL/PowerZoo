@@ -97,6 +97,10 @@ jobs:
           python -m pip install --no-deps -e .
           python -m pip check
 
+      - name: Run platform decoupling, packaging, and CI contract guardrails
+        run: |
+          python -m pytest tests/test_platform_decoupling.py tests/test_packaging_contract.py tests/test_ci_workflows.py -o addopts="" -v
+
       - name: Run all active regression tests
         run: |
           python -m pytest tests/ -v \
