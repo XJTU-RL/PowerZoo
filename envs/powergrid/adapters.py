@@ -98,8 +98,8 @@ class DeviceMARLAdapter:
             self.get_avail_actions(),
         )
 
-    def reset(self):
-        obs = self.env.reset()
+    def reset(self, **kwargs):
+        obs = self.env.reset(**kwargs)
         return (
             self._observations(obs),
             self._shared_observations(obs),

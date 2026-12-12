@@ -3,7 +3,7 @@
 import copy
 from dataclasses import dataclass
 import importlib
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from utils.config_validation import ConfigError
 
@@ -26,6 +26,7 @@ class PluginSpec:
     actor_cls: Optional[type] = None
     default_config: Optional[dict[str, Any]] = None
     description: str = ""
+    replay_loader: Optional[Callable] = None
 
 
 _REGISTERED_PLUGINS: dict[str, PluginSpec] = {}
@@ -55,6 +56,7 @@ def register_algorithm(
     default_config: Optional[dict[str, Any]] = None,
     description: str = "",
     override: bool = False,
+    replay_loader: Optional[Callable] = None,
 ) -> PluginSpec:
     """将外部科研算法/策略注册到 PowerZoo 公共运行器与配置管线。"""
     if not isinstance(name, str) or not name.strip():
@@ -62,6 +64,8 @@ def register_algorithm(
     name = name.strip()
     if not callable(runner_cls):
         raise TypeError("runner_cls 必须为可调用类或工厂函数")
+    if replay_loader is not None and not callable(replay_loader):
+        raise TypeError("replay_loader 必须为可调用的冻结策略加载器")
     if default_config is not None:
         _validate_default_config(name, default_config)
 
@@ -94,6 +98,7 @@ def register_algorithm(
         actor_cls=actor_cls,
         default_config=copy.deepcopy(default_config) if default_config is not None else None,
         description=description,
+        replay_loader=replay_loader,
     )
     _REGISTERED_PLUGINS[name] = spec
     return spec

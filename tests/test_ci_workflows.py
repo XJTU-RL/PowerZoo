@@ -39,6 +39,9 @@ def test_pr_ci_enforces_decoupling_packaging_and_pip_check():
     # Windows PR 门禁应覆盖 IEEE34 参考与多会话快照回归，且不在特征分支 push 重复触发
     assert "test_vvc_ieee34_native_reference.py" in win_text
     assert "test_multi_session_snapshot.py" in win_text
+    assert "test_benchmark_vvc.py" in win_text
+    assert "test_plugin_replay.py" in win_text
+    assert "test_evaluation_metrics.py" in win_text
     win_data = _load_workflow("windows-runtime.yml")
     triggers = win_data.get(True) or win_data.get("on")
     assert triggers["push"]["branches"] == ["main"]

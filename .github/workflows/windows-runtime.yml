@@ -55,6 +55,11 @@ jobs:
           tests/test_vvc_case_library.py
           tests/test_parallel_and_wrappers.py
           tests/test_external_policy_plugin.py
+          tests/test_plugin_replay.py
+          tests/test_evaluation_metrics.py
+          tests/test_unified_eval_replay.py
+          tests/test_multitask_contract_parity.py
+          tests/test_benchmark_vvc.py
           tests/test_pr60_regressions.py
           tests/test_mappo_group_fp.py
           tests/test_local_observation.py

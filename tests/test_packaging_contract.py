@@ -42,7 +42,7 @@ def test_setup_packages_exclude_non_runtime_directories():
     excludes, extras_keys = _load_setup_constants()
     assert excludes is not None, "setup.py 缺少 PACKAGE_EXCLUDES 声明"
     discovered = set(find_packages(where=str(ROOT), exclude=excludes))
-    for core in ("envs", "algorithms", "runners", "utils", "common"):
+    for core in ("envs", "algorithms", "runners", "utils", "common", "evaluation", "benchmarks"):
         assert core in discovered, f"平台核心包未被打包：{core}"
     leaked = [
         pkg

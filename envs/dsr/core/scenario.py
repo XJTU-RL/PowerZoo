@@ -30,6 +30,7 @@ class RestorationDataset:
             or manifest["step_seconds"] != config.step_seconds
         ):
             raise ValueError("恢复数据单位/操作步长不符")
+        self.origin = manifest["origin"]
         self.episodes, seen = [], set()
         for episode in manifest["episodes"]:
             if set(episode) != {"id", "split", "unavailable", "load_multiplier"}:
