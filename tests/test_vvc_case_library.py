@@ -36,7 +36,7 @@ def test_staged_reference_is_consumed_by_the_experiment_loader(case_id, algo, tm
     }
     assert staged.env_args["data"]["split"] == "train"
 
-    manifest = json.loads((destination / "manifest.json").read_text())
+    manifest = json.loads((destination / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["case"] == case_id
     assert manifest["experiment_sha256"] == sha256(config.read_bytes()).hexdigest()
     model_files = manifest["base_model_sha256"]
@@ -57,7 +57,10 @@ def test_staged_reference_is_consumed_by_the_experiment_loader(case_id, algo, tm
 
     with pytest.raises(FileExistsError):
         stage_reference(case_id, destination)
-    assert json.loads((destination / "manifest.json").read_text()) == manifest
+    assert (
+        json.loads((destination / "manifest.json").read_text(encoding="utf-8"))
+        == manifest
+    )
 
 
 def test_reference_rejects_changed_closure_and_overlay_pin():

@@ -15,9 +15,13 @@ from pathlib import Path
 import argparse
 import json
 import platform
-import resource
 import sys
 import time
+
+try:
+    import resource
+except ImportError:
+    resource = None
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -82,9 +86,47 @@ CASE_PRESETS = {
 }
 
 
+def _win_peak_rss_bytes():
+    import ctypes
+    from ctypes import wintypes
+
+    class _ProcessMemoryCounters(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("PageFaultCount", wintypes.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+        ]
+
+    counters = _ProcessMemoryCounters()
+    counters.cb = ctypes.sizeof(counters)
+    kernel32 = ctypes.windll.kernel32
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    handle = kernel32.GetCurrentProcess()
+    get_info = getattr(kernel32, "K32GetProcessMemoryInfo", None)
+    if get_info is None:
+        get_info = ctypes.windll.psapi.GetProcessMemoryInfo
+    get_info.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]
+    get_info.restype = wintypes.BOOL
+    if not get_info(handle, ctypes.byref(counters), counters.cb):
+        return None
+    return int(counters.PeakWorkingSetSize)
+
+
 def _peak_rss_gb():
-    raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return round(raw / 1024**3 if sys.platform == "darwin" else raw / 1024 / 1024, 3)
+    if resource is not None:
+        raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return round(raw / 1024**3 if sys.platform == "darwin" else raw / 1024 / 1024, 3)
+    if sys.platform == "win32":
+        raw = _win_peak_rss_bytes()
+        return round(raw / 1024**3, 3) if raw is not None else None
+    return None
 
 
 def _reference_policy_latency(obs_dim, act_dim, agents, runs=20):

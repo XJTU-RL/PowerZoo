@@ -19,9 +19,13 @@ from pathlib import Path
 import argparse
 import json
 import platform
-import resource
 import sys
 import time
+
+try:
+    import resource
+except ImportError:
+    resource = None
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -30,10 +34,48 @@ SESSION_MAXITER = 100
 SESSION_TOLERANCE = "1e-8"
 
 
+def _win_peak_rss_bytes():
+    import ctypes
+    from ctypes import wintypes
+
+    class _ProcessMemoryCounters(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("PageFaultCount", wintypes.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+        ]
+
+    counters = _ProcessMemoryCounters()
+    counters.cb = ctypes.sizeof(counters)
+    kernel32 = ctypes.windll.kernel32
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    handle = kernel32.GetCurrentProcess()
+    get_info = getattr(kernel32, "K32GetProcessMemoryInfo", None)
+    if get_info is None:
+        get_info = ctypes.windll.psapi.GetProcessMemoryInfo
+    get_info.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]
+    get_info.restype = wintypes.BOOL
+    if not get_info(handle, ctypes.byref(counters), counters.cb):
+        return None
+    return int(counters.PeakWorkingSetSize)
+
+
 def _peak_rss_gb():
-    # darwin 的 ru_maxrss 单位是字节，Linux 是 KiB；按平台归一到 GB。
-    raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return raw / 1024**3 if sys.platform == "darwin" else raw / 1024**2 / 1024
+    if resource is not None:
+        # darwin 的 ru_maxrss 单位是字节，Linux 是 KiB；按平台归一到 GB。
+        raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return raw / 1024**3 if sys.platform == "darwin" else raw / 1024**2 / 1024
+    if sys.platform == "win32":
+        raw = _win_peak_rss_bytes()
+        return raw / 1024**3 if raw is not None else None
+    return None
 
 
 def solve_engine_snap(ctx, label):
@@ -139,7 +181,10 @@ def main():
     report["a1"] = {k: v for k, v in a1.items() if k != "_node_voltages"}
     report["a2"] = {k: v for k, v in a2.items() if k != "_node_voltages"}
     report["b"] = {k: v for k, v in b.items() if k != "_node_voltages"}
-    report["peak_rss_gb_after_a"] = round(_peak_rss_gb(), 3)
+    rss_after_a = _peak_rss_gb()
+    report["peak_rss_gb_after_a"] = (
+        round(rss_after_a, 3) if rss_after_a is not None else None
+    )
 
     if not args.skip_probes:
         # ---- 性能探针（口径见 method.note；一次性，不代表训练吞吐） ----
@@ -179,7 +224,10 @@ def main():
             time.perf_counter() - t0, 3
         )
         report["probes"] = probes
-        report["peak_rss_gb_final"] = round(_peak_rss_gb(), 3)
+        rss_final = _peak_rss_gb()
+        report["peak_rss_gb_final"] = (
+            round(rss_final, 3) if rss_final is not None else None
+        )
 
     session.close()
     output = (

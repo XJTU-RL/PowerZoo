@@ -101,3 +101,41 @@ dataset.prepare_dataset(DataConfig(episodes_per_split=6),24)
         if process.poll() is None:
             process.kill()
             process.communicate()
+
+
+def test_gitattributes_preserves_exact_circuit_and_scenario_bytes():
+    """Circuit models and scenario overlays must keep exact bytes under autocrlf."""
+    root = Path(__file__).resolve().parents[1]
+    targets = [
+        "node_systems/34Bus/network.dss",
+        "node_systems/123Bus/network.dss",
+        "scenarios/vvc/34Bus/storage.dss",
+        "scenarios/vvc/123Bus/storage.dss",
+    ]
+    result = subprocess.run(
+        ["git", "-C", str(root), "check-attr", "text", "--", *targets],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    assert len(lines) == len(targets)
+    for line in lines:
+        assert line.endswith(": text: unset"), line
+
+
+def test_benchmark_and_uk_mvlv_scripts_peak_rss_cross_platform(monkeypatch):
+    """POSIX-only resource import must not break Windows; missing backend returns None."""
+    import math
+    from scripts import benchmark_scale, check_uk_mvlv
+
+    for module in (benchmark_scale, check_uk_mvlv):
+        rss = module._peak_rss_gb()
+        assert rss is not None and math.isfinite(rss) and rss > 0
+
+        monkeypatch.setattr(module, "resource", None)
+        monkeypatch.setattr(module.sys, "platform", "unknown-os")
+        assert module._peak_rss_gb() is None
+        monkeypatch.undo()
