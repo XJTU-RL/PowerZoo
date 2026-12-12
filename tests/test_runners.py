@@ -102,21 +102,14 @@ class TestTwoTSRunner:
 
 
 @pytest.mark.unit
-class TestQmixRunner:
-	"""Test QMIX runner."""
+class TestValueDecompositionRunner:
+	"""Test active QMIX/VDN value decomposition runner."""
 
-	def test_qmix_runner_import(self):
-		"""Test QMixRunner import."""
-		try:
-			from runners.Qmix_runner import QMIXRunner as QMixRunner
-			assert QMixRunner is not None
-		except ImportError as e:
-			pytest.fail(f"Failed to import QMixRunner: {e}")
+	def test_value_decomposition_runner_import_and_registry(self):
+		"""QMIX and VDN must resolve to ValueDecompositionRunner."""
+		from runners import RUNNER_REGISTRY
+		from runners.value_decomposition_runner import ValueDecompositionRunner
 
-	def test_qmix_base_runner_import(self):
-		"""Test QMixBaseRunner import."""
-		try:
-			from runners.Qmix_base_runner import MlpRunner as QMixBaseRunner
-			assert QMixBaseRunner is not None
-		except ImportError as e:
-			pytest.fail(f"Failed to import QMixBaseRunner: {e}")
+		assert ValueDecompositionRunner is not None
+		assert RUNNER_REGISTRY["qmix"] is ValueDecompositionRunner
+		assert RUNNER_REGISTRY["vdn"] is ValueDecompositionRunner
