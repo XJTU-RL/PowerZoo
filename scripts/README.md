@@ -8,6 +8,7 @@
 | :--- | :--- | :--- |
 | `train.py` | 公共 MARL 训练入口（覆盖六类电力环境，带能力预检与配置校验） | `python scripts/train.py --config configs/experiments/vvc_13bus_smoke.yaml --validate-config` |
 | `train_centralized.py` | 集中式单智能体训练与重载入口（SB3 PPO/SAC/TD3、LDCPPO、CBESS） | `python scripts/train_centralized.py --config configs/experiments/cbess_ldcppo_quickstart.yaml` |
+| `eval.py` | 统一独立进程策略/基线回放与标准物理账本 CLI（导出 JSON/CSV） | `python scripts/eval.py --config configs/experiments/vvc_13bus_smoke.yaml --baseline hold --output <dir>` |
 | `vvc_case_library.py` | VVC 算例清单查询、上游原件核验与参考场景目录生成（IEEE 34/123） | `python scripts/vvc_case_library.py list` |
 
 ## 2. 跨平台运行时与环境家族验收
