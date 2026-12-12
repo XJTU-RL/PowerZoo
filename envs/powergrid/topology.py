@@ -35,10 +35,17 @@ def branch_connections(session, switches=None):
 
 def operating_graph(session, switches=None):
     """母线级径向操作约束：单相调压器组并为一条连接，重叠相并联支路仍成环。"""
+    return graph_from_branches(session.bus_names, branch_connections(session, switches))
+
+
+def graph_from_branches(bus_names, branches):
+    """依据同一帧的开断、投运状态构造运行图，不再访问原生会话。"""
     graph = nx.Graph()
-    graph.add_nodes_from(session.bus_names)
+    graph.add_nodes_from(bus_names)
     parallel = False
-    for element, info in branch_connections(session, switches).items():
+    for element, info in branches.items():
+        if not info["enabled"]:
+            continue
         terminals = []
         conductive = None
         if element.lower().startswith("line."):
@@ -94,8 +101,12 @@ def source_nodes(session):
 
 def energized_phases(session):
     """线路按实际导体传递；变压器要求一个完整有源绕组，暂不模拟缺相传递。"""
-    reached = source_nodes(session)
-    branches = branch_connections(session)
+    return reachable_phases(source_nodes(session), branch_connections(session))
+
+
+def reachable_phases(sources, branches):
+    reached = set(sources)
+    branches = {k: v for k, v in branches.items() if v["enabled"]}
     changed = True
     while changed:
         old = len(reached)

@@ -298,3 +298,31 @@ def test_real_checkpoint_roundtrip_and_contract_failure(tmp_path, monkeypatch):
     path.write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(ValueError, match="契约不一致"):
         load_checkpoint(folder)
+
+
+def test_settlement_reads_once_per_solution_and_retains_charged_frame(grid, monkeypatch):
+    read = grid.circuit.read_state
+    states = []
+
+    def collect():
+        state = read()
+        states.append(state)
+        return state
+
+    grid.publish_price(1)
+    monkeypatch.setattr(grid.circuit, "read_state", collect)
+    _, _, done, info = grid.respond([0, 1])
+    assert not done
+    assert len(states) == 2
+    assert states[0] is grid.state
+    assert states[1] is grid.baseline_state
+    assert info["grid_import_kw"] == states[0].grid_import[0]
+    assert info["losses_kw"] == states[0].losses[0]
+    assert info["time_s"] == pytest.approx(states[0].time_s + info["step_seconds"])
+
+
+def test_pricing_refuses_missing_branch_rating(grid):
+    state = copy.deepcopy(grid.baseline_state)
+    next(iter(state.branches.values()))["loading_pu"] = None
+    with pytest.raises(ValueError, match="额定值"):
+        grid._ledger(0, grid.response, state)

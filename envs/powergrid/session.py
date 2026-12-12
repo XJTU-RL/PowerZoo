@@ -14,6 +14,7 @@ import networkx as nx
 import numpy as np
 
 from envs.powergrid.devices import discover, prepare, names
+from envs.powergrid.measurements import line_loading, transformer_loading
 from envs.powergrid.state import GridState
 
 
@@ -477,22 +478,24 @@ class DSSSession:
 
                 trace["measured"] = {"closed": int(is_closed(self.connection(element)))}
             else:
-                p, q = (
-                    self.powers(element)
-                    if element.startswith("Load.")
-                    else -self.powers(element)
-                )
+                p, q = self._terminal_power(element)
+                if not element.startswith("Load."):
+                    p, q = -p, -q
                 trace["measured"] = {"kw": float(p), "kvar": float(q)}
 
-    def powers(self, element, terminal=1):
+    def _terminal_power(self, element, terminal=1):
         self.require_element(element)
-        if not 1 <= terminal <= self.native.ActiveCktElement.NumTerminals:
+        values = self.native.ActiveCktElement.TotalPowers
+        if not 1 <= terminal <= len(values) // 2:
             raise ValueError(f"{element}端口{terminal}不存在")
-        values = np.asarray(self.native.ActiveCktElement.TotalPowers, dtype=float)
-        result = values[2 * (terminal - 1) : 2 * terminal]
-        if not np.isfinite(result).all():
+        offset = 2 * (terminal - 1)
+        p, q = values[offset], values[offset + 1]
+        if not (math.isfinite(p) and math.isfinite(q)):
             raise RuntimeError(f"{element}功率读数无效")
-        return result
+        return p, q
+
+    def powers(self, element, terminal=1):
+        return np.asarray(self._terminal_power(element, terminal), dtype=float)
 
     def capacitor_state(self, name):
         self.native.Capacitors.Name = name
@@ -511,11 +514,12 @@ class DSSSession:
         self.require_element(element)
         obj = self.native.ActiveCktElement
         conn = self._connection_from_active(element, obj)
+        losses = obj.Losses
         return {
             **conn,
-            "currents_a": np.asarray(obj.CurrentsMagAng)[::2].astype(float).tolist(),
-            "powers": np.asarray(obj.TotalPowers).reshape(-1, 2).astype(float).tolist(),
-            "losses": (np.asarray(obj.Losses, dtype=float) / 1000).tolist(),
+            "currents_a": obj.CurrentsMagAng[::2].tolist(),
+            "powers": obj.TotalPowers.reshape(-1, 2).tolist(),
+            "losses": [float(losses[0]) / 1000, float(losses[1]) / 1000],
             "normal_amps": float(obj.NormalAmps),
         }
 
@@ -525,16 +529,19 @@ class DSSSession:
             geometry is None
             or list(obj.BusNames) != geometry["buses"]
             or obj.NumConductors != geometry["conductors"]
+            or obj.NumTerminals != geometry["terminals"]
+            or obj.NumPhases != geometry["phases"]
         ):
             raise RuntimeError("元件连接清单改变，须通过模型重新编译；不能沿用旧相别")
+        conductors = range(1, geometry["conductors"] + 1)
         return {
             **geometry,
             "buses": list(geometry["buses"]),
             "nodes": list(geometry["nodes"]),
             "enabled": bool(obj.Enabled),
             "open": [
-                [bool(obj.IsOpen(t, c)) for c in range(1, obj.NumConductors + 1)]
-                for t in range(1, obj.NumTerminals + 1)
+                [bool(obj.IsOpen(t, c)) for c in conductors]
+                for t in range(1, geometry["terminals"] + 1)
             ],
         }
 
@@ -561,33 +568,25 @@ class DSSSession:
         for element in self._branch_elements:
             info = self.element_info(element)
             if element.lower().startswith("line."):
-                currents = [
-                    i
-                    for i, node in zip(info["currents_a"], info["nodes"])
-                    if node in (1, 2, 3)
-                ]
-                info["loading_pu"] = (
-                    max(currents) / info["normal_amps"]
-                    if currents and info["normal_amps"] > 0
-                    else None
-                )
+                info["loading_pu"] = line_loading(info)
             else:
-                self.native.Transformers.Name = element.split(".", 1)[1]
-                ratings, loading = [], []
-                for winding in range(info["terminals"]):
-                    self.native.Transformers.Wdg = winding + 1
-                    kva, kv = float(self.native.Transformers.kVA), float(
-                        self.native.Transformers.kV
-                    )
-                    rated_a = kva / (kv * (math.sqrt(3) if info["phases"] == 3 else 1))
-                    start = winding * info["conductors"]
-                    phase_currents = info["currents_a"][start : start + info["phases"]]
-                    ratings.append(kva)
-                    loading.append(max(phase_currents) / rated_a)
-                info["winding_kva"] = ratings
-                info["loading_pu"] = max(loading)
+                kva, amps = self._winding_ratings(element, info)
+                info["winding_kva"] = kva
+                info["loading_pu"] = transformer_loading(info, amps)
             result[element] = info
         return result
+
+    def _winding_ratings(self, element, info):
+        transformer = self.native.Transformers
+        transformer.Name = element.split(".", 1)[1]
+        factor = math.sqrt(3) if info["phases"] == 3 else 1
+        ratings, amperes = [], []
+        for winding in range(1, info["terminals"] + 1):
+            transformer.Wdg = winding
+            kva, kv = float(transformer.kVA), float(transformer.kV)
+            ratings.append(kva)
+            amperes.append(kva / (kv * factor) if kv > 0 else 0.0)
+        return ratings, amperes
 
     def phase_voltages(self, name):
         if self.native.SetActiveBus(name) < 0:
@@ -658,6 +657,8 @@ class DSSSession:
         names = self.native.AllNodeNames
         values = self.native.AllBusVmagPu
         voltages = {}
+        if len(names) != len(values):
+            raise RuntimeError("全网节点名称与电压读数长度不一致")
         for node, value in zip(names, values):
             bus, _, phase = node.rpartition(".")
             if phase in ("1", "2", "3"):
@@ -698,29 +699,25 @@ class DSSSession:
             }
         else:
             voltages = self._batch_phase_voltages()
-        if light:
-            injections = {
-                element: tuple(-self.powers(element))
-                for element in self._light_injection_elements
-            }
-            return GridState(
-                self.time_s,
-                voltages,
-                injections,
-                tuple(-self.total_power()),
-                tuple(self.total_loss()),
-                {n: b.soc for n, b in self.batteries.items()},
-                None,
-            )
+        elements = self._light_injection_elements if light else self._full_injection_elements
         return GridState(
-            self.time_s,
-            voltages,
-            {e: tuple(-self.powers(e)) for e in self._full_injection_elements},
-            tuple(-self.total_power()),
-            tuple(self.total_loss()),
-            {n: b.soc for n, b in self.batteries.items()},
-            self.branch_state(),
+            time_s=self.time_s,
+            voltages_pu=voltages,
+            injections=self._injections(elements),
+            grid_import=tuple(-self.total_power()),
+            losses=tuple(self.total_loss()),
+            storage_soc={n: b.soc for n, b in self.batteries.items()},
+            branches=None if light else self.branch_state(),
+            converged=bool(converged),
         )
+
+    def _injections(self, elements):
+        """设备发出为正，DSS 端口流入为正。"""
+        injections = {}
+        for element in elements:
+            p, q = self._terminal_power(element)
+            injections[element] = (-p, -q)
+        return injections
 
     def manifest(self):
         return {

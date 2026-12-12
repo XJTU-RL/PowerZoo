@@ -18,8 +18,6 @@ pytestmark = [pytest.mark.requires_opendss]
 
 def _build(system, family="smartgrid", extra=None, light=False):
     values = {"env": {"light_state_read": light}}
-    if system == "34Bus_PV":
-        values["env"].setdefault("pv_plan", "none") if system != "34Bus_PV" else None
     if extra:
         values["env"].update(extra)
     cfg = ConfigLoader().load("happo", family, system_ref=system, values=values)
@@ -86,14 +84,13 @@ def test_structure_cache_replay_identical():
     env = _build("34Bus_PV")
     try:
         actions = _actions(env)
-        # adapter.reset 不透传场景参数：经内核固定同一合成场景。
-        env.env.reset(load_profile_idx=0)
+        env.reset(load_profile_idx=0)
         first = [np.array(env.step(actions)[0])]
         for _ in range(3):
             first.append(np.array(env.step(actions)[0]))
         # 构造（DSSSession 内部 reset + 环境首次 reset）之后结构缓存已生效。
         assert env.env.circuit.timings.get("reset.cache_hit", 0) > 0
-        env.env.reset(load_profile_idx=0)
+        env.reset(load_profile_idx=0)
         second = [np.array(env.step(actions)[0])]
         for _ in range(3):
             second.append(np.array(env.step(actions)[0]))
@@ -199,3 +196,47 @@ def test_real_step_probe_does_not_double_count_solve():
         assert solve_delta >= 0
     finally:
         env.close()
+
+
+def test_info_reads_solved_frame_without_second_native_power_query(monkeypatch):
+    from contextlib import closing
+
+    def unexpected(*args):
+        pytest.fail("已有全量 GridState 时不应重新读取原生功率")
+
+    with closing(_build("34Bus_PV")) as env:
+        env.reset(load_profile_idx=0, seed=13)
+        env.step(_actions(env))
+        core = env.env
+        state = core.physical_state
+        expected = core.circuit.total_load_power()[0]
+        for method in ("powers", "total_power", "total_loss", "total_load_power", "read_state"):
+            monkeypatch.setattr(core.circuit, method, unexpected)
+        info = core._info()
+        assert info["time_s"] == state.time_s
+        assert info["power_loss_kw"] == state.losses[0]
+        assert info["total_power_kw"] == state.grid_import[0]
+        assert info["total_load_kw"] == pytest.approx(expected)
+        assert info["dss_converged"] is True
+
+
+@pytest.mark.parametrize("exception", [True, False])
+def test_scale_benchmark_reports_failures_without_fake_latency(monkeypatch, tmp_path, exception):
+    import json
+    from scripts import benchmark_scale
+    from envs.powergrid.adapters import DeviceMARLAdapter
+
+    def fail_step(self, actions):
+        if exception:
+            raise RuntimeError("test_failure")
+        info = {"physical_failure": True, "failure_reason": "test_failure"}
+        return [], [], [], [True], [info], []
+
+    monkeypatch.setattr(DeviceMARLAdapter, "step", fail_step)
+    path = tmp_path / "report.json"
+    code = benchmark_scale.main(["--cases", "34Bus_PV", "--steps", "2", "--output", str(path)])
+    assert code == 1
+    case = json.loads(path.read_text(encoding="utf-8"))["cases"]["34Bus_PV"]
+    assert case["step_total_ms"] is None
+    assert case["step_failures"] == 1
+    assert "test_failure" in case["error"]

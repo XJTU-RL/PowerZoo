@@ -6,37 +6,9 @@ import json
 import math
 import numpy as np
 import gymnasium as gym
+from envs.powergrid.measurements import summarize_branch_stats, voltage_summary
 from envs.powergrid.session import DSSSession
 from envs.powergrid.scenario import prepare_dataset, apply_operating_row
-
-
-def summarize_branch_stats(branches):
-    """支路过载统计的三态契约（复审 4d8af3b5：未采集曾被记成 0 过载）。
-
-    - branches 为 None（light 读取未采集）：collected=False，最大值与
-      计数均为 None——未采集不等于无过载；
-    - 已采集但无可评级支路（loading_pu 全 None）：collected=True、
-      计数为事实值（0 条可评级过载），unrated 记录未评级数——不得
-      据此宣称整个网络没有过载。
-    """
-    if branches is None:
-        return {
-            "branch_stats_collected": False,
-            "max_branch_loading_pu": None,
-            "branch_overload_count": None,
-            "unrated_branch_count": None,
-        }
-    loadings = [
-        branch["loading_pu"]
-        for branch in branches.values()
-        if branch["loading_pu"] is not None
-    ]
-    return {
-        "branch_stats_collected": True,
-        "max_branch_loading_pu": max(loadings) if loadings else None,
-        "branch_overload_count": sum(x > 1 for x in loadings),
-        "unrated_branch_count": len(branches) - len(loadings),
-    }
 
 
 class DeviceControlEnv(gym.Env):
@@ -535,6 +507,14 @@ class DeviceControlEnv(gym.Env):
         self.current_row = row = self.profile[index]
         apply_operating_row(self.circuit, row, self.dataset, self.config.data.load_groups)
 
+    def _probe_pv(self):
+        """仅探测受管设备，原生会话负责还原控制设定。固定模式不写 PV。"""
+        if self.pv_control_mode == "fixed":
+            self.available_pv_kw = {}
+            return
+        targets = None if self.pv_control_mode == "legacy" else self.pv_control_list
+        self.available_pv_kw = self.circuit.available_pv_power(targets)
+
     def _pv_action(self, name, action):
         from envs.powergrid.devices import pv_command_request
 
@@ -624,17 +604,7 @@ class DeviceControlEnv(gym.Env):
         for name in self.bat_names:
             requests["Storage." + name] = self._storage_action(name, next(parts))
         self.circuit.apply(requests)
-        # 可用AC功率来自同一引擎的无时间探测，保留Pmpp、效率和温度基准。
-        # legacy=全量探测且保持探测设定（旧行为）；rl=仅接管名单且探测后恢复；
-        # fixed=完全不探测（PV 保持模型静态设定）。
-        if self.pv_control_mode == "fixed":
-            self.available_pv_kw = {}
-        elif self.pv_control_mode == "legacy":
-            self.available_pv_kw = self.circuit.available_pv_power()
-        else:
-            self.available_pv_kw = self.circuit.available_pv_power(
-                self.pv_control_list
-            )
+        self._probe_pv()
         requests = {}
         for name in self.pv_control_list:
             request, diff = self._pv_action(name, next(parts))
@@ -650,13 +620,13 @@ class DeviceControlEnv(gym.Env):
         self.circuit.solve()
         self.circuit.finish_interval()
         self.applied_control_vector = self._control_vector()
-        soc_err, dis_err = [], []
-        for name, bat in self.circuit.batteries.items():
-            power = -self.circuit.powers("Storage." + name)[0]
-            soc_err.append(abs(bat.soc - bat.initial_soc))
-            dis_err.append(max(0, power) / bat.max_kw)
         self.t += 1
         self._observe()
+        soc_err, dis_err = [], []
+        for name, bat in self.circuit.batteries.items():
+            power = self.physical_state.injections_by_name["storage." + name][0]
+            soc_err.append(abs(bat.soc - bat.initial_soc))
+            dis_err.append(max(0, power) / bat.max_kw)
         done = self.t == self.horizon
         reward, info = self._reward(capdiff, regdiff, soc_err, dis_err, pvdiff)
         info.update(self._info())
@@ -712,7 +682,7 @@ class DeviceControlEnv(gym.Env):
             light=self._light_state_read,
             voltage_basis=self.voltage_basis,
         )
-        powers = {n.lower(): v for n, v in self.physical_state.injections.items()}
+        powers = self.physical_state.injections_by_name
         self.obs = {
             "bus_voltages": {
                 n: list(v.values()) for n, v in self.physical_state.voltages_pu.items()
@@ -889,33 +859,21 @@ class DeviceControlEnv(gym.Env):
         }
 
     def _info(self):
-        phases = [v for values in self.obs["bus_voltages"].values() for v in values]
-        count = sum(
-            v < self.config.voltage_min or v > self.config.voltage_max for v in phases
-        )
-        buses = sum(
-            any(
-                v < self.config.voltage_min or v > self.config.voltage_max
-                for v in values
-            )
-            for values in self.obs["bus_voltages"].values()
-        )
-        pv_powers = [-self.circuit.powers("PVSystem." + n) for n in self.pv_names]
+        state = self.physical_state
+        powers = state.injections_by_name
+        pv_powers = [powers["pvsystem." + n] for n in self.pv_names]
         pv_kw = sum(p[0] for p in pv_powers)
         rated = sum(pv.pmpp for pv in self.circuit.pvs.values())
-        storage = [-self.circuit.powers("Storage." + n)[0] for n in self.bat_names]
-        if not self._light_state_read:
-            total_load_kw = float(
-                sum(
-                    -p[0]
-                    for el, p in self.physical_state.injections.items()
-                    if el.lower().startswith("load.")
-                )
-            )
-        else:
+        storage = [powers["storage." + n][0] for n in self.bat_names]
+        total_load_kw = state.total_load_kw
+        if total_load_kw is None:
+            # 精简帧不包含各负荷注入，单独读取汇总，保留平衡校验缺测。
             total_load_kw = float(self.circuit.total_load_power()[0])
         return {
-            **summarize_branch_stats(self.physical_state.branches),
+            **summarize_branch_stats(state.branches),
+            **voltage_summary(
+                self.obs["bus_voltages"], self.config.voltage_min, self.config.voltage_max
+            ),
             "step_seconds": self.circuit.step_seconds,
             "dataset_sha256": self.dataset.sha256,
             "smartds_split": (
@@ -925,17 +883,17 @@ class DeviceControlEnv(gym.Env):
             "control_trace": {
                 k: v for k, v in self.circuit.trace.items() if not k.startswith("Load.")
             },
-            "active_balance_error_kw": self.physical_state.active_balance_error_kw,
+            "active_balance_error_kw": state.active_balance_error_kw,
             "svg_reactive_power_kvar": float(
-                sum(-self.circuit.powers("Generator." + n)[1] for n in self.svg_names)
+                sum(powers["generator." + n][1] for n in self.svg_names)
             ),
             "scenario_id": self.entry["id"],
             "scenario": self.entry["scenario"],
             "step": self.t,
-            "time_s": float(self.circuit.native.Solution.dblHour * 3600),
+            "time_s": state.time_s,
             "irradiance_kw_m2": float(self.current_row[4]),
             "array_temperature_c": float(self.current_row[5]),
-            "power_loss_kw": float(self.circuit.total_loss()[0]),
+            "power_loss_kw": float(state.losses[0]),
             "total_load_kw": total_load_kw,
             "pv_power_kw": float(pv_kw),
             "pv_output_kw": float(pv_kw),
@@ -947,24 +905,19 @@ class DeviceControlEnv(gym.Env):
                 if pv_powers
                 else 0.0
             ),
-            "power_loss_kvar": float(self.circuit.total_loss()[1]),
-            "total_power_kw": float(-self.circuit.total_power()[0]),
-            "total_power_kvar": float(-self.circuit.total_power()[1]),
+            "power_loss_kvar": float(state.losses[1]),
+            "total_power_kw": float(state.grid_import[0]),
+            "total_power_kvar": float(state.grid_import[1]),
             "voltage_basis": self.voltage_basis,
-            "voltage_violation_count": count,
-            "voltage_violations_per_bus": buses / max(len(self.all_bus_names), 1),
-            "voltage_violation_rate": count / max(len(phases), 1),
-            "voltage_min_pu": float(min(phases)) if phases else 0.0,
-            "voltage_max_pu": float(max(phases)) if phases else 0.0,
             "battery_charge_kw": sum(max(-p, 0) for p in storage),
             "battery_discharge_kw": sum(max(p, 0) for p in storage),
             "power_loss_ratio": self.obs["power_loss_ratio"],
             "battery_avg_soc": (
-                float(np.mean([b.soc for b in self.circuit.batteries.values()]))
+                float(np.mean(list(state.storage_soc.values())))
                 if self.bat_num
                 else 0
             ),
-            "dss_converged": bool(self.circuit.native.Solution.Converged),
+            "dss_converged": state.converged,
         }
 
     def reset(self, load_profile_idx=None, *, seed=None, options=None):
@@ -985,17 +938,9 @@ class DeviceControlEnv(gym.Env):
             for name in self.disabled_invcontrols:
                 self.circuit.command(f"Edit InvControl.{name} enabled=no")
         self._apply_data(0)
+        self._probe_pv()
         if self.pv_control_mode == "fixed":
-            # fixed：不探测不写 PV；_apply_data 的写入使量测栅栏失效，
-            # 需求解一次才允许读取首步观测。
-            self.available_pv_kw = {}
             self.circuit.solve()
-        elif self.pv_control_mode == "legacy":
-            self.available_pv_kw = self.circuit.available_pv_power()
-        else:
-            self.available_pv_kw = self.circuit.available_pv_power(
-                self.pv_control_list
-            )
         self._observe()
         return self.wrap_obs(self.obs)
 

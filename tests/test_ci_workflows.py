@@ -42,6 +42,8 @@ def test_pr_ci_enforces_decoupling_packaging_and_pip_check():
     assert "test_benchmark_vvc.py" in win_text
     assert "test_plugin_replay.py" in win_text
     assert "test_evaluation_metrics.py" in win_text
+    assert "test_grid_measurements.py" in win_text
+    assert "test_scale_optimizations.py" in win_text
     win_data = _load_workflow("windows-runtime.yml")
     triggers = win_data.get(True) or win_data.get("on")
     assert triggers["push"]["branches"] == ["main"]

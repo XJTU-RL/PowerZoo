@@ -11,9 +11,12 @@ import numpy as np
 from envs.dsr.core.config import DSRConfig
 from envs.dsr.core.scenario import RestorationDataset
 from envs.powergrid.adapters import parse_actions
+from envs.powergrid.measurements import summarize_branch_stats
 from envs.powergrid.session import DSSSession
 from envs.powergrid.topology import (
     energized_phases,
+    graph_from_branches,
+    reachable_phases,
     is_closed,
     operating_graph,
     source_nodes,
@@ -248,15 +251,17 @@ class DSRCoreEnv:
 
     def _observe(self):
         self.physical_state = self.circuit.read_state()
-        self.energized = energized_phases(self.circuit)
-        self.graph = operating_graph(self.circuit)
-        roots = sorted({bus for bus, phase in source_nodes(self.circuit)})
+        state = self.physical_state
+        sources = source_nodes(self.circuit)
+        self.energized = reachable_phases(sources, state.branches)
+        self.graph = graph_from_branches(self.circuit.bus_names, state.branches)
+        roots = sorted({bus for bus, phase in sources})
         self.load_metrics = {}
         for element, demand in self.demand.items():
             connection = self.circuit.connection(element)
             needed = set(terminal_nodes(connection, 0))
             bus = connection["buses"][0].split(".")[0].lower()
-            p, q = self.circuit.powers(element)
+            p = -state.injections_by_name[element.lower()][0]
             if p < -1e-5:
                 raise RuntimeError(
                     f"{element}出现非负荷方向的有功，不能取绝对值伪装供电"
@@ -390,11 +395,6 @@ class DSRCoreEnv:
             for p, v in phases.items()
             if (b, p) in self.energized
         ]
-        loadings = [
-            b["loading_pu"]
-            for b in state.branches.values()
-            if b["loading_pu"] is not None
-        ]
         return {
             "step": self.t,
             "time_s": state.time_s,
@@ -419,7 +419,7 @@ class DSRCoreEnv:
             "operations": self.operations,
             "invalid_actions": self.invalid_actions,
             "reward_total": self.reward,
-            "total_load_kw": float(self.circuit.total_load_power()[0]),
+            "total_load_kw": state.total_load_kw,
             "total_power_kw": state.grid_import[0],
             "power_loss_kw": state.losses[0],
             "pv_power_kw": sum(
@@ -435,12 +435,11 @@ class DSRCoreEnv:
                 v < self.config.voltage_min or v > self.config.voltage_max for v in live
             ),
             "deenergized_phase_count": len(values) - len(live),
-            "max_branch_loading_pu": max(loadings) if loadings else None,
-            "branch_overload_count": sum(v > 1 + 1e-6 for v in loadings),
+            **summarize_branch_stats(state.branches, tolerance=1e-6),
             "active_balance_error_kw": state.active_balance_error_kw,
             "capacitor_ctrl": 0.0,
             "regulator_ctrl": 0.0,
-            "dss_converged": bool(self.circuit.native.Solution.Converged),
+            "dss_converged": state.converged,
             "control_trace": dict(self.circuit.trace),
             "terminated": self.t == self.horizon,
             "truncated": False,
@@ -485,7 +484,7 @@ class DSRCoreEnv:
             fields["Storage." + name + ".soc"] = bat.soc
         for name, pv in self.circuit.pvs.items():
             fields["PVSystem." + name + ".p_rated"] = (
-                -self.circuit.powers("PVSystem." + name)[0] / pv.pmpp
+                self.physical_state.injections_by_name["pvsystem." + name][0] / pv.pmpp
             )
         fields["episode_progress"] = self.t / self.horizon
         return fields
