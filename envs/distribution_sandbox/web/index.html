@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>PowerZoo · 配电沙盘</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="icon" href="/logo.svg" />
+  </head>
+  <body>
+    <canvas id="city" aria-label="配电网，拖动平移，滚轮或双指缩放"></canvas
+    ><canvas id="motion"></canvas>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 32 32" width="34">
+          <rect width="32" height="32" rx="10" fill="#087b75" />
+          <path d="M19 4 7 18h8l-2 10 12-15h-8z" fill="#fff4a6" /></svg
+        >PowerZoo
+      </div>
+      <select id="case" aria-label="工况">
+        <option value="base">13Bus · 原生馈线</option>
+        <option value="wind">13Bus · 风电扩展示例</option>
+      </select>
+      <span id="time"></span><span id="status">连接 OpenDSS…</span>
+      <button id="issues" title="查看告警设备"></button>
+    </header>
+    <nav>
+      <button id="list" data-icon="list">设备清单</button>
+      <button id="layers" data-icon="layers">图层</button>
+    </nav>
+    <section id="legend">
+      <strong>线路负载率 <small>模型参考</small></strong>
+      <div><i></i><span id="normal"></span><i></i><span id="heavy"></span><i></i> &gt;100%</div>
+      <div><b></b>电压越限 <span class="arrow">➜</span> 有功方向</div>
+      <small>线路额定值未核实 · 不作合规判定</small>
+    </section>
+    <div id="zoom">
+      <button id="fit" data-icon="fit" title="全网"></button>
+      <button id="plus" data-icon="plus" title="放大"></button>
+      <button id="minus" data-icon="minus" title="缩小"></button>
+    </div>
+    <footer>
+      <button id="pause" title="仅暂停视觉动画"></button>
+      <button id="step" class="primary" data-icon="step">单步 1 h</button>
+      <button id="scale" data-icon="tune">全网负荷</button>
+      <button id="compare" data-icon="compare">工况对比</button>
+      <button id="undo" data-icon="undo" title="撤销"></button>
+      <button id="reset" data-icon="reset">复位</button>
+    </footer>
+    <aside id="panel" hidden>
+      <div id="panelHead"><strong></strong><button data-icon="close" title="关闭"></button></div>
+      <div id="content"></div>
+    </aside>
+    <div id="tip" hidden></div>
+    <div id="error" role="alert" hidden></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

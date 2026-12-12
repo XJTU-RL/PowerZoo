@@ -1,0 +1,196 @@
+"""独立沙盘。只保留 13Bus 静态手动工况的可重建输入。"""
+
+from dataclasses import dataclass, replace
+import math
+import json
+
+from .mapping import capture, catalog, native_properties
+
+WIND = "Generator.wind"
+ALL = "Load.*"
+
+
+def control(low, high, step, value, label):
+    return dict(min=low, max=high, step=step, initial=value, label=label)
+
+
+def controls(session, devices):
+    scale = control(0, 2, 0.01, 1, "负荷倍率 ×")
+    result = {ALL: scale}
+    for name, load in session.loads.items():
+        key = "Load." + name
+        devices[key].update(kw=load.kw, kvar=load.kvar)
+        result[key] = scale
+    for name, reg in session.regulators.items():
+        index = round(
+            (reg.initial - reg.mintap) / (reg.maxtap - reg.mintap) * reg.numtaps
+        )
+        result["RegControl." + name] = control(0, reg.numtaps, 1, index, "档位索引")
+    for name, states in session.capacitors.items():
+        if len(states) == 1:
+            result["Capacitor." + name] = control(
+                0, 1, 1, int(states[0]), "切除 0 / 投入 1"
+            )
+    for name, battery in session.batteries.items():
+        key = "Storage." + name
+        devices[key].update(
+            max_kw=battery.max_kw, max_kwh=battery.max_kwh, reserve=battery.reserve
+        )
+        result[key] = control(-battery.max_kw, battery.max_kw, 1, 0, "充 − / 放 + · kW")
+    if WIND in devices:
+        kva = float(session.read_property(WIND, "kVA"))
+        devices[WIND]["kva"] = kva
+        result[WIND] = control(0, kva, 1, 0, "假设风电 · kW")
+    return {
+        key: spec
+        for key, spec in result.items()
+        if key == ALL or devices[key]["enabled"]
+    }
+
+
+@dataclass(frozen=True)
+class Point:
+    values: dict
+    seconds: float
+    soc: dict
+
+
+def change(point, specs, key, value):
+    if not isinstance(key, str) or key not in specs:
+        raise ValueError("设备只读或不存在")
+    spec = specs[key]
+    if type(value) not in (float, int) or not spec["min"] <= value <= spec["max"]:
+        raise ValueError(f'{key} 只接受 {spec["min"]} 至 {spec["max"]} 的数值')
+    steps = (value - spec["min"]) / spec["step"]
+    if not math.isclose(steps, round(steps), rel_tol=0, abs_tol=1e-8):
+        raise ValueError(f'调整粒度为 {spec["step"]}')
+    values = point.values.copy()
+    if key == ALL:
+        values.update({k: value for k in values if k.startswith("Load.")})
+    else:
+        values[key] = value
+    return replace(point, values=values)
+
+
+def dispatch(session, values):
+    requests = {}
+    for key, value in values.items():
+        kind, name = key.split(".", 1)
+        if kind == "Load":
+            load = session.loads[name]
+            requests[key] = dict(kw=value * load.kw, kvar=value * load.kvar)
+        elif kind == "RegControl":
+            reg = session.regulators[name]
+            requests[key] = dict(
+                tap=reg.mintap + (reg.maxtap - reg.mintap) * value / reg.numtaps
+            )
+        elif kind == "Capacitor":
+            requests[key] = dict(state=value)
+        elif kind == "Storage":
+            requests[key] = dict(kw=value)
+    trace = session.apply(requests)
+    if WIND in values:
+        # 仅此处允许向独立 overlay 的普通 Generator 写入经过白名单验证的数值。
+        kw = values[WIND]
+        session.command(f"Edit Generator.wind kW={kw:.12g} kvar=0")
+        trace[WIND] = dict(requested=dict(kw=kw), applied=dict(kw=kw))
+    return trace
+
+
+def measured(trace, readings):
+    for key, entry in trace.items():
+        data = readings[key]
+        if "powers" in data and "kw" in entry["requested"]:
+            sign = 1 if key.startswith("Load.") else -1
+            p, q = data["powers"][0]
+            entry["measured"] = dict(kw=sign * p, kvar=sign * q)
+        else:
+            entry["measured"] = {k: data[k] for k in entry["requested"]}
+        if entry["requested"] != entry["applied"]:
+            entry["limit_reason"] = "储能 SOC 与区间能量限制"
+
+
+class Sandbox:
+    def __init__(self, session, limits):
+        self.session = session
+        self.limits = limits
+        self.devices = catalog(session)
+        self.specs = controls(session, self.devices)
+        self.initial = Point(
+            {k: v["initial"] for k, v in self.specs.items() if k != ALL},
+            0,
+            {k: d.initial_soc for k, d in session.batteries.items()},
+        )
+        self.history = []
+        self.version = 0
+        self.valid = False
+        self.run("reset")
+
+    def description(self):
+        return dict(
+            devices=self.devices,
+            controls=self.specs,
+            limits=self.limits,
+            step=self.session.step_seconds,
+            sha=self.session.model_sha256,
+            master=self.session.master,
+            wind=WIND in self.devices,
+        )
+
+    def _restore(self, point):
+        s = self.session
+        s.reset(point.seconds)
+        for name, soc in point.soc.items():
+            s.command(f"Edit Storage.{name} %stored={soc*100:.15g}")
+            s.batteries[name].soc = soc
+
+    def properties(self, key):
+        if key not in self.devices or self.devices[key]["kind"] == "Bus":
+            raise ValueError("未找到原生元件")
+        if not self.valid:
+            self._solve(self.history[-1], False)
+        return native_properties(self.session, key)
+
+    def _solve(self, point, advance):
+        self.valid = False
+        s = self.session
+        self._restore(point)
+        interval = None
+        if advance:
+            s.begin_interval(point.seconds)
+            interval = dispatch(s, point.values)
+            s.solve()
+            if WIND in interval:
+                interval[WIND]["measured"] = dict(zip(("kw", "kvar"), -s.powers(WIND)))
+            s.finish_interval()
+            point = replace(
+                point, seconds=s.time_s, soc={k: d.soc for k, d in s.batteries.items()}
+            )
+            self._restore(point)
+        trace = dispatch(s, point.values)
+        s.solve()
+        data = capture(s, self.devices, self.limits)
+        measured(trace, data["readings"])
+        frame = dict(data, values=point.values, trace=trace, interval=interval)
+        # 不可序列化（包括 NaN/Inf）的解也不能提交版本，否则浏览器无法再撤销。
+        json.dumps(frame, allow_nan=False)
+        self.valid = True
+        return point, frame
+
+    def run(self, op, **args):
+        history = self.history.copy()
+        if op == "preview" and args.keys() == {"key", "value"}:
+            history.append(change(history[-1], self.specs, **args))
+        elif op == "reset" and not args:
+            history = [self.initial]
+        elif op == "undo" and len(history) > 1 and not args:
+            history.pop()
+        elif op == "step" and not args:
+            history.append(history[-1])
+        else:
+            raise ValueError("操作不可用或参数不匹配")
+        history[-1], frame = self._solve(history[-1], op == "step")
+        self.history = history[-101:]
+        self.version += 1
+        self.frame = dict(frame, version=self.version, undo=len(self.history) > 1)
+        return self.frame

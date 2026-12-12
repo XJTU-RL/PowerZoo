@@ -43,3 +43,47 @@ ConfigLoader.load 解析 configs/experiments/vvc_13bus_smoke.yaml，经 configs/
 1. 13Bus 可执行闭环优先。撤回时停本机服务并移除独立模块、测试与文档节点，不迁移任何训练数据。
 2. 34Bus 先对拍仓库原生参考与坐标缺口，校准线路额定证据、各控制器监测/执行绕组。123Bus 增加分区、并行支路布线、缩放聚合与按视口拾取，先验证开关孤岛和多级电容再授权控制。动态控制或带记忆器件需改为从区间日志重演或完整状态检查点。
 3. 训练侧只订阅已完成的带版本 GridState 与 action_schema / actuator、模型指纹、观测口径；轻量状态缺支路时声明缺测。独立进程有界队列可丢展示帧，不阻塞训练。历史按静态指纹加时序帧和失败事件存储，索引定位；旧 NPZ 缺字段不推断，只有可核对输入和状态的区间允许独立反事实分支。
+
+## 五、本机候选验收 · 2026-12-13
+
+在任务工作区根目录运行。PowerShell 若默认 python 指向 LibreOffice，先激活 powerzoo-win 环境，或用本机环境的 python.exe 完整路径替代命令中的 python。主服务只需项目已有的配置和物理依赖。Ctrl+C 停止前台服务。页面正常离开会通知释放，浏览器崩溃时后端 30 分钟无操作回收。上限 16 个独立会话，每个最多撤销 100 步。复位清空撤销栈，切换算例重开会话。
+
+### 操作与截图
+
+- [首屏全景](../assets/distribution-sandbox/overview.jpg) 中从主网沿箭头查看线路，红底母线有越限相。点工具栏「图层」调预警或开分相显示，点告警列出异常对象。「设备清单」搜 634，可逐台定位 634a、634b、634c。点击柜体或楼房打开详情，展开原生属性后可检索名称、值及 DSS 的单位说明。母线为拓扑对象，显示其坐标、相基准、相量幅值和关联元件。
+- 点「全网负荷」，把 [1.00 倍](../assets/distribution-sandbox/before.jpg) 改为 [1.15 倍](../assets/distribution-sandbox/after.jpg)，点「预览当前工况」。括号显示相对上帧之差。「工况对比」可固定参考；取消固定后恢复上一帧对比。单台负荷可用同样的方法改倍率。
+- 搜索 [Storage.batt1](../assets/distribution-sandbox/battery.jpg)，输入 +40 并预览两次，再点「单步 1 h」。预览始终为 0 s、50%；步进后为 3600 s、28.9474%，刚结束区间交付约 40 kW，当前帧继续按 40 kW 请求时只允许约 36 kW。初态请求 +100 kW 则限至 76 kW。负数为充电。暂停图标只停动画。
+- 上方选风电扩展示例，搜 [Generator.wind](../assets/distribution-sandbox/wind.jpg)，改至 450 kW。查看 [Line.671680 反送](../assets/distribution-sandbox/reverse.jpg)，首端从接近零变为 −449.5394 kW，进口降至 2995.1785 kW。切回原生后逐项复现基线。模型 SHA-256 在详情的「模型来源与映射」中，本机原生为 `3ea5c76cd2ba073e024dc963f95be4d0876f67ef531bc150107729224d15b0e8`，扩展为 `7b64c18d63fb2d6e8e1eb3beaa5fe22c78f2bcf9be1ae16f6cad2c0420026292`。哈希覆盖临时目录被复制的输入文件，行尾转换会改变指纹。
+
+### 物理结果与判据
+
+|量测|原生 1.00|全网 1.15|
+|---|---:|---:|
+|主网进口 kW|3440.5495|3896.5202|
+|611 C 相 pu|0.903352|0.885937|
+|Line.650632 最大相电流 A|596.524|685.008|
+|该线相对模型电流|149.13%|171.25%|
+|有功网损 kW|115.7545|152.1057|
+
+全网面板的最大支路电流还包括变压器各绕组，因此与指定线路不同。初态有 13 条母线至少一相异常，按模型读数 3 条支路重载、4 条超过 100%，含变压器。按 0 起算档位，RegControl.reg1 从 16 调至 18，执行绕组实测 Tap=1.0125；随后切除 cap1，进口无功由1756.16 增至 2291.96 kvar。
+
+独立 C-API NewContext 在另一份模型副本中求解，直接设置 Loads.kW/kvar 和求解选项。测试逐个核对所有母线、元件、节点序、端子和可读属性键。两档全网负荷下，相与线间电压绝对容差 1e-7 pu，端口及导体功率、导体电流、电路进口和损耗绝对容差 1e-4 kW/kvar/A。另核对风电工况进口。输入哈希覆盖 13Bus 整个目录及两份 YAML，测试前后一致。未用训练器，也没有把人工风电设定视为观测数据。
+
+受控故障测试在私有副本上将 MaxIterations 限为 1，真实求解未收敛，帧号与旧帧保持不变，恢复迭代预算后读回原属性并复现原解。另一测试只在私有副本置 NormAmps=0、断开 Line.671692，分别得到未评级、675 三相断开。缺失、零值和断开分类另有函数测试。浏览器拒绝越界储能请求，保留并标识上次有效帧。
+
+### 验证命令与性能边界
+
+```powershell
+python -m pip check
+python scripts/check_runtime.py --train
+python scripts/check_runtime.py --train --require-cuda
+python -m pytest tests/ -o addopts="" -q -rs
+python scripts/check_repo_conventions.py
+git diff --check
+# 可选，在已启动服务的另一个终端运行，验收工具使用 playwright 和本机 Chrome
+python scripts/check_distribution_sandbox_browser.py --output results/sandbox-check
+```
+
+- Windows、Python 3.10.22、DSS-Python 0.15.7。沙盘 9 项通过，全仓 803 通过、27 跳过（外部算例、Ausgrid 剖面、仿真服务器开关、PettingZoo 测试依赖）。pytest 在导入 dss_python_backend 时打印 Windows 0xe0465043；单独执行 `python -X faulthandler -c "import dss"` 可复现，进程与全仓测试均退出 0。未调整原生依赖。pip check、CPU/CUDA 运行时检查通过；HAPPO 24 步仅验证既有路径。
+- Chrome 158.0.8127.108 无头，1440×900，已启动的本地服务。55 个对象的场景锚点逐个用鼠标点击并核对 ID，另测缩放、平移、同址搜索、属性、手控、撤销、固定参考、复位、切换与恢复。首帧 258.9 ms（导航起至绘图提交、面板更新，不含 Python 启动与屏幕合成）。20 次在 1.00 和 1.15 倍间交替的预览，从点击到同帧提交中位 13.8 ms、P95 14.6 ms。3 秒静置动画的 requestAnimationFrame 回调约 144.2 Hz，不能据此推断实际显示器呈现帧率或其他设备性能。触控手势未用实体触屏验证。
+- 仅为本机候选验收。现阶段只支持该静态算例与风电 overlay，图层采用固定视角，开关只读。训练观测、自动控制接管、时序回放和更大馈线留至后续阶段。
