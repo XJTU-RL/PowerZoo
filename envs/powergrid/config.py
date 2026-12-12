@@ -98,6 +98,11 @@ def validate_operation(config):
         raise ValueError("回合长度必须为正，合成场景不能超过一天")
     if not 0 < config.voltage_min < config.voltage_max < 2:
         raise ValueError("电压约束必须满足0<min<max<2")
+    voltage_basis = getattr(config, "voltage_basis", "phase_to_neutral")
+    if voltage_basis not in ("phase_to_neutral", "line_to_line"):
+        raise ValueError(
+            f"voltage_basis必须为 phase_to_neutral 或 line_to_line，收到：{voltage_basis}"
+        )
     penalty = getattr(config, "divergence_penalty", 10000.0)
     if not math.isfinite(penalty) or penalty < 0:
         raise ValueError("divergence_penalty必须为非负有限值")

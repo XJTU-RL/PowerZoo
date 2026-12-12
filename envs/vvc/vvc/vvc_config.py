@@ -19,6 +19,8 @@ class VVCConfig:
     bat_act_num: int | float = 33
     voltage_min: float = 0.95
     voltage_max: float = 1.05
+    # 电压计量口径：phase_to_neutral（默认相电压 p.u.）或 line_to_line（AB/BC/CA 线间相量 p.u.，适用于 IEEE 37 等 Delta 馈线）
+    voltage_basis: str = "phase_to_neutral"
     # 物理求解失败（如恒功率负荷电压崩溃）时的终止惩罚；必须大于剩余步数
     # 的最好累计奖励，防止智能体主动制造崩溃逃避损耗惩罚。
     divergence_penalty: float = 10000.0

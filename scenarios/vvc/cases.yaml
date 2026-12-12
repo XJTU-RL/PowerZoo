@@ -66,6 +66,16 @@ cases:
       profiled_input: classic_synthetic
       line_thermal_limits: no_sourced_limits
       lines_without_sourced_limits: 126
+    voltage_basis: phase_to_neutral
+    thermal_limit_audit:
+      sourced_limits_available: false
+      unverified_line_count: 126
+      note: OpenDSS default 400 A rating is not an authoritative thermal limit; overload counts require sourced ratings.
+    validation_levels:
+      L1_load_powerflow: verified
+      L2_action_physics: verified
+      L3_short_train_smoke: verified
+      L4_heldout_eval: unverified
     system_ref: 123Bus
     legacy_experiment: configs/experiments/vvc_123bus_smoke.yaml
 
@@ -98,6 +108,15 @@ cases:
       actuators: [RegControl.creg1a, RegControl.creg1c]
       voltage_basis: Open-delta compliance requires line-to-line phasor magnitudes on the matching base.
       overlays: []
+    voltage_basis: line_to_line
+    platform_support:
+      voltage_basis_flag: env.voltage_basis=line_to_line
+      assets_bundled: false
+    validation_levels:
+      L1_load_powerflow: external_source_required
+      L2_action_physics: delta_basis_verified_in_platform_tests
+      L3_short_train_smoke: external_source_required
+      L4_heldout_eval: unverified
 
   baran-wu69:
     role: compatibility_with_voltage_violations
@@ -116,6 +135,15 @@ cases:
       actuators: [Capacitor.study_q_b64, Capacitor.study_q_b65]
       overlay_origin: Research shunts on buses 64 and 65. Prior experimental input is external.
       overlay_sha256: 3e8802ccc6bd7457da6021c53f4fa49198585c867aaa33802c872e6eb4d2ed48
+    voltage_basis: phase_to_neutral
+    platform_support:
+      assets_bundled: false
+      dynamic_scenario_ready: false
+    validation_levels:
+      L1_load_powerflow: external_conversion_required
+      L2_action_physics: external_conversion_required
+      L3_short_train_smoke: unverified
+      L4_heldout_eval: unverified
 
   ieee8500:
     role: scale_power_flow_diagnostic

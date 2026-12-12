@@ -573,6 +573,31 @@ class DSSSession:
             raise RuntimeError(f"{name}相电压读数无效")
         return result
 
+    def line_to_line_voltages(self, name):
+        """按母线复数相量计算 AB/BC/CA 线间标幺电压（键 12/23/31），供 Delta 馈线合规计量。"""
+        if self.native.SetActiveBus(name) < 0:
+            raise ValueError(f"母线不存在：{name}")
+        bus = self.native.ActiveBus
+        kv_base_ln = float(bus.kVBase)
+        if not math.isfinite(kv_base_ln) or kv_base_ln <= 0:
+            raise RuntimeError(f"{name}电压基准无效：{kv_base_ln}")
+        v_base_ll = kv_base_ln * math.sqrt(3.0) * 1000.0
+        nodes = list(map(int, bus.Nodes))
+        raw = np.asarray(bus.Voltages, dtype=float)
+        phasors = {
+            node: complex(raw[2 * idx], raw[2 * idx + 1])
+            for idx, node in enumerate(nodes)
+            if node in (1, 2, 3)
+        }
+        result = {}
+        for p1, p2, key in ((1, 2, 12), (2, 3, 23), (3, 1, 31)):
+            if p1 in phasors and p2 in phasors:
+                val = abs(phasors[p1] - phasors[p2]) / v_base_ll
+                if not math.isfinite(val):
+                    raise RuntimeError(f"{name}线间电压读数无效")
+                result[key] = float(val)
+        return result
+
     def bus_voltage(self, name):
         return list(self.phase_voltages(name).values())
 
@@ -585,13 +610,15 @@ class DSSSession:
     def total_load_power(self):
         return sum((self.powers("Load." + n) for n in self.loads), start=np.zeros(2))
 
-    def read_state(self, light=False):
+    def read_state(self, light=False, voltage_basis="phase_to_neutral"):
         # 计时口径：本段（完整读取）内嵌 step.branch_state 子段——父子
         # 包含；聚合分段和时须去重（benchmark_scale.exclusive_step_ms）。
         with self._timed("step.read_state"):
-            return self._read_state(light=light)
+            return self._read_state(light=light, voltage_basis=voltage_basis)
 
-    def _read_state(self, light=False):
+    def _read_state(self, light=False, voltage_basis="phase_to_neutral"):
+        if voltage_basis not in ("phase_to_neutral", "line_to_line"):
+            raise ValueError(f"未知电压口径：{voltage_basis}")
         converged = getattr(
             getattr(self.native, "Solution", None), "Converged", None
         )
@@ -603,20 +630,30 @@ class DSSSession:
                 f"converged={converged}"
             )
         if light:
-            # 训练步精简读取：电压用一次 AllBusVmagPu 批量按节点名分组（与
-            # 逐母线 puVmagAngle 同源同值）；注入只取可控设备类（负荷类注入
-            # 与全网支路明细省略，active_balance_error 置 None——完整校验与
-            # 轨迹快照走默认完整读取）。
-            names = self.native.AllNodeNames
-            values = self.native.AllBusVmagPu
-            voltages = {}
-            for node, value in zip(names, values):
-                bus, _, phase = node.rpartition(".")
-                if phase in ("1", "2", "3"):
-                    voltages.setdefault(bus.lower(), {})[int(phase)] = float(value)
-            # 与完整读取同键序同覆盖（按 bus_names 排序、保留无相节点母线的
-            # 空映射），保证两种模式的观测向量逐位同序。
-            voltages = {n: voltages.get(n, {}) for n in self.bus_names}
+            # 训练步精简读取：phase_to_neutral 用一次 AllBusVmagPu 批量按节点名分组；
+            # line_to_line 逐母线按复数相量差计算 AB/BC/CA 线间标幺电压。
+            # 注入只取可控设备类（负荷类注入与全网支路明细省略）。
+            if voltage_basis == "line_to_line":
+                active_buses = {
+                    node.rpartition(".")[0].lower()
+                    for node in self.native.AllNodeNames
+                    if node.rpartition(".")[2] in ("1", "2", "3")
+                }
+                voltages = {
+                    n: self.line_to_line_voltages(n) if n in active_buses else {}
+                    for n in self.bus_names
+                }
+            else:
+                names = self.native.AllNodeNames
+                values = self.native.AllBusVmagPu
+                voltages = {}
+                for node, value in zip(names, values):
+                    bus, _, phase = node.rpartition(".")
+                    if phase in ("1", "2", "3"):
+                        voltages.setdefault(bus.lower(), {})[int(phase)] = float(value)
+                # 与完整读取同键序同覆盖（按 bus_names 排序、保留无相节点母线的
+                # 空映射），保证两种模式的观测向量逐位同序。
+                voltages = {n: voltages.get(n, {}) for n in self.bus_names}
             injections = {}
             for prefix in ("pvsystem.", "storage.", "generator."):
                 for element in self._connections:
@@ -641,10 +678,15 @@ class DSSSession:
             for e in self.native.AllElementNames
             if e.lower().startswith(("load.", "pvsystem.", "storage.", "generator."))
         ]
+        voltage_reader = (
+            self.line_to_line_voltages
+            if voltage_basis == "line_to_line"
+            else self.phase_voltages
+        )
         return GridState(
             self.time_s,
             {
-                n: self.phase_voltages(n) if n in active_buses else {}
+                n: voltage_reader(n) if n in active_buses else {}
                 for n in self.bus_names
             },
             {e: tuple(-self.powers(e)) for e in sorted(elements)},
