@@ -150,12 +150,20 @@ def test_navigation_doc_lists_every_environment_family():
 def test_ci_wires_the_conventions_and_simulation_input_guards():
     import yaml
 
-    app = yaml.safe_load((ROOT / ".github/workflows/python-app.yml").read_text(encoding="utf-8"))
+    conventions_wf = yaml.safe_load(
+        (ROOT / ".github/workflows/repo-conventions.yml").read_text(encoding="utf-8")
+    )
+    triggers = conventions_wf.get(True) or conventions_wf.get("on")
+    pr_types = set(triggers["pull_request"].get("types", ()))
+    assert {"opened", "synchronize", "reopened", "edited"} <= pr_types, (
+        "PR 正文章节检查必须在编辑正文（edited）时重新触发"
+    )
     conventions = "\n".join(
-        step.get("run", "") for step in app["jobs"]["conventions"]["steps"]
+        step.get("run", "") for step in conventions_wf["jobs"]["conventions"]["steps"]
     )
     assert "check_repo_conventions.py commits" in conventions
     assert "check_repo_conventions.py pr-body" in conventions
+    app = yaml.safe_load((ROOT / ".github/workflows/python-app.yml").read_text(encoding="utf-8"))
     for name, job in (
         ("python-app.yml", "test"),
         ("windows-runtime.yml", "windows-cpu"),
