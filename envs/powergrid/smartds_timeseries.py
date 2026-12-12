@@ -401,7 +401,7 @@ class SmartDSEpisodeDataset:
         digest = self.sha256_for_split(self.split)
         if self._expected_sha256 and digest != self._expected_sha256:
             raise ValueError(
-                "SMART-DS 时序摘要与训练快照不符（曲线/映射被改动或数据版本不同）；"
+                f"SMART-DS {self.split} 摘要与训练快照不符（曲线、映射或版本变化），"
                 f"期望 {self._expected_sha256}，实际 {digest}"
             )
         return digest
@@ -484,6 +484,17 @@ class SmartDSEpisodeDataset:
             self._split_sha256.clear()
             _ = self.sha256  # 编译副本也须匹配 prepare_run 冻结的内容
         return self._series
+
+    def physics_manifest(self):
+        """从当前绑定的设备与曲线构造 checkpoint 使用的物理清单。"""
+        return {
+            "split_sha256": {
+                split: self.sha256_for_split(split)
+                for split, days in self.day_indices.items() if days
+            },
+            "days": self.day_indices,
+            "mapping": self._ensure_series().mapping(),
+        }
 
     def _ensure_series(self):
         if self._series is None:

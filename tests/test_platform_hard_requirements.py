@@ -23,6 +23,8 @@ PUBLIC_PACKAGES = (
     "models",
     "scripts",
     "training_ui",
+    "evaluation",
+    "benchmarks",
 )
 POSIX_ONLY = frozenset({"resource", "fcntl", "pwd", "grp", "termios", "posix", "tty", "pty"})
 WINDOWS_ONLY = frozenset({"msvcrt", "winreg", "_winapi", "winsound"})

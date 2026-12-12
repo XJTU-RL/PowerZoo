@@ -11,6 +11,7 @@ topology、step.apply/probe/solve/branch_state/read_state）分解耗时；观�
 口径：单进程顺序量测；固定动作不含学习；耗时供优化前后对照，不是训练吞吐。
 """
 
+from contextlib import closing
 from pathlib import Path
 import argparse
 import json
@@ -205,9 +206,11 @@ def run_case(case, steps):
     cfg = ConfigLoader().load(
         "happo", preset["family"], system_ref=preset["system_ref"], values=preset["values"]
     )
-    env = make_power_env(preset["family"], cfg.env_args, 0, 0)
-    construct_s = time.perf_counter() - started
+    with closing(make_power_env(preset["family"], cfg.env_args, 0, 0)) as env:
+        return _measure(env, case, steps, time.perf_counter() - started)
 
+
+def _measure(env, case, steps, construct_s):
     core = env.env
     circuit = core.circuit
     construct_timings = dict(circuit.timings)
@@ -226,17 +229,25 @@ def run_case(case, steps):
         "step.apply", "step.probe", "step.solve",
         "step.branch_state", "step.read_state",
     )
-    step_totals, step_breakdown, failures = [], {k: [] for k in keys}, 0
+    step_totals, step_breakdown = [], {k: [] for k in keys}
+    failure = None
     for index in range(steps):
         before = dict(circuit.timings)
         t0 = time.perf_counter()
         try:
-            env.step(actions)
-        except Exception as error:  # 固定动作不触发发散重罚的路径按失败计
-            failures += 1
-            str(error)
+            _, _, _, dones, infos, _ = env.step(actions)
+        except Exception as error:
+            failure = f"{type(error).__name__}: {error}"
             break
-        step_totals.append((time.perf_counter() - t0) * 1000)
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        info = infos[0]
+        if info.get("physical_failure") or not info.get("dss_converged"):
+            failure = info.get("failure_reason") or "未确认潮流收敛"
+            break
+        if all(dones) and index + 1 < steps:
+            failure = "回合提前结束，未达到请求步数"
+            break
+        step_totals.append(elapsed_ms)
         for key in keys:
             step_breakdown[key].append(circuit.timings.get(key, 0) - before.get(key, 0))
         if index == 0:
@@ -246,11 +257,19 @@ def run_case(case, steps):
                 step_breakdown[key][-1] = None
 
     valid_totals = [t for t in step_totals if t is not None]
+    if failure or not valid_totals:
+        return {
+            "case": case,
+            "error": failure or "没有预热后的有效步",
+            "steps_measured": len(valid_totals),
+            "step_failures": int(failure is not None),
+            "step_total_ms": None,
+        }
     session_ms = {
         key: round(value, 3)
         for key, value in exclusive_step_ms(step_breakdown).items()
     }
-    mean_total = sum(valid_totals) / max(len(valid_totals), 1)
+    mean_total = sum(valid_totals) / len(valid_totals)
     other_ms, timing_anomaly = step_residual(mean_total, sum(session_ms.values()))
     act_dim = 2 if any(s.__class__.__name__ == "Box" for s in core.action_space) else 1
     policy_ms = _reference_policy_latency(obs_dim, act_dim, max(agents, 1))
@@ -261,7 +280,7 @@ def run_case(case, steps):
         "agents": agents,
         "obs_dim": obs_dim,
         "steps_measured": len(valid_totals),
-        "step_failures": failures,
+        "step_failures": 0,
         "construct_s": round(construct_s, 3),
         "construct_timings_ms": {k: round(v, 1) for k, v in construct_timings.items()},
         "reset_timings_ms": {k: round(v, 1) for k, v in reset_timings.items() if v > 0.05},
@@ -274,18 +293,19 @@ def run_case(case, steps):
         "reference_policy_forward_ms": round(policy_ms, 3),
         "peak_rss_gb": _peak_rss_gb(),
     }
-    env.close()
     return result
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--cases", nargs="+", default=["34Bus_PV", "9500Node", "UKMVLV_HVUG", "SMARTDS_P4UDT4"]
     )
     parser.add_argument("--steps", type=int, default=12)
     parser.add_argument("--output", default=None)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.steps < 2:
+        parser.error("--steps 至少为 2，首步只用于预热")
 
     report = {
         "host": {
@@ -321,7 +341,8 @@ def main():
         encoding="utf-8",
     )
     print(f"输出：{output}")
+    return int(any("error" in case for case in report["cases"].values()))
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

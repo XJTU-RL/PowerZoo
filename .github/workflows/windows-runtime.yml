@@ -50,11 +50,22 @@ jobs:
           tests/test_ci_workflows.py
           tests/test_windows_runtime.py
           tests/test_powergrid_session.py
+          tests/test_grid_measurements.py
+          tests/test_smartds_source.py
+          tests/test_scale_optimizations.py
+          tests/test_pricing_physics.py
+          tests/test_dsr_physics.py
+          tests/test_district_physics.py
           tests/test_multi_session_snapshot.py
           tests/test_vvc_ieee34_native_reference.py
           tests/test_vvc_case_library.py
           tests/test_parallel_and_wrappers.py
           tests/test_external_policy_plugin.py
+          tests/test_plugin_replay.py
+          tests/test_evaluation_metrics.py
+          tests/test_unified_eval_replay.py
+          tests/test_multitask_contract_parity.py
+          tests/test_benchmark_vvc.py
           tests/test_pr60_regressions.py
           tests/test_mappo_group_fp.py
           tests/test_local_observation.py

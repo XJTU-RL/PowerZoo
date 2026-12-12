@@ -31,6 +31,7 @@
 | `download_external_case.py` / `inspect_external_case.py` | 下载与盘点可选外部公开算例（SMART-DS、UK MV-LV 等） |
 | `check_smartds.py` / `check_uk_mvlv.py` | SMART-DS 与 UK MV-LV 外部算例物理基线对照 |
 | `benchmark_scale.py` | 大规模算例（34Bus_PV / 9500Node / UKMVLV / SMARTDS）互斥分段耗时与峰值内存基准 |
+| `benchmark_vvc.py` | IEEE 34/123 合成验证日同工况对照。用 `python scripts/benchmark_vvc.py --output results/vvc-validation` 创建独占报告，协议见[蓝图](../docs/platform-blueprint.md) |
 | `export_showcase.py` | 展示资源导出脚本 |
 
 ## 4. LFC 工程平台核验链（IEEE 34 / 123 专项）

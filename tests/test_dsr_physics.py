@@ -352,3 +352,23 @@ def test_reference_switch_transfer_opens_before_closing(tmp_path, monkeypatch):
         assert trial["restored_ratio"] == pytest.approx(1.0)
     finally:
         env.close()
+
+
+def test_recovery_uses_current_branch_frame_before_and_after_switch(core, monkeypatch):
+    from envs.powergrid import topology
+
+    def unexpected(*args):
+        pytest.fail("已采集的全量状态无需重新读取支路")
+
+    for actions in (None, [6, 0, 0]):
+        if actions:
+            core.step(actions)
+        expected = energized_phases(core.circuit)
+        graph = operating_graph(core.circuit)
+        with monkeypatch.context() as patch:
+            patch.setattr(topology, "branch_connections", unexpected)
+            core._observe()
+        assert core.energized == expected
+        assert core.graph.edges == graph.edges
+        assert core.graph.graph["radial"] == graph.graph["radial"]
+        assert core._info()["total_load_kw"] == pytest.approx(core.circuit.total_load_power()[0])

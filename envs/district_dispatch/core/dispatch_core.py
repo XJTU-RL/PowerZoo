@@ -11,6 +11,7 @@ from envs.district_dispatch.core.config import DistrictDispatchConfig
 from envs.district_dispatch.core.metering import region_meters
 from envs.powergrid.adapters import parse_actions
 from envs.powergrid.scenario import prepare_dataset, apply_operating_row
+from envs.powergrid.measurements import summarize_branch_stats
 from envs.powergrid.session import DSSSession
 
 
@@ -270,9 +271,7 @@ class DistrictDispatchCore:
         self.meters, self.crossing_losses = region_meters(
             self.circuit, self.physical_state, self.owners, len(self.config.regions)
         )
-        self.injections = {
-            e.lower(): p for e, p in self.physical_state.injections.items()
-        }
+        self.injections = self.physical_state.injections_by_name
         self.obs = {
             "bus_voltages": {
                 n: list(v.values()) for n, v in self.physical_state.voltages_pu.items()
@@ -449,11 +448,6 @@ class DistrictDispatchCore:
     def _info(self):
         state, cfg = self.physical_state, self.config
         phases = [v for values in state.voltages_pu.values() for v in values.values()]
-        loadings = [
-            b["loading_pu"]
-            for b in state.branches.values()
-            if b["loading_pu"] is not None
-        ]
         start = self.interval_start_s if self.t else float(self.profile[0, 0])
         buy, sell = cfg.market.price_at(start)
         return {
@@ -475,9 +469,7 @@ class DistrictDispatchCore:
             "voltage_violation_count": sum(
                 v < cfg.voltage_min or v > cfg.voltage_max for v in phases
             ),
-            "max_branch_loading_pu": max(loadings) if loadings else None,
-            "branch_overload_count": sum(v > 1 for v in loadings),
-            "unrated_branch_count": len(state.branches) - len(loadings),
+            **summarize_branch_stats(state.branches),
             "active_balance_error_kw": state.active_balance_error_kw,
             "regions": {r.name: meter for r, meter in zip(cfg.regions, self.meters)},
             "crossing_losses_kw_kvar": self.crossing_losses,
@@ -491,7 +483,7 @@ class DistrictDispatchCore:
                 k: v for k, v in self.circuit.trace.items() if not k.startswith("Load.")
             },
             "normalized_actions": self.normalized_actions,
-            "dss_converged": bool(self.circuit.native.Solution.Converged),
+            "dss_converged": state.converged,
             "capacitor_ctrl": self.control_changes[0],
             "regulator_ctrl": self.control_changes[1],
             "terminated": self.t == self.horizon,

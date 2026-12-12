@@ -217,11 +217,22 @@ def test_eval_replays_saved_qmix_and_maddpg_and_sb3_ppo_checkpoints(tmp_path):
         config_path="configs/experiments/vvc_13bus_smoke.yaml",
         checkpoint=zip_path,
         backend="sb3_ppo",
+        compare_baseline="hold",
         episodes=1,
         overrides=["env.max_episode_steps=4"],
     )
     assert ppo_ledger["mode"] == "checkpoint:sb3_ppo"
     assert ppo_ledger["parameter_unchanged"] is True
+    assert ppo_ledger["episodes"][0]["scenario_id"] == "validation_000"
+    assert ppo_ledger["baseline"]["comparable"] is True
+    unbound = tmp_path / "unbound.zip"
+    unbound.write_bytes(zip_path.read_bytes())
+    with pytest.raises(ValueError, match="缺少.physics.json"):
+        evaluate_replay(
+            config_path="configs/experiments/vvc_13bus_smoke.yaml",
+            checkpoint=unbound,
+            episodes=1,
+        )
 
 
 def test_eval_rejects_missing_or_invalid_checkpoint(tmp_path):

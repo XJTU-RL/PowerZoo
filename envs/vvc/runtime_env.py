@@ -21,6 +21,46 @@ class Env(DeviceControlEnv):
             self.close()
             raise ValueError("continuous_storage_only 需要原生 Storage 设备")
 
+    def monitored_voltages(self, kind, name):
+        """返回上一步已解算的监测母线电压，供确定性对照使用。"""
+        bus = self._device_bus(kind, name)
+        return tuple(self.physical_state.voltages_pu.get(bus, {}).values())
+
+    def raise_direction(self, name):
+        """一次侧分接头反向调档才能提高二次侧电压。"""
+        return -1 if self.circuit.regulators[name].tap_winding == 1 else 1
+
+    def step_native_reference(self):
+        """独立对照使用 DSS 原生机械控制与空闲储能，仅返回物理信息。"""
+        if self.t >= self.horizon or self._diverged:
+            raise RuntimeError("回合已结束，请先 reset")
+        before = self.obs
+        circuit = self.circuit
+        try:
+            circuit.begin_interval(float(self.profile[self.t, 0]))
+            self._apply_data(self.t)
+            circuit.apply({"Storage." + n: {"kw": 0.0} for n in self.bat_names})
+            circuit.solve(native_controls=True)
+            circuit.finish_interval()
+        except RuntimeError as exc:
+            if not circuit._failed:
+                raise
+            self._diverged = True
+            return {"physical_failure": True, "failure_reason": str(exc)}
+        self.t += 1
+        self._observe()
+        info = self._info()
+        # 区间首末的净位置变化，无法推断内部控制迭代中的动作次数。
+        info["capacitor_ctrl"] = sum(
+            abs(self.obs["cap_statuses"][n] - before["cap_statuses"][n])
+            for n in self.controlled_caps
+        )
+        info["regulator_ctrl"] = sum(
+            abs(self.obs["reg_statuses"][n] - before["reg_statuses"][n]) * reg.numtaps
+            for n, reg in circuit.regulators.items()
+        )
+        return info
+
     def _reward(self, capdiff, regdiff, soc_err, dis_err, pvdiff):
         c = self.config
         # 保留旧VVC的逐母线最差相上下界越限定义；真实失电相不被过滤，仅跳过无读数母线（如线间口径下的单相母线）。

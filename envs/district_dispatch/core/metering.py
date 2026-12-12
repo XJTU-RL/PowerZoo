@@ -19,7 +19,7 @@ def region_meters(session, state, owners, count):
         for _ in range(count)
     ]
     for element, injection in state.injections.items():
-        info = session.element_info(element)
+        info = session.connection(element)
         region = owners[info["buses"][0].split(".")[0].lower()]
         key = "load" if element.lower().startswith("load.") else "der"
         meters[region][key] += -np.asarray(injection) if key == "load" else injection

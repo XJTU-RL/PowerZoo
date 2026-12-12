@@ -138,17 +138,20 @@ class SequentialPricingEnv:
             )
             for n, d in self.circuit.loads.items()
         }
-        self.baseline_kw = self._delivered()
-        self.response = tuple([len(self.config.load_fractions) - 1] * len(self.groups))
         self.baseline_state = self.circuit.read_state()
+        self.baseline_kw = self._delivered(self.baseline_state)
+        self.response = tuple([len(self.config.load_fractions) - 1] * len(self.groups))
         self.wholesale_price = self.config.wholesale_prices_yuan_per_kwh[
             int(self.current_row[0] // 3600) % 24
         ]
 
-    def _delivered(self):
+    def _delivered(self, state=None):
+        if state is None:
+            state = self.circuit.read_state()
+        powers = state.injections_by_name
         values = np.array(
             [
-                sum(float(self.circuit.powers("Load." + n)[0]) for n in group)
+                sum(-float(powers["load." + n][0]) for n in group)
                 for group in self.groups
             ]
         )
@@ -231,10 +234,9 @@ class SequentialPricingEnv:
             }
         )
 
-    def _ledger(self, price_index, response):
-        state = self.circuit.read_state()
+    def _ledger(self, price_index, response, state):
         dt = self.config.data.step_seconds / 3600
-        delivered = self._delivered()
+        delivered = self._delivered(state)
         energy = delivered * dt
         price = self.config.retail_prices_yuan_per_kwh[price_index]
         bills = energy * price
@@ -246,7 +248,10 @@ class SequentialPricingEnv:
             max(0, self.config.voltage_min - v, v - self.config.voltage_max)
             for v in voltages
         )
-        overload = sum(max(0, b["loading_pu"] - 1) for b in state.branches.values())
+        loadings = [branch["loading_pu"] for branch in state.branches.values()]
+        if not loadings or None in loadings:
+            raise ValueError("定价结算需要完整支路额定值，无法计算过载成本")
+        overload = sum(max(0, loading - 1) for loading in loadings)
         network_cost = (
             self.config.network_cost_yuan_per_hour * (violation + overload) * dt
         )
@@ -273,9 +278,7 @@ class SequentialPricingEnv:
             losses_kw=float(state.losses[0]),
             voltage_min_pu=float(min(voltages)),
             voltage_max_pu=float(max(voltages)),
-            max_branch_loading_pu=float(
-                max(b["loading_pu"] for b in state.branches.values())
-            ),
+            max_branch_loading_pu=float(max(loadings)),
             balance_error_kw=float(state.active_balance_error_kw),
             interval_start_s=float(self.current_row[0]),
             step_seconds=self.config.data.step_seconds,
@@ -293,11 +296,11 @@ class SequentialPricingEnv:
         self.circuit.begin_interval(float(self.current_row[0]))
         self._apply_response(response)
         self.circuit.solve()
-        utilities, info = self._ledger(self.price_index, response)
         self.state = self.circuit.read_state()
+        utilities, info = self._ledger(self.price_index, response, self.state)
         self.circuit.finish_interval()
         info["time_s"] = self.circuit.time_s
-        info["dss_converged"] = True
+        info["dss_converged"] = self.state.converged
         self.previous_price = self.config.retail_prices_yuan_per_kwh[self.price_index]
         self.previous_fractions = np.array(
             [self.config.load_fractions[a] for a in response]
@@ -318,7 +321,7 @@ class SequentialPricingEnv:
         try:
             self._apply_response(response)
             self.circuit.solve()
-            return self._ledger(p, response)
+            return self._ledger(p, response, self.circuit.read_state())
         finally:
             self._apply_response(self.response)
             self.circuit.solve()

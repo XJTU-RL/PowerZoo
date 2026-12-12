@@ -11,24 +11,35 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from evaluation.baselines import BASELINES
 from utils.eval_replay import evaluate_replay
+from utils.plugin_registry import load_plugin_module
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default=None, help="实验 YAML 配置路径")
     parser.add_argument("--algo", default=None, help="算法名称覆盖")
+    parser.add_argument(
+        "--plugin",
+        action="append",
+        default=[],
+        metavar="MODULE[:FUNC]",
+        help="加载受信任的外部策略注册模块，须声明 replay_loader",
+    )
     parser.add_argument("--env", dest="env_name", default=None, help="环境名称覆盖")
-    parser.add_argument("--checkpoint", type=Path, default=None, help="已保存模型目录或 SB3 .zip 路径")
+    parser.add_argument(
+        "--checkpoint", type=Path, default=None, help="已保存模型目录或 SB3 .zip 路径"
+    )
     parser.add_argument(
         "--baseline",
-        choices=("hold", "all_low", "all_high"),
+        choices=BASELINES,
         default=None,
         help="无权重固定动作基线模式",
     )
     parser.add_argument(
         "--compare-baseline",
-        choices=("hold", "all_low", "all_high"),
+        choices=BASELINES,
         default=None,
         help="在同工况上额外运行基线并输出逐项差值",
     )
@@ -41,9 +52,16 @@ def main(argv=None):
     parser.add_argument("--split", default="validation", choices=("train", "validation", "test"))
     parser.add_argument("--episodes", type=int, default=2)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--output", type=Path, default=None, help="输出目录（写入 eval_ledger.json 与 eval_episodes.csv）")
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=None,
+        help="输出目录（写入 eval_ledger.json 与 eval_episodes.csv）",
+    )
     parser.add_argument("--set", dest="overrides", action="append", default=[])
     args = parser.parse_args(argv)
+    for plugin in args.plugin:
+        load_plugin_module(plugin)
 
     ledger = evaluate_replay(
         config_path=args.config,
