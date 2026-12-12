@@ -177,3 +177,19 @@ def test_benchmark_and_uk_mvlv_scripts_peak_rss_cross_platform(monkeypatch):
         monkeypatch.setattr(module.sys, "platform", "unknown-os")
         assert module._peak_rss_gb() is None
         monkeypatch.undo()
+
+
+def test_peak_rss_helpers_report_gib_on_linux(monkeypatch):
+    """两个脚本的峰值内存都按 GiB 报告；Linux 的 ru_maxrss 单位是 KiB。"""
+    import types
+
+    from scripts import benchmark_scale, check_uk_mvlv
+
+    stub = types.SimpleNamespace(
+        RUSAGE_SELF=0,
+        getrusage=lambda _who: types.SimpleNamespace(ru_maxrss=1024**2),
+    )
+    for module in (benchmark_scale, check_uk_mvlv):
+        monkeypatch.setattr(module, "resource", stub)
+        monkeypatch.setattr(module.sys, "platform", "linux")
+        assert module._peak_rss_gb() == 1.0, module.__name__
