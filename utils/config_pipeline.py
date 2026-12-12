@@ -20,6 +20,7 @@ from utils.config_validation import (
     typed_value,
 )
 from utils.discrete_marl_config import DISCRETE_VVC_ALGORITHMS, validate_discrete_vvc
+from utils.plugin_registry import get_plugin_default_config
 
 ALGORITHM_SECTIONS = (
     "seed",
@@ -365,7 +366,11 @@ class ConfigLoader:
         family = environment_family(env)
         env = family
         cls = environment_class(env)
-        defaults, algo_source = self._read(f"configs/algos_cfgs/{algo}.yaml", files)
+        plugin_defaults = get_plugin_default_config(algo)
+        if plugin_defaults is not None:
+            defaults, algo_source = plugin_defaults, f"plugin:{algo}"
+        else:
+            defaults, algo_source = self._read(f"configs/algos_cfgs/{algo}.yaml", files)
         if not all(isinstance(defaults.get(key), dict) for key in ALGORITHM_SECTIONS):
             raise ConfigError(
                 f"{algo_source}: 此研究算法尚未适配公共 runner 的八节配置契约，不能通过统一入口启动"
