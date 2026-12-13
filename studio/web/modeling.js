@@ -11,8 +11,9 @@ export function editor(el, model, key, apply, presets = []) {
     '<summary>设备建模 · 固有属性</summary><p class="note">在副本中重编译。成功后从零时刻开始，清空运行历史。原始文件保持不变。</p>';
   el.append(section);
   if (current) {
+    const fieldSpec = model.device_fields?.[d.device_type] || model.fields[d.kind];
     const inputs = [];
-    for (const [field, [label, unit, min, max]] of Object.entries(model.fields[d.kind])) {
+    for (const [field, [label, unit, min, max]] of Object.entries(fieldSpec)) {
       if (!Number.isFinite(current[field])) continue;
       const line = document.createElement("label");
       line.className = "row";
@@ -89,8 +90,13 @@ export function editor(el, model, key, apply, presets = []) {
     for (const kind of Object.keys(model.templates))
       $("addKind").add(
         new Option(
-          { Load: "负荷", Capacitor: "电容", Storage: "储能", Transformer: "配电变压器" }[kind] ||
-            kind,
+          {
+            Load: "负荷",
+            Capacitor: "电容",
+            Storage: "储能",
+            Transformer: "配电变压器",
+            SVG: "SVG 静止无功发生器",
+          }[kind] || kind,
           kind,
         ),
       );
@@ -127,11 +133,12 @@ export function editor(el, model, key, apply, presets = []) {
         return;
       }
       const fields = presets[preset.value]?.values;
+      const fieldSpec = model.device_fields?.[kind.toLowerCase()] || model.fields[kind] || {};
       hints.textContent =
         Object.entries({ ...model.templates[kind], ...fields })
-          .filter(([k]) => model.fields[kind][k])
+          .filter(([k]) => fieldSpec[k])
           .map(([k, v]) => {
-            const [label, unit] = model.fields[kind][k];
+            const [label, unit] = fieldSpec[k];
             return label + " " + v + " " + unit;
           })
           .join(" · ") + "。接入后可在设备详情中调整。";

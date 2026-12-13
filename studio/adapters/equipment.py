@@ -1,13 +1,25 @@
 """OpenDSS 绕组、逆变器和同帧诊断的薄适配。"""
 
 from math import isfinite, sqrt
-from studio.device_data import WINDINGS, check_curve, check_windings
+from studio.device_data import SVG_DEFAULTS, WINDINGS, check_curve, check_windings
 
 ARRAYS = dict(rated_kv="kVs", rated_kva="kVAs", r_pct="%Rs", tap_pu="Taps")
 
 
 def vector(values):
     return "[" + " ".join(f"{v:.15g}" for v in values) + "]"
+
+
+def svg_template(key, bus, nodes, kv):
+    """零有功 Model=1 稳态 SVG 教学模板（发出为正，吸收为负）。"""
+    terminal = bus[4:] + "." + ".".join(map(str, nodes))
+    initial = dict(SVG_DEFAULTS)
+    cmd = (
+        f"New {key} bus1={terminal} phases={len(nodes)} conn=wye kV={kv:.12g} "
+        f"kW=0 kvar=0 model=1 vminpu=0.01 vmaxpu=2 status=fixed "
+        f"kVA={initial['kVA']} maxkvar={initial['maxkvar']} minkvar={initial['minkvar']}"
+    )
+    return cmd, initial, terminal
 
 
 def transformer_template(key, bus, primary_kv, count, devices):

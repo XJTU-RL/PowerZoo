@@ -3,11 +3,12 @@
 import math
 import re
 
-from studio.device_data import WINDINGS
+from studio.device_data import SVG_DEFAULTS, SVG_FIELDS, WINDINGS, check_svg_limits
 from .equipment import (
     curve_command,
     read_curve,
     read_windings,
+    svg_template,
     transformer_template,
     winding_command,
 )
@@ -73,13 +74,21 @@ TEMPLATES = {
     },
     "Capacitor": {"kvar": 60},
     "Transformer": {},
+    "SVG": dict(SVG_DEFAULTS),
 }
+DEVICE_FIELDS = {"svg": SVG_FIELDS}
+
+
+def _device_fields(device):
+    return DEVICE_FIELDS.get(device.get("device_type")) or FIELDS.get(
+        device["kind"], {}
+    )
 
 
 def read_fields(session, devices):
     result = {}
     for key, device in devices.items():
-        fields = FIELDS.get(device["kind"])
+        fields = _device_fields(device)
         if not fields or not device["enabled"]:
             continue
         values = {}
@@ -149,7 +158,8 @@ def create_device(change, devices, parameters, checks):
         or not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", name)
     ):
         raise ValueError("模板不支持或名称无效，请用小写字母开头的英文、数字和下划线")
-    key = kind + "." + name
+    native_kind = "Generator" if kind == "SVG" else kind
+    key = native_kind + "." + name
     endpoints = (bus, bus2) if kind == "Line" else (bus,)
     if (
         key in devices
@@ -178,6 +188,16 @@ def create_device(change, devices, parameters, checks):
             raise ValueError("变压器模板要求三相母线")
         cmd, initial = transformer_template(key, bus, kv, count, devices)
         parameters[key] = initial
+        return key, cmd
+    if kind == "SVG":
+        if not re.fullmatch(r"Bus\.[a-z0-9_]+", bus):
+            raise ValueError("SVG 母线标识无效")
+        cmd, initial, terminal = svg_template(key, bus, nodes, kv)
+        parameters[key] = initial
+        checks[key, "buses"] = [terminal]
+        checks[key, "nodes"] = [*nodes, 0]
+        for field, value in initial.items():
+            checks[key, field] = value
         return key, cmd
     defaults = " ".join(f"{k}={v}" for k, v in TEMPLATES[kind].items())
     terminal = bus[4:] + "." + ".".join(map(str, nodes))
@@ -216,6 +236,7 @@ def compile_plan(plan, base):
     devices = base.devices.copy()
     commands = []
     checks = {}
+    svg_elements = list(base.session.svg_elements)
     for change in plan["changes"]:
         if not isinstance(change, dict):
             raise ValueError("模型修改必须是对象")
@@ -223,7 +244,11 @@ def compile_plan(plan, base):
             device = change.copy()
             values = device.pop("values", None)
             key, cmd = create_device(device, devices, parameters, checks)
-            devices[key] = dict(kind=device["kind"])
+            if device["kind"] == "SVG":
+                devices[key] = dict(kind="Generator", device_type="svg")
+                svg_elements.append(key)
+            else:
+                devices[key] = dict(kind=device["kind"])
             commands.append(cmd)
             if "values" not in change:
                 continue
@@ -236,7 +261,7 @@ def compile_plan(plan, base):
         ):
             raise ValueError("未知设备或属性为空")
         key = change["id"]
-        fields = FIELDS.get(devices[key]["kind"], {})
+        fields = _device_fields(devices[key])
         values = change["values"]
         matrix_keys = set(MATRICES).intersection(base.parameters.get(key, {}))
         extra = set()
@@ -272,6 +297,12 @@ def compile_plan(plan, base):
                 )
             parts.append(f"{name}={value:.15g}")
             checks[key, name] = value
+        if devices[key].get("device_type") == "svg":
+            merged = {
+                name: checks.get((key, name), parameters[key][name])
+                for name in SVG_FIELDS
+            }
+            check_svg_limits(merged["kVA"], merged["maxkvar"], merged["minkvar"])
         if "inverter_curve" in values:
             points = values["inverter_curve"]
             cmd, curve = curve_command(points, key, len(commands))
@@ -298,16 +329,22 @@ def compile_plan(plan, base):
             parts.append("units=" + unit)
             checks[key, "units"] = unit
         commands.append(f"Edit {key} " + " ".join(parts))
-    return commands, checks, devices.keys()
+    return commands, checks, devices.keys(), tuple(svg_elements)
 
 
-def verify_model(box, checks, ids):
+def verify_model(box, checks, ids, svg_elements=()):
     if box.devices.keys() != ids:
         raise ValueError("编译后设备清单与预期不一致")
+    if tuple(box.session.svg_elements) != tuple(svg_elements):
+        raise ValueError("编译后 SVG 绑定清单与预期不一致")
+    for key in svg_elements:
+        name = key.split(".", 1)[1]
+        if box.devices[key].get("device_type") != "svg" or name not in box.session.svgs:
+            raise ValueError(f"{key} 未完成 SVG 原生绑定")
     for (key, name), value in checks.items():
         if name in ("buses", "nodes"):
             if box.devices[key][name] != value:
-                raise ValueError(f"{key} 线路接线或相序回读不一致")
+                raise ValueError(f"{key} 接线或相序回读不一致")
             continue
         actual = box.parameters[key].get(name)
         if name == "units":
@@ -341,3 +378,5 @@ def verify_model(box, checks, ids):
     for key, values in box.parameters.items():
         if key.startswith("Storage.") and values["kWRated"] > values["kVA"]:
             raise ValueError("储能额定功率不能超过逆变器容量，请联合修改")
+        if box.devices[key].get("device_type") == "svg":
+            check_svg_limits(values["kVA"], values["maxkvar"], values["minkvar"])
