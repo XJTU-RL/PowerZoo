@@ -5,6 +5,7 @@ import math
 import json
 
 from .mapping import capture, catalog, native_properties
+from .matrices import MATRICES
 from .modeling import FIELDS, TEMPLATES, read_fields
 from .weather import BOUNDS, PV, WIND, Weather, apply_generation, factors, load_profile
 
@@ -189,6 +190,7 @@ class Sandbox:
             plan=self.plan,
             parameters=self.parameters,
             fields=FIELDS,
+            matrices=MATRICES,
             templates=list(TEMPLATES),
         )
 

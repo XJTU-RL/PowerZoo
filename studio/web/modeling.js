@@ -17,6 +17,7 @@ export function editor(el, model, key, apply) {
       line.className = "row";
       const input = document.createElement("input");
       input.type = "number";
+      input.required = true;
       input.step = field === "Model" ? 1 : "any";
       input.min = min;
       input.max = max;
@@ -26,6 +27,32 @@ export function editor(el, model, key, apply) {
       input.title = field + " · " + min + " – " + max;
       inputs.push(input);
       section.append(line);
+    }
+    const matrices = new Map();
+    for (const [name, unit] of Object.entries(model.matrices)) {
+      if (!current[name]) continue;
+      const group = document.createElement("details");
+      const title = document.createElement("summary");
+      title.textContent =
+        name + " · " + unit + "/" + (current.units === "none" ? "模型长度单位" : current.units);
+      group.append(title, "按端口 1 导体顺序编辑对称矩阵下三角。修改将展开本线路的 LineCode。");
+      const cells = [];
+      for (let i = 0; i < d.phases; i++)
+        for (let j = 0; j <= i; j++) {
+          const item = document.createElement("label");
+          item.className = "row";
+          const input = document.createElement("input");
+          input.type = "number";
+          input.step = "any";
+          input.required = true;
+          input.dataset.cell = name + cells.length;
+          input.value = current[name][cells.length];
+          item.append("ABC"[d.nodes[i] - 1] + " · " + "ABC"[d.nodes[j] - 1], input);
+          cells.push(input);
+          group.append(item);
+        }
+      matrices.set(name, cells);
+      section.append(group);
     }
     if (d.kind === "RegControl") section.append("手动模式未启用自动调节，控制器参数仅改变配置。");
     section.append("其余原生属性仅供查阅。");
@@ -39,6 +66,11 @@ export function editor(el, model, key, apply) {
         if (!input.reportValidity()) return;
         const name = input.dataset.field;
         if (input.valueAsNumber !== current[name]) values[name] = input.valueAsNumber;
+      }
+      for (const [name, cells] of matrices) {
+        if (cells.some((c) => !c.reportValidity())) return;
+        const triangle = cells.map((c) => c.valueAsNumber);
+        if (triangle.some((v, i) => v !== current[name][i])) values[name] = triangle;
       }
       if (Object.keys(values).length) patch({ id: key, values });
     };

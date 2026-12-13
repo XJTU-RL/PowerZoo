@@ -3,6 +3,8 @@
 import math
 import re
 
+from .matrices import MATRICES, matrix_value, read_matrices
+
 # 类型 -> 属性 -> 显示名称、单位、下限、上限。模型初值只在编译时读取。
 FIELDS = {
     "Load": {
@@ -68,6 +70,7 @@ def read_fields(session, devices):
                 values[name] = number
         if device["kind"] == "Line":
             values["units"] = session.read_property(key, "Units")
+            values.update(read_matrices(session, key, device["phases"]))
         result[key] = values
     return result
 
@@ -135,8 +138,12 @@ def compile_plan(plan, base):
         key = change["id"]
         fields = FIELDS.get(devices[key]["kind"], {})
         values = change["values"]
-        if not values.keys() <= fields.keys():
+        matrix_keys = set(MATRICES).intersection(base.parameters.get(key, {}))
+        if not values.keys() <= fields.keys() | matrix_keys:
             raise ValueError("属性未开放建模")
+        if key.startswith("Load.") and "kW" in values and "kvar" not in values:
+            original = base.parameters.get(key, {"kvar": 12})
+            values = dict(values, kvar=checks.get((key, "kvar"), original["kvar"]))
         if key.startswith("Storage.") and ("kWRated" in values or "kWhRated" in values):
             # DSS 重设额定量时会隐式充满电池并重设逆变器，保留原方案中未改的值。
             original = base.parameters.get(
@@ -160,6 +167,20 @@ def compile_plan(plan, base):
                 )
             parts.append(f"{name}={value:.15g}")
             checks[key, name] = value
+        if matrix_keys.intersection(values):
+            # 分离 LineCode 会重置单位并恢复其他矩阵的原始量纲，必须同组写回。
+            original = base.parameters[key]
+            if matrix_keys != set(MATRICES):
+                raise ValueError("矩阵组不完整，不能分离 LineCode")
+            for name in MATRICES:
+                value = values.get(name, checks.get((key, name), original[name]))
+                raw = matrix_value(name, value, devices[key]["phases"])
+                parts.append(f"{name}={raw}")
+                checks[key, name] = value
+            unit = original["units"]
+            if unit not in {"none", "mi", "kft", "km", "m", "ft", "in", "cm", "mm"}:
+                raise ValueError("无法识别线路长度单位")
+            parts.append("units=" + unit)
         commands.append(f"Edit {key} " + " ".join(parts))
     return commands, checks, devices.keys()
 
@@ -169,7 +190,17 @@ def verify_model(box, checks, ids):
         raise ValueError("编译后设备清单与预期不一致")
     for (key, name), value in checks.items():
         actual = box.parameters[key].get(name)
-        if actual is None or not math.isclose(
+        if name in MATRICES:
+            if (
+                not isinstance(actual, list)
+                or len(actual) != len(value)
+                or any(
+                    not math.isclose(x, y, rel_tol=1e-7, abs_tol=1e-12)
+                    for x, y in zip(value, actual)
+                )
+            ):
+                raise ValueError(f"{key} {name} 矩阵回读不一致")
+        elif actual is None or not math.isclose(
             actual, value, rel_tol=1e-7, abs_tol=1e-8
         ):
             raise ValueError(f"{key} {name} 被原生关联参数改写，请联合调整")

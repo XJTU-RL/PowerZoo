@@ -167,3 +167,47 @@ def test_pairing_and_isolated_action():
     other["meta"]["scenario_id"] = "wrong"
     with pytest.raises(ValueError, match="不一致"):
         pair(demo, other)
+
+
+def test_preserve_q_and_linecode_units():
+    import pytest
+    from studio.adapters.powerzoo import create
+
+    base = create()
+    try:
+
+        def edit(key, **values):
+            return create(plan=dict(base.plan, changes=[dict(id=key, values=values)]))
+
+        changed = edit("Load.671", kW=1450)
+        try:
+            assert changed.parameters["Load.671"]["kvar"] == 660
+        finally:
+            changed.close()
+        key = "Line.650632"
+        params = base.parameters[key]
+        same = edit(key, Rmatrix=params["Rmatrix"])
+        try:
+            assert same.frame["losses"] == pytest.approx(base.frame["losses"], abs=1e-4)
+        finally:
+            same.close()
+        values = params["Rmatrix"].copy()
+        values[0] *= 1.15
+        changed = edit(key, Rmatrix=values)
+        try:
+            assert changed.frame["losses"][0] > base.frame["losses"][0] + 1
+            assert changed.parameters[key]["units"] == params["units"] == "ft"
+            assert changed.parameters[key]["Xmatrix"] == pytest.approx(
+                params["Xmatrix"]
+            )
+            assert changed.parameters[key]["Cmatrix"] == pytest.approx(
+                params["Cmatrix"]
+            )
+        finally:
+            changed.close()
+        with pytest.raises(ValueError, match="半正定"):
+            edit(key, Rmatrix=[-1] + values[1:])
+        with pytest.raises(ValueError, match="下三角"):
+            edit(key, Xmatrix=[1])
+    finally:
+        base.close()

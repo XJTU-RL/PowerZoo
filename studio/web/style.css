@@ -731,3 +731,7 @@ body.playback :is(#sky, #case, #network, #replay, #manual) {
     max-height: calc(100% - 355px);
   }
 }
+#design [data-cell] {
+  width: 205px !important;
+  max-width: 72%;
+}
