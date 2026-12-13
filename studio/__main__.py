@@ -16,13 +16,18 @@ def main():
     parser.add_argument(
         "--replay", type=Path, help="受信任的 eval.py --sandbox 导出文件"
     )
+    parser.add_argument("--compare-replay", type=Path, help="第二份同工况检查点录制")
     args = parser.parse_args()
+    experiment = None
     factory, networks = None, ()
     if not args.offline and find_spec("studio.adapters") is not None:
+        from .adapters.experiment import experiment
         from .adapters.powerzoo import NETWORKS, create
 
         factory, networks = create, NETWORKS
-    with LocalServer(args.port, factory, networks, args.replay) as server:
+    with LocalServer(
+        args.port, factory, networks, args.replay, args.compare_replay, experiment
+    ) as server:
         print(f"PowerZoo Studio http://127.0.0.1:{server.server_port}/", flush=True)
         try:
             server.serve_forever()

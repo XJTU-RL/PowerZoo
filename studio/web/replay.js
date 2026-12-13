@@ -25,7 +25,21 @@ export function playback(data, display, select, exit) {
     caps = byKind("Capacitor"),
     regs = byKind("RegControl");
   const ids = byKind("Bus");
-  const algo = meta.mode.includes("sb3_") ? meta.mode.split(":")[1] : meta.algo;
+  const label = (m) => (m.mode.includes("sb3_") ? m.mode.split(":")[1] : m.algo).toUpperCase();
+  const algo = label(meta);
+  const labels = { candidate: algo, hold: "保持" };
+  if (data.alternate) {
+    labels.alternate = label(data.alternate_meta);
+    if (labels.alternate === algo) {
+      labels.candidate += " A";
+      labels.alternate += " B";
+    }
+  }
+  const options = () => Object.entries(labels).map(([id, name]) => new Option(name, id));
+  $("arm").replaceChildren(...options());
+  $("rival").replaceChildren(...options());
+  $("rival").value = "hold";
+  $("rivalLabel").hidden = !data.alternate;
   $("replayName").textContent = model.network + " · " + algo.toUpperCase() + " · 只读";
   $("scenario").textContent =
     meta.scenario_id + " · " + (meta.data_source === "synthetic" ? "合成场景" : meta.data_source);
@@ -33,7 +47,7 @@ export function playback(data, display, select, exit) {
     ? "CPU 短训 240 步 · 仅演示链路"
     : "检查点 " + meta.checkpoint_label + " · " + meta.split;
   $("source").title = "参数 SHA-256 " + meta.parameter_digest + " / 场景 " + meta.scenario_sha256;
-  chart(data);
+
   let i = 0,
     timer = null;
   $("seek").max = n;
@@ -75,15 +89,34 @@ export function playback(data, display, select, exit) {
     $("next").disabled = i === n - 1;
     $("cursor").setAttribute("x1", x(i, n));
     $("cursor").setAttribute("x2", x(i, n));
-    const left = metrics(candidate[i]),
-      right = metrics(hold[i]);
+    const who = $("arm").value;
+    if ($("rival").value === who) $("rival").value = who === "candidate" ? "hold" : "candidate";
+    const otherId = $("rival").value;
+    const active = data[who],
+      other = data[otherId];
+    const selected = who === "alternate" ? data.alternate_meta : meta;
+    $("replayName").textContent = model.network + " · " + labels[who] + " · 只读";
+    $("source").title =
+      "参数 SHA-256 " +
+      (who === "hold" ? "固定策略" : selected.parameter_digest) +
+      " / 场景 " +
+      selected.scenario_sha256;
+    if (!data.demo)
+      $("source").textContent =
+        who === "hold" ? "固定策略" : selected.checkpoint_label + " · " + selected.split;
+    $("restoreArm").hidden = true;
+    $("score").classList.remove("original");
+    chart({ candidate: active, hold: other });
+    const left = metrics(active[i]),
+      right = metrics(other[i]);
     const values = document.querySelectorAll(".scores b");
+    values[0].textContent = labels[who];
+    values[1].textContent = labels[otherId];
     left.forEach((v, j) => {
       values[2 + j * 2].textContent = v;
       values[3 + j * 2].textContent = right[j];
     });
-    const modelActive = $("arm").value === "candidate";
-    const [active, other] = modelActive ? [candidate, hold] : [hold, candidate];
+
     for (const [id, b] of buttons) {
       const r = active[i].readings[id];
       const p = -r.powers?.[0][0];
@@ -119,7 +152,8 @@ export function playback(data, display, select, exit) {
   $("playSpeed").onchange = () => {
     if (timer) play();
   };
-  $("arm").onchange = () => render(i);
+  $("arm").onchange = $("rival").onchange = $("restoreArm").onclick = () => render(i);
+  $("score").classList.remove("original");
   $("seek").oninput = (e) => {
     pause();
     render(Number(e.target.value) - 1);
@@ -129,4 +163,5 @@ export function playback(data, display, select, exit) {
     exit();
   };
   render(0);
+  return pause;
 }

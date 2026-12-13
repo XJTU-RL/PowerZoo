@@ -6,7 +6,7 @@ from pathlib import Path
 from secrets import token_urlsafe
 from time import monotonic
 
-from .contracts import PROTOCOL, load_recording
+from .contracts import PROTOCOL, load_recording, pair
 
 WEB = Path(__file__).with_name("web")
 ASSETS = {
@@ -126,7 +126,7 @@ class LocalHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         host = "127.0.0.1:" + str(self.server.server_port)
         if (
-            self.path != "/api"
+            self.path not in ("/api", "/experiment")
             or self.headers.get("Host") != host
             or self.headers.get("Origin", "http://" + host) != "http://" + host
             or self.headers.get_content_type() != "application/json"
@@ -138,7 +138,14 @@ class LocalHandler(BaseHTTPRequestHandler):
             if not 0 < size <= 65536:
                 raise ValueError("请求大小不合法")
             payload = json.loads(self.rfile.read(size))
-            result = self.server.sessions.handle(**payload)
+            if self.path == "/experiment":
+                if not self.server.experiment:
+                    raise ValueError("本地物理适配器不可用")
+                result = self.server.experiment(
+                    self.server.sessions.factory, self.server.recording(), **payload
+                )
+            else:
+                result = self.server.sessions.handle(**payload)
         except Exception as exc:
             self.respond(400, dict(error=str(exc)))
             return
@@ -146,7 +153,11 @@ class LocalHandler(BaseHTTPRequestHandler):
 
 
 class LocalServer(HTTPServer):
-    def __init__(self, port, factory, networks, replay=None):
+    def __init__(
+        self, port, factory, networks, replay=None, compare=None, experiment=None
+    ):
+        self.compare = compare
+        self.experiment = experiment
         self.replay = replay
         super().__init__(("127.0.0.1", port), LocalHandler)
         self.sessions = Sessions(factory, tuple(networks))
@@ -155,7 +166,15 @@ class LocalServer(HTTPServer):
     def recording(self):
         if self._data is None:
             data = load_recording(self.replay or WEB / "demo.json.gz")
-            self._data = dict(data, demo=self.replay is None)
+            alternate = self.compare or (
+                WEB / "ippo.json.gz" if self.replay is None else None
+            )
+            if alternate:
+                data = pair(data, load_recording(alternate))
+            enabled = self.experiment is not None and bool(
+                data["model"].get("interventions")
+            )
+            self._data = dict(data, demo=self.replay is None, experiment=enabled)
         return self._data
 
     def service_actions(self):

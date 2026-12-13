@@ -133,3 +133,37 @@ def test_model_transaction_and_isolation():
         assert apply(changes, 3)["model"]["sha"] == result["model"]["sha"]
     finally:
         pool.expire(0)
+
+
+def test_pairing_and_isolated_action():
+    from copy import deepcopy
+    import pytest
+    from studio.contracts import pair
+    from studio.adapters.experiment import experiment
+    from studio.adapters.powerzoo import create
+
+    demo = load_recording(WEB / "demo.json.gz")
+    other = load_recording(WEB / "ippo.json.gz")
+    data = pair(demo, other)
+    assert data["alternate_meta"]["algo"] == "ippo"
+    original = deepcopy(data)
+    key = "Storage.batt1"
+    for arm in ("candidate", "alternate", "hold"):
+        frame = experiment(create, data, arm=arm, version=1, key=key, value=0)
+        assert frame["readings"][key]["soc"] == pytest.approx(0.5)
+        if arm != "hold":
+            assert abs(frame["grid"][0] - data[arm][0]["grid"][0]) > 1
+    limited = experiment(create, data, arm="candidate", version=5, key=key, value=80)
+    assert limited["trace"][key]["applied"]["kw"] == 0
+    assert data == original
+    with pytest.raises(ValueError):
+        experiment(create, data, arm="candidate", version=1, key=key, value=101)
+    data["candidate"][1]["grid"][0] += 1
+    with pytest.raises(ValueError, match="复现超差"):
+        experiment(create, data, arm="candidate", version=2, key=key, value=0)
+    other["candidate"][3]["loads"].clear()
+    with pytest.raises(ValueError, match="负荷"):
+        pair(demo, other)
+    other["meta"]["scenario_id"] = "wrong"
+    with pytest.raises(ValueError, match="不一致"):
+        pair(demo, other)

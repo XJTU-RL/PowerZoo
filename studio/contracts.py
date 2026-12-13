@@ -39,3 +39,36 @@ def validate(data):
                     f"回放帧的时间、收敛或设备清单无效：{arm} 第 {i} 帧，"
                     f"实际 {frame['seconds']} s，预期 {expected} s"
                 )
+
+
+def pair(data, other):
+    """只对同一输入、协议和时钟的两个冻结检查点开放策略比较。"""
+    keys = (
+        "scenario_id",
+        "scenario_sha256",
+        "dataset_sha256",
+        "split",
+        "seed",
+        "horizon",
+        "action_schema_sha256",
+        "observation_schema_sha256",
+    )
+    a, b = data["meta"], other["meta"]
+    if data["model"] != other["model"] or any(
+        k not in a or a[k] != b.get(k) for k in keys
+    ):
+        raise ValueError("模型、场景、时钟或评估协议不一致")
+    if (
+        not a["parameter_digest"]
+        or not b["parameter_digest"]
+        or a["parameter_digest"] == b["parameter_digest"]
+    ):
+        raise ValueError("请选择两个不同的冻结检查点")
+    for group in zip(
+        data["candidate"], data["hold"], other["candidate"], other["hold"], strict=True
+    ):
+        if not group[0].get("loads") or any(
+            f.get("loads") != group[0]["loads"] for f in group
+        ):
+            raise ValueError("逐区间负荷输入缺失或不同")
+    return dict(data, alternate=other["candidate"], alternate_meta=b)

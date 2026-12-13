@@ -38,9 +38,14 @@ class PairedRecording:
             raise ValueError("沙盘要求收敛、连续的完整相对中性点量测帧")
         if not frames:
             devices = catalog(s)
-            controls(s, devices)
+            specs = controls(s, devices)
             limits = [core.config.voltage_min, core.config.voltage_max]
             model = describe(s, devices, limits, self.network, {})
+            model["interventions"] = {
+                k: v
+                for k, v in specs.items()
+                if k.startswith(("RegControl.", "Capacitor.", "Storage."))
+            }
             model["start_s"] = float(core.profile[0, 0])
             if self.model and self.model != model:
                 raise ValueError("两路回放静态模型不一致")
@@ -51,6 +56,11 @@ class PairedRecording:
                 data,
                 version=info["step"],
                 reward=float(reward),
+                loads={
+                    k: dict(entry["requested"])
+                    for k, entry in s.trace.items()
+                    if k.startswith("Load.")
+                },
                 trace=deepcopy(info["control_trace"]),
                 violations=info["voltage_violation_count"],
             )
@@ -65,6 +75,8 @@ class PairedRecording:
             "seed",
             "parameter_digest",
             "data_source",
+            "action_schema_sha256",
+            "observation_schema_sha256",
             "dataset_sha256",
             "checkpoint_label",
             "parameter_unchanged",

@@ -38,7 +38,8 @@ const row = (label, value) =>
   '<div class="row"><span>' + esc(label) + "</span><span>" + esc(value) + "</span></div>";
 const content = $("content"),
   panel = $("panel");
-let manual,
+let pauseReplay,
+  manual,
   model,
   frame,
   previous,
@@ -82,8 +83,8 @@ function hover(id, x, y) {
   el.style.left = Math.max(0, Math.min(x + 14, innerWidth - el.offsetWidth - 8)) + "px";
   el.style.top = Math.max(0, Math.min(y + 16, innerHeight - el.offsetHeight - 8)) + "px";
 }
-async function api(data) {
-  const response = await fetch("/api", {
+async function api(data, endpoint = "/api") {
+  const response = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
@@ -152,7 +153,7 @@ async function run(op, args = {}) {
 function refresh(animate = true) {
   scene.update(model, frame, animate);
   $("status").textContent = manual
-    ? ($("arm").value === "candidate" ? "模型" : "保持") + " · 已收敛"
+    ? (frame.branch ? "单区间试验" : $("arm").selectedOptions[0].text) + " · 已收敛"
     : "已收敛";
   $("time").textContent =
     (manual ? "场景 " : "T + ") +
@@ -205,7 +206,8 @@ async function openReplay(offline = false) {
     scene.home();
     scene.paused = false;
     model = data.model;
-    playback(
+    manual.experiment = data.experiment;
+    pauseReplay = playback(
       data,
       (active, other, animate) => {
         frame = active;
@@ -735,6 +737,57 @@ async function properties(id, el) {
     el.textContent = e.message;
   }
 }
+function trial(id) {
+  const f = frame;
+  const section = document.createElement("div");
+  section.id = "trial";
+  content.append(section);
+  if (f.branch) {
+    section.innerHTML =
+      "<b>隔离试验 · 仅本区间</b>" +
+      row("改动设备", f.branch) +
+      metric("进口 kW", f.grid[0], reference.grid[0]) +
+      metric("损耗 kW", f.losses[0], reference.losses[0]) +
+      metric("越限相点", f.violations, reference.violations, 0) +
+      "<small>时间轴与左侧曲线保留原轨迹。切换区间即退出。</small>";
+    return;
+  }
+  const spec = model.interventions[id];
+  section.innerHTML =
+    '<b>如果改变这次动作</b><label class="row">' +
+    esc(spec.label) +
+    '<input id="intervention" type="number" required></label><button class="primary" id="tryAction">隔离求解</button><small>复现同一区间起点，仅替换一条指令。</small>';
+  const input = $("intervention");
+  Object.assign(input, {
+    min: spec.min,
+    max: spec.max,
+    step: spec.step,
+    value: f.readings[id].state != null ? 1 - f.readings[id].state : spec.initial,
+  });
+  input.onfocus = () => pauseReplay();
+  $("tryAction").onclick = async (e) => {
+    pauseReplay();
+    if (!input.reportValidity()) return;
+    e.currentTarget.disabled = true;
+    try {
+      const result = await api(
+        { arm: $("arm").value, version: f.version, key: id, value: input.valueAsNumber },
+        "/experiment",
+      );
+      if (!section.isConnected || f !== frame) return;
+      reference = frame;
+      frame = { ...result, branch: id };
+      $("restoreArm").hidden = false;
+      $("score").classList.add("original");
+      refresh(false);
+    } catch (e) {
+      if (section.isConnected) {
+        error(e.message);
+        $("tryAction").disabled = false;
+      }
+    }
+  };
+}
 function detail() {
   const d = model.devices[key],
     r = frame.readings[key],
@@ -753,7 +806,7 @@ function detail() {
     " 帧 · " +
     (editable ? "手动控制" : frame.weather && [pv, turbine].includes(key) ? "天气驱动" : "只读") +
     (manual
-      ? " · Δ 相对同刻" + ($("arm").value === "candidate" ? "保持基线" : "模型")
+      ? " · Δ 相对同刻" + (frame.branch ? "原策略" : esc($("rival").selectedOptions[0].text))
       : ref
         ? " · Δ 相对第 " + ref.version + " 帧"
         : "") +
@@ -825,6 +878,7 @@ function detail() {
       " kVA · PQ 模型，Q=0。人工假设出力。</p>";
   content.innerHTML = html;
   edit(key);
+  if (manual?.experiment && model.interventions?.[key]) trial(key);
   if (!manual && model.plan) editor(content, model, key, (plan) => run("model", { plan }));
   html = tr ? trace(tr) : "";
   if (frame.interval?.[key])

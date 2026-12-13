@@ -90,6 +90,18 @@ def change(point, specs, key, value, group=None):
     return replace(point, values=values)
 
 
+def device_request(session, key, value):
+    kind, name = key.split(".", 1)
+    if kind == "RegControl":
+        reg = session.regulators[name]
+        return dict(tap=reg.mintap + (reg.maxtap - reg.mintap) * value / reg.numtaps)
+    if kind == "Capacitor":
+        return dict(state=value)
+    if kind == "Storage":
+        return dict(kw=value)
+    raise ValueError("设备不支持独立调节")
+
+
 def dispatch(session, point, devices):
     values = point.values
     weather = (
@@ -105,15 +117,8 @@ def dispatch(session, point, devices):
             load = session.loads[name]
             scale = value * multipliers.get(devices[key]["profile"], 1)
             requests[key] = dict(kw=scale * load.kw, kvar=scale * load.kvar)
-        elif kind == "RegControl":
-            reg = session.regulators[name]
-            requests[key] = dict(
-                tap=reg.mintap + (reg.maxtap - reg.mintap) * value / reg.numtaps
-            )
-        elif kind == "Capacitor":
-            requests[key] = dict(state=value)
-        elif kind == "Storage":
-            requests[key] = dict(kw=value)
+        elif kind in {"RegControl", "Capacitor", "Storage"}:
+            requests[key] = device_request(session, key, value)
     trace = session.apply(requests)
     if weather or WIND in values:
         # 仅此处允许向独立 overlay 的普通 Generator 写入经过白名单验证的数值。
@@ -187,7 +192,7 @@ class Sandbox:
             templates=list(TEMPLATES),
         )
 
-    def _restore(self, point):
+    def restore(self, point):
         s = self.session
         s.reset(point.seconds)
         for name, soc in point.soc.items():
@@ -204,7 +209,7 @@ class Sandbox:
     def _solve(self, point, advance):
         self.valid = False
         s = self.session
-        self._restore(point)
+        self.restore(point)
         interval = None
         if advance:
             s.begin_interval(point.seconds)
@@ -216,7 +221,7 @@ class Sandbox:
             point = replace(
                 point, seconds=s.time_s, soc={k: d.soc for k, d in s.batteries.items()}
             )
-            self._restore(point)
+            self.restore(point)
         trace, weather, multipliers = dispatch(s, point, self.devices)
         s.solve()
         data = capture(s, self.devices, self.limits)

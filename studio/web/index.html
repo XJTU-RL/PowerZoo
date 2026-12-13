@@ -35,6 +35,10 @@
     <section id="score" hidden>
       <strong id="scenario"></strong>
       <small id="source"></small>
+      <label id="rivalLabel"
+        >对照
+        <select id="rival" aria-label="对照策略"></select
+      ></label>
       <div class="scores">
         <span>同一时段</span><b>模型</b><b>保持</b> <span>越限相点</span><b></b><b></b>
         <span>网损 kW</span><b></b><b></b> <span>最低 pu</span><b></b><b></b><span>最高 pu</span><b></b
@@ -66,6 +70,7 @@
         <option value="candidate">模型</option>
         <option value="hold">保持</option>
       </select>
+      <button id="restoreArm" hidden>退出试验</button>
       <button id="leave">返回手动</button>
     </footer>
     <button id="sky" title="打开天气与电源"></button>
