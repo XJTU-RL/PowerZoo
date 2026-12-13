@@ -1,0 +1,60 @@
+name: Studio and Assets
+
+on:
+  push:
+    branches: [main]
+    paths: ["studio/**", "assets/**", ".github/workflows/studio-assets.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["studio/**", "assets/**", ".github/workflows/studio-assets.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  standalone-studio:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /studio/
+            !/studio/adapters/
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+      - name: 独立构建并在仓库外加载两路回放
+        run: |
+          python -m pip wheel --no-deps ./studio -w dist
+          python -m pip install --no-deps dist/*.whl
+          cd "$RUNNER_TEMP"
+          python -I - <<'PY'
+          from importlib.util import find_spec
+          from studio.backend import ASSETS, WEB, LocalServer
+
+          assert find_spec("studio.adapters") is None
+          assert all((WEB / name).is_file() for name in ASSETS.values())
+          with LocalServer(0, None, ()) as server:
+              data = server.recording()
+              assert data["candidate"] and data["alternate"] and not data["experiment"]
+          PY
+
+  standalone-assets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /assets/
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+      - name: 独立校验并生成资源包
+        working-directory: assets
+        run: |
+          python -S -m unittest discover -s checks -p "check_*.py"
+          python -S pack.py --output "$RUNNER_TEMP/catalog.json"
+          cd "$RUNNER_TEMP"
+          sha256sum -c catalog.json.sha256
