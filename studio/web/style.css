@@ -799,3 +799,21 @@ body.playback :is(#sky, #case, #network, #replay, #manual) {
 .seriesKey span {
   color: #086776;
 }
+#weatherSeries {
+  overflow-wrap: anywhere;
+}
+#weatherQuality span {
+  display: inline-block;
+  margin-right: 12px;
+  font-size: 12px;
+  font-weight: bold;
+}
+#weatherQuality small {
+  display: block;
+}
+#weatherQuality details {
+  margin-top: 4px;
+}
+#weatherQuality summary {
+  padding: 5px 0;
+}

@@ -1,0 +1,63 @@
+<!doctype html>
+<!-- 从仓库根目录运行 python3 -m http.server --bind 127.0.0.1，打开 /tests/studio_weather.html。 -->
+<meta charset="utf-8">
+<title>Studio 天气质量检查</title>
+<link rel="stylesheet" href="../studio/web/style.css">
+<div id="weatherSeries" class="instrument" style="width: 300px">
+  <canvas id="weatherPlot" width="580" height="180"></canvas>
+  <div id="weatherQuality"></div>
+</div>
+<output id="result">运行中</output>
+<script type="module">
+  import { weatherPlot } from "../studio/web/weather.js";
+
+  const canvas = document.querySelector("#weatherPlot");
+  const legend = document.querySelector("#weatherQuality");
+  const result = document.querySelector("#result");
+  function check(ok, message) {
+    if (!ok) {
+      result.textContent = "FAIL " + message;
+      throw Error(message);
+    }
+  }
+  const series = await (await fetch("../studio/examples/weather.json")).json();
+  const quality = series.columns.indexOf("quality");
+  const draw = (index) => weatherPlot(canvas, series, index, legend);
+  draw(0);
+  check(legend.textContent.includes("合成 24 h"), "样例应有 24 个合成区间");
+
+  // 只替换内存标签以检查展示，不代表真实观测，也不经过后端协议校验。
+  series.settings = {};
+  series.samples = series.samples.slice(0, 5);
+  series.source = "<b>fixture</b>" + "X".repeat(140);
+  series.site = "样本站";
+  for (const [kind, label] of [["forecast", "预报"], ["reanalysis", "再分析"]]) {
+    series.kind = kind;
+    series.samples.forEach((row) => row[quality] = kind);
+    draw(1);
+    check(legend.textContent.includes(label + " 4 h"), kind);
+  }
+  series.kind = "observed";
+  const marks = ["observed", "imputed", "imputed", "other", "observed"];
+  series.samples.forEach((row, i) => row[quality] = marks[i]);
+  draw(1);
+  const text = legend.textContent;
+  for (const expected of ["实测 1 h", "填补 2 h", "未知 1 h", "+1 至 +3 h · 填补",
+                          "当前 +1 h · 填补", series.site, series.source, series.start]) {
+    check(text.includes(expected), expected);
+  }
+  check(!legend.querySelector("b") && legend.scrollWidth <= legend.clientWidth, "来源须按文本换行");
+  const pixel = (x) => canvas.getContext("2d").getImageData(x, 140, 1, 1).data.join();
+  const colors = [80, 220, 360, 500].map(pixel);
+  check(new Set(colors).size === 3 && colors[1] === colors[2], "色带须与区间一致");
+  draw(4);
+  check(legend.querySelector("summary").textContent.includes("终点预览 +4 h"), "终点只供预览");
+  const columns = series.columns;
+  series.columns = columns.slice(0, quality);
+  draw(0);
+  check(legend.textContent.includes("未知 4 h") && !legend.textContent.includes("实测"), "缺列不可推定实测");
+  series.columns = columns;
+  series.source = "标签测试 · 非真实观测";
+  draw(1);
+  result.textContent = "PASS · 合成、预报、再分析、实测、填补、未知、终点与图层检查通过";
+</script>
