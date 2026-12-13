@@ -735,3 +735,26 @@ body.playback :is(#sky, #case, #network, #replay, #manual) {
   width: 205px !important;
   max-width: 72%;
 }
+#stats {
+  display: none;
+}
+@media (max-width: 800px) {
+  body.playback #stats {
+    display: flex;
+  }
+  body.playback:not(.expanded) #score {
+    display: none;
+  }
+  body:not(.playback) #sky {
+    top: 155px;
+  }
+  body:not(.playback) #sky:has(small) {
+    max-width: 205px;
+  }
+  body.playback #score {
+    max-height: calc(100% - 280px);
+  }
+  body.playback .brand {
+    display: none;
+  }
+}

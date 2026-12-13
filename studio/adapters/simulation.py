@@ -191,7 +191,7 @@ class Sandbox:
             parameters=self.parameters,
             fields=FIELDS,
             matrices=MATRICES,
-            templates=list(TEMPLATES),
+            templates=TEMPLATES,
         )
 
     def restore(self, point):

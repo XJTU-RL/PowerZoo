@@ -225,6 +225,20 @@ def verify(page, output, port):
     assert "已切除" in page.inner_text("#panel")
     click("back")
     assert "已投入" in page.inner_text("#panel")
+    page.select_option("#arm", "alternate")
+    assert "IPPO" in page.inner_text("#replayName")
+    page.select_option("#arm", "candidate")
+    page.select_option("#rival", "alternate")
+    page.fill("#seek", "1")
+    page.locator('[title="Storage.batt1"]').click()
+    with page.expect_response("**/experiment") as response:
+        click("tryAction")
+    assert response.value.ok, response.value.text()
+    page.wait_for_selector("#restoreArm")
+    assert "单区间试验" in page.inner_text("#status")
+    save("experiment")
+    click("restoreArm")
+    assert "18.75" in page.inner_text("#panel")
     click("leave")
     assert not requests
     page.remove_listener("request", observe)
@@ -243,7 +257,70 @@ def verify(page, output, port):
     hybrid13 = switch("hybrid")
     save("hybrid13")
     hit_test(hybrid13)
+    click("fit")
+    click("sky")
+    page.check("#cycle")
+    page.check("#schedule")
+    page.fill("#startHour", "20")
+    assert change("weather", button="applyWeather")["weather"]["sun"] == 0
+    click("fit")
+    save("night")
+    click("layers")
+    for mode in ("voltage", "loss", "vuf"):
+        page.select_option("#metric", mode)
+        assert page.locator("#content [data-id]").count() > 0
+    save("vuf")
+    page.select_option("#metric", "loading")
+    click("fit")
     assert switch("base")["frame"]["readings"] == data["frame"]["readings"]
+
+    find("Bus.675")
+    page.fill("#addName", "studio_test")
+    with page.expect_response("**/api") as request:
+        click("addDevice")
+    assert request.value.ok, request.value.text()
+    page.wait_for_selector('[data-frame="2"]')
+    assert "Load.studio_test" in page.inner_text("#panelHead")
+    page.locator("#design summary").click()
+    page.locator('[data-field="kW"]').fill("70")
+    save("model")
+    with page.expect_response("**/api") as request:
+        click("editModel")
+    assert request.value.json()["model"]["devices"]["Load.studio_test"]["kw"] == 70
+    page.wait_for_selector('[data-frame="3"]')
+    page.locator("#design summary").click()
+    with page.expect_response("**/api") as request:
+        click("baseModel")
+    assert request.value.json()["model"]["sha"] == data["model"]["sha"]
+    click("fit")
+    find("Line.650632")
+    page.locator("#design>summary").click()
+    page.locator("#design details summary").first.click()
+    page.locator('[data-cell="Rmatrix0"]').fill("0.00007546875")
+    page.locator("#panel").evaluate(
+        "(e)=>e.scrollTop=e.querySelector('#design').offsetTop-60"
+    )
+    save("matrix")
+    with page.expect_response("**/api") as request:
+        click("editModel")
+    assert request.value.json()["frame"]["losses"][0] > data["frame"]["losses"][0] + 1
+    click("fit")
+    large = switch("123Bus", "network")
+    page.wait_for_selector('#status:text("已收敛")')
+    anchors = page.evaluate(ANCHORS, large["model"])
+    assert len(anchors) == 373 and anchors == page.evaluate(ANCHORS, large["model"])
+    assert all(0 < x < 1440 and 0 < y < 900 for x, y in anchors.values())
+    save("large")
+    click("list")
+    assert set(
+        page.locator("#results [data-id]").evaluate_all("els=>els.map(e=>e.dataset.id)")
+    ) == set(anchors)
+    click("list")
+    for key in ["Storage.batt4", "Bus.300_open", "Line.sw7", "Capacitor.c83"]:
+        find(key)
+    click("fit")
+    assert len(switch("hybrid")["model"]["devices"]) == 375
+    find("PVSystem.solar")
 
 
 def main():

@@ -47,9 +47,21 @@ FIELDS = {
     },
 }
 TEMPLATES = {
-    "Load": "kW=40 kvar=12 model=1",
-    "Storage": "kWRated=50 kVA=50 kWhRated=100 %stored=50 %reserve=10 %EffCharge=95 %EffDischarge=95 %idlingkW=0 DispMode=external state=idling kvar=0",
-    "Capacitor": "kvar=60",
+    "Load": {"kW": 40, "kvar": 12, "Model": 1},
+    "Storage": {
+        "kWRated": 50,
+        "kVA": 50,
+        "kWhRated": 100,
+        "%stored": 50,
+        "%reserve": 10,
+        "%EffCharge": 95,
+        "%EffDischarge": 95,
+        "%idlingkW": 0,
+        "DispMode": "external",
+        "state": "idling",
+        "kvar": 0,
+    },
+    "Capacitor": {"kvar": 60},
 }
 
 
@@ -99,10 +111,11 @@ def create_device(change, devices):
     kv = devices[bus]["base_kv"] * (math.sqrt(3) if len(nodes) == 3 else 1)
     if not kv > 0:
         raise ValueError("接入点缺少电压基准")
+    defaults = " ".join(f"{k}={v}" for k, v in TEMPLATES[kind].items())
     terminal = bus[4:] + "." + ".".join(map(str, nodes))
     return (
         key,
-        f"New {key} bus1={terminal} phases={len(nodes)} conn=wye kV={kv:.12g} {TEMPLATES[kind]}",
+        f"New {key} bus1={terminal} phases={len(nodes)} conn=wye kV={kv:.12g} {defaults}",
     )
 
 
@@ -142,13 +155,11 @@ def compile_plan(plan, base):
         if not values.keys() <= fields.keys() | matrix_keys:
             raise ValueError("属性未开放建模")
         if key.startswith("Load.") and "kW" in values and "kvar" not in values:
-            original = base.parameters.get(key, {"kvar": 12})
+            original = base.parameters.get(key, TEMPLATES["Load"])
             values = dict(values, kvar=checks.get((key, "kvar"), original["kvar"]))
         if key.startswith("Storage.") and ("kWRated" in values or "kWhRated" in values):
             # DSS 重设额定量时会隐式充满电池并重设逆变器，保留原方案中未改的值。
-            original = base.parameters.get(
-                key, {"%stored": 50, "kVA": 50, "kWhRated": 100}
-            )
+            original = base.parameters.get(key, TEMPLATES["Storage"])
             values = values.copy()
             for name in ("kVA", "kWhRated", "%stored"):
                 values.setdefault(name, checks.get((key, name), original[name]))
@@ -181,6 +192,7 @@ def compile_plan(plan, base):
             if unit not in {"none", "mi", "kft", "km", "m", "ft", "in", "cm", "mm"}:
                 raise ValueError("无法识别线路长度单位")
             parts.append("units=" + unit)
+            checks[key, "units"] = unit
         commands.append(f"Edit {key} " + " ".join(parts))
     return commands, checks, devices.keys()
 
@@ -190,7 +202,10 @@ def verify_model(box, checks, ids):
         raise ValueError("编译后设备清单与预期不一致")
     for (key, name), value in checks.items():
         actual = box.parameters[key].get(name)
-        if name in MATRICES:
+        if name == "units":
+            if actual != value:
+                raise ValueError(f"{key} 线路长度单位被重置")
+        elif name in MATRICES:
             if (
                 not isinstance(actual, list)
                 or len(actual) != len(value)

@@ -82,10 +82,25 @@ export function editor(el, model, key, apply) {
       "beforeend",
       '<p>在本母线新增设备 · 星形接线</p><div class="flex"><select id="addKind" aria-label="设备模板"></select><select id="addPhase" aria-label="接入相"></select></div><input id="addName" placeholder="英文名称，例如 park1" maxlength="31"><button class="primary" id="addDevice">接入并求解</button>',
     );
-    for (const kind of model.templates)
+    for (const kind of Object.keys(model.templates))
       $("addKind").add(
         new Option({ Load: "负荷", Capacitor: "电容", Storage: "储能" }[kind] || kind, kind),
       );
+    const hints = document.createElement("p");
+    hints.className = "note";
+    $("addName").before(hints);
+    $("addKind").onchange = () => {
+      const kind = $("addKind").value;
+      hints.textContent =
+        Object.entries(model.templates[kind])
+          .filter(([k]) => model.fields[kind][k])
+          .map(([k, v]) => {
+            const [label, unit] = model.fields[kind][k];
+            return label + " " + v + " " + unit;
+          })
+          .join(" · ") + "。接入后可在设备详情中调整。";
+    };
+    $("addKind").onchange();
     const ns = d.nodes.filter((n) => [1, 2, 3].includes(n)).sort();
     if (ns.length === 3) $("addPhase").add(new Option("ABC 三相", "123"));
     for (const n of ns) $("addPhase").add(new Option("ABC"[n - 1] + " 相", n));

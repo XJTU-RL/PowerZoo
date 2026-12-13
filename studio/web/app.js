@@ -168,7 +168,14 @@ function refresh(animate = true) {
   document.body.dataset.frame = frame.version;
   performance.mark("sandbox-frame");
 }
+$("stats").onclick = () => {
+  hide();
+  const expanded = document.body.classList.toggle("expanded");
+  $("stats").setAttribute("aria-expanded", String(expanded));
+};
 function toggleReplay(active) {
+  document.body.classList.remove("expanded");
+  $("stats").setAttribute("aria-expanded", "false");
   document.body.classList.toggle("playback", active);
   for (const id of ["replayName", "score", "transport"]) $(id).hidden = !active;
   hide();
@@ -804,7 +811,13 @@ function detail() {
     '<div class="note">第 ' +
     frame.version +
     " 帧 · " +
-    (editable ? "手动控制" : frame.weather && [pv, turbine].includes(key) ? "天气驱动" : "只读") +
+    (editable
+      ? "手动控制"
+      : frame.weather && [pv, turbine].includes(key)
+        ? "天气驱动"
+        : !manual && model.parameters?.[key]
+          ? "可编辑固有属性"
+          : "只读") +
     (manual
       ? " · Δ 相对同刻" + (frame.branch ? "原策略" : esc($("rival").selectedOptions[0].text))
       : ref

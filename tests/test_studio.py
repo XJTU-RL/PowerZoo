@@ -211,3 +211,35 @@ def test_preserve_q_and_linecode_units():
             edit(key, Xmatrix=[1])
     finally:
         base.close()
+
+
+def test_edit_one_native_parameter_per_device_type():
+    from studio.adapters.powerzoo import create
+    from studio.adapters.modeling import FIELDS
+
+    b = create(weather=True)
+    try:
+        edits = {
+            "Vsource.source": {"pu": 1.01},
+            "PVSystem.solar": {"Pmpp": 320},
+            "Generator.wind": {"kVA": 560},
+            "Transformer.sub": {"XHL": 0.009},
+            "Capacitor.cap1": {"kvar": 550},
+            "RegControl.reg1": {"Band": 3},
+            "Line.650632": {"Length": 2100},
+            "Storage.batt1": {"%EffDischarge": 90},
+            "Load.671": {"Model": 2},
+        }
+        assert set(FIELDS) == {key.split(".")[0] for key in edits}
+        changes = [dict(id=key, values=values) for key, values in edits.items()]
+        m = create(weather=True, plan=dict(b.plan, changes=changes))
+        try:
+            assert m.frame["converged"] and m.frame["grid"] != b.frame["grid"]
+            for key, values in edits.items():
+                assert values.items() <= m.parameters[key].items()
+            assert m.devices["Generator.wind"]["kva"] == 560
+            assert m.devices["PVSystem.solar"]["pmpp"] == 320
+        finally:
+            m.close()
+    finally:
+        b.close()
