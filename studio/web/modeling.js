@@ -1,6 +1,6 @@
 // 固有参数操作创建新模型，运行指令留在原来的手动控制面板。
 const $ = (id) => document.getElementById(id);
-export function editor(el, model, key, apply) {
+export function editor(el, model, key, apply, presets = []) {
   const d = model.devices[key],
     current = model.parameters[key];
   const patch = (change) => apply({ ...model.plan, changes: [...model.plan.changes, change] });
@@ -86,13 +86,26 @@ export function editor(el, model, key, apply) {
       $("addKind").add(
         new Option({ Load: "负荷", Capacitor: "电容", Storage: "储能" }[kind] || kind, kind),
       );
+    const preset = document.createElement("select");
+    preset.id = "preset";
+    preset.setAttribute("aria-label", "设备资产");
+    $("addName").before(preset);
     const hints = document.createElement("p");
     hints.className = "note";
     $("addName").before(hints);
     $("addKind").onchange = () => {
+      preset.replaceChildren(new Option("标准模板", ""));
+      presets.forEach((p, i) => {
+        if (p.kind === $("addKind").value) preset.add(new Option(p.name, i));
+      });
+      preset.hidden = preset.length === 1;
+      preset.onchange();
+    };
+    preset.onchange = () => {
       const kind = $("addKind").value;
+      const fields = presets[preset.value]?.values;
       hints.textContent =
-        Object.entries(model.templates[kind])
+        Object.entries({ ...model.templates[kind], ...fields })
           .filter(([k]) => model.fields[kind][k])
           .map(([k, v]) => {
             const [label, unit] = model.fields[kind][k];
@@ -104,13 +117,17 @@ export function editor(el, model, key, apply) {
     const ns = d.nodes.filter((n) => [1, 2, 3].includes(n)).sort();
     if (ns.length === 3) $("addPhase").add(new Option("ABC 三相", "123"));
     for (const n of ns) $("addPhase").add(new Option("ABC"[n - 1] + " 相", n));
-    $("addDevice").onclick = () =>
-      patch({
+    $("addDevice").onclick = () => {
+      const device = {
         kind: $("addKind").value,
         name: $("addName").value.trim(),
         bus: key,
         phases: [...$("addPhase").value].map(Number),
-      });
+      };
+      const asset = presets[preset.value];
+      if (!asset) return patch(device);
+      patch({ ...device, values: asset.values });
+    };
   }
   section.insertAdjacentHTML(
     "beforeend",

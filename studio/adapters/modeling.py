@@ -137,10 +137,14 @@ def compile_plan(plan, base):
         if not isinstance(change, dict):
             raise ValueError("模型修改必须是对象")
         if "kind" in change:
-            key, cmd = create_device(change, devices)
-            devices[key] = dict(kind=change["kind"])
+            device = change.copy()
+            values = device.pop("values", None)
+            key, cmd = create_device(device, devices)
+            devices[key] = dict(kind=device["kind"])
             commands.append(cmd)
-            continue
+            if "values" not in change:
+                continue
+            change = {"id": key, "values": values}
         if (
             change.keys() != {"id", "values"}
             or change["id"] not in devices

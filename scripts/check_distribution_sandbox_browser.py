@@ -281,6 +281,9 @@ def verify(page, output, port):
     assert request.value.ok, request.value.text()
     page.wait_for_selector('[data-frame="2"]')
     assert "Load.studio_test" in page.inner_text("#panelHead")
+    positions = page.evaluate(ANCHORS, request.value.json()["model"])
+    x, y = positions["Load.studio_test"]
+    assert 0 < x < page.viewport_size["width"] and 0 < y < page.viewport_size["height"]
     page.locator("#design summary").click()
     page.locator('[data-field="kW"]').fill("70")
     save("model")

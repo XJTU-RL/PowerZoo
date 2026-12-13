@@ -243,3 +243,41 @@ def test_edit_one_native_parameter_per_device_type():
             m.close()
     finally:
         b.close()
+
+
+def test_independent_asset_build_and_single_transaction(tmp_path):
+    import json
+    import pytest
+    from studio.asset_pack import read_pack
+    from studio.adapters.powerzoo import create
+
+    out = tmp_path / "pack.json"
+    subprocess.run(
+        [sys.executable, "-S", str(ROOT / "assets/pack.py"), "--output", str(out)],
+        cwd=tmp_path,
+        check=True,
+    )
+    catalog = read_pack(out)
+    base = create()
+    try:
+        for i, preset in enumerate(catalog["presets"]):
+            name = f"asset{i}"
+            change = dict(
+                kind=preset["kind"],
+                name=name,
+                bus="Bus.675",
+                phases=[1, 2, 3],
+                values=preset["values"],
+            )
+            box = create(plan=dict(base.plan, changes=[change]))
+            try:
+                key = preset["kind"] + "." + name
+                assert preset["values"].items() <= box.parameters[key].items()
+                assert box.frame["converged"] and len(box.plan["changes"]) == 1
+            finally:
+                box.close()
+        out.write_text(json.dumps({"schema": 1}))
+        with pytest.raises(ValueError, match="校验值"):
+            read_pack(out)
+    finally:
+        base.close()

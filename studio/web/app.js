@@ -50,6 +50,7 @@ let pauseReplay,
   key = "",
   alerts = [],
   query = "";
+let assets;
 const scene = new Scene($("city"), $("motion"), hover, select);
 const isBus = (id) => model.devices[id].kind === "Bus";
 const title = (id) =>
@@ -363,6 +364,23 @@ function layers() {
     '<h3>重载预警 <span id="threshold"></span></h3><input type="range" min="40" max="99" id="warning"><p class="note">仅改变预警显示。条纹表示超过模型额定值，灰色表示断开或无评级。线路 NormalAmps 未核实。母线按相对中性点 ' +
     model.limits.join("–") +
     ' pu 判断。</p><p class="note">OpenDSS · 手动模式，原生自动控制已停用。箭头为端口 1 的有功，≤ 0.01 kW 停止。</p>';
+  if (assets) {
+    const palettes = document.createElement("select");
+    palettes.id = "palette";
+    palettes.setAttribute("aria-label", "街区配色");
+    palettes.add(new Option("默认配色", ""));
+    assets.palettes.forEach((p, i) => palettes.add(new Option(p.name, i)));
+    palettes.value = scene.palette ? String(assets.palettes.indexOf(scene.palette)) : "";
+    palettes.onchange = () => {
+      scene.palette = assets.palettes[palettes.value];
+      scene.draw();
+    };
+    const info = document.createElement("p");
+    info.className = "note";
+    info.textContent = assets.id + " · v" + assets.version;
+    info.title = assets.digest;
+    content.append(palettes, info);
+  }
   analysisPanel(content, scene, frame, layers);
   for (const k in scene.layers)
     $(k).onchange = (e) => {
@@ -892,7 +910,8 @@ function detail() {
   content.innerHTML = html;
   edit(key);
   if (manual?.experiment && model.interventions?.[key]) trial(key);
-  if (!manual && model.plan) editor(content, model, key, (plan) => run("model", { plan }));
+  if (!manual && model.plan)
+    editor(content, model, key, (plan) => run("model", { plan }), assets?.presets);
   html = tr ? trace(tr) : "";
   if (frame.interval?.[key])
     html +=
@@ -966,6 +985,7 @@ $("replay").onclick = () => openReplay();
 async function bootstrap() {
   const config = await (await fetch("/studio.json")).json();
   if (config.protocol !== 1) throw Error("Studio 协议不兼容");
+  assets = config.assets;
   $("network").replaceChildren(...config.networks.map((n) => new Option(n, n)));
   if (!config.networks.length) await openReplay(true);
   else await openCase("base");

@@ -4,6 +4,7 @@ import argparse
 from importlib.util import find_spec
 from pathlib import Path
 
+from .asset_pack import read_pack
 from .backend import LocalServer
 
 
@@ -17,6 +18,7 @@ def main():
         "--replay", type=Path, help="受信任的 eval.py --sandbox 导出文件"
     )
     parser.add_argument("--compare-replay", type=Path, help="第二份同工况检查点录制")
+    parser.add_argument("--assets", type=Path, help="本地 PowerZoo Assets 数据包")
     args = parser.parse_args()
     experiment = None
     factory, networks = None, ()
@@ -28,6 +30,8 @@ def main():
     with LocalServer(
         args.port, factory, networks, args.replay, args.compare_replay, experiment
     ) as server:
+        if args.assets:
+            server.assets = read_pack(args.assets)
         print(f"PowerZoo Studio http://127.0.0.1:{server.server_port}/", flush=True)
         try:
             server.serve_forever()

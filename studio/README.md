@@ -14,3 +14,52 @@ python -m pip wheel ./studio --no-deps --wheel-dir results/studio-wheel
 ## 兼容与验证
 
 录制继续使用 `scripts/eval.py --sandbox`，具体命令见[原始设计第七节](../docs/plans/2026-12-13-distribution-sandbox.md)。更新分发前在干净目录安装 wheel 并验证播放。开发时重新加载页面即可更新网页模块，修改 Python 后需重启服务。
+
+## 在线实验
+
+1. 顶部切换网络和电源工况。原生、风电与风光均支持 13Bus、34Bus 和 123Bus。123Bus 临时风机接 67，光伏接 300，均为三相 4.16 kV，默认容量 600 / 400 kVA，光伏峰值 360 kW。布局按编译后的实际邻接关系计算，导线端点遵循端子清单。初始视野按密度省略文字，点清单可逐个定位。Sw7、Sw8 依照文件中通往独立 OPEN 母线的短线求解，不能把名称解释成真实断口。
+2. 点右上角 **天气与电源**，切到风光模式。勾选 **日照随时刻变化** 和 **启用分时负荷与温度响应**，设置起始小时，点击预览。日照按 6–18 时的正弦曲线缩放含扰动的正午基准，午夜归零。单步按 1 h 区间更新，窗光强弱由建筑负荷实测有功与铭牌的比例驱动。天气、建筑用途及照明均为示例假设。
+3. 点 **图层** 切换电压、损耗和三相不平衡度。母线色值取偏离 1 pu 最远的有效相，非相电压平均。支路损耗单位 kW。电压不平衡度为 100 × |V₂| / |V₁|，序分量来自同一解的 OpenDSS 接口。灰色表示缺量或不适用，不推定合规。点击前十名定位。
+4. 点母线 → **设备建模** → 选模板、相别和小写英文名 → **接入并求解**。例如在 675 新增园区储能 `park1`。接入后点设备详情中的 **设备建模**，联改额定功率、容量和效率。也可编辑原设备。所有修改在副本上重编译，成功后运行历史从零开始。**复位** 仅复位运行状态，**撤回建模** 和 **恢复原模型** 操作模型方案。切换算例前点击 **保存 JSON**。加载时需相同网络、工况和基线指纹，最多 64 条修改。
+5. 点 **模型回放**，底部选择当前显示的策略，左侧选择对照策略。内置 HAPPO、IPPO 各在 CPU 上短训 240 步，验证分片同一合成场景，共 24 个区间。保持基线复用配对评估的 hold。只说明链路可运行，不能据此评价算法优劣。
+6. 选择 HAPPO 第 1 帧，点击 batt1，设为 0 kW 并点击 **隔离求解**。当前地图与详情显示试验结果，左栏保留原轨迹，切换时刻或 **退出试验** 恢复原结果。每次从录制中的负荷指令、控制请求及上一帧末 SOC（首帧取原始初值）重建，复现校验涵盖全网相电压、SOC、档位和开关状态（绝对容差 1e-7），以及进口与网损（1e-4 kW/kvar）。只有复现通过才替换一条储能、电容或调压指令，再独立结算。只试算一个区间，不推断未来模型会怎样行动。
+
+### 自行生成两路录制
+
+在仓库根目录运行。两次短训均使用现有 smoke 配置，结果只写入 results。
+
+```powershell
+$cfg = "configs/experiments/vvc_13bus_smoke.yaml"
+foreach ($algo in "happo","ippo") {
+    python scripts/train.py --config $cfg --algo $algo
+    $run = Get-ChildItem "results/vvc/13Bus/$algo/win13bus" -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    python scripts/eval.py --config $cfg --algo $algo --checkpoint "$($run.FullName)/models" --episodes 1 --compare-baseline hold --sandbox --output "results/$algo"
+}
+python -m studio --port 8771 --replay results/happo/sandbox.json.gz --compare-replay results/ippo/sandbox.json.gz
+```
+
+第二路可省略。元数据、物理模型、时钟和逐步负荷不一致会拒绝配对。旧版录制仍能单路对照 hold，缺少输入时不提供反事实。手动场景与回放分开，切换手动网络不会重新绑定策略。反事实只支持与本机配置匹配的 VVC 原生场景。自定义模型需要独立训练和评估。
+
+### 新设备与属性扩展
+
+| 接入点 | 文件及职责 |
+|---|---|
+| 数值参数 | `adapters/modeling.py` 的 FIELDS 定义可写原生名、单位和实验范围，read_fields 在求解前保留编译值。OpenDSS 底层联动字段需在 compile_plan 同组保留，verify_model 校验编译读回。 |
+| 专用结构 | `adapters/matrices.py` 和 `web/modeling.js` 示范线路 R/X/C 矩阵。输入按端口 1 导体顺序的下三角展开。电阻、电容须半正定，三个矩阵一起写回并保留长度单位。每次修改仅作用于目标线路，不修改共享 LineCode。 |
+| 新增实例 | TEMPLATES 为允许单端星形接入的物理模板。新模板登记后由服务端下发，可用相和电压基准来自实际母线。多端设备需要独立的端子编辑与校验。 |
+| 全新类型 | 对接原生设备发现、DSSSession 能力及同帧读数，补充 `adapters/mapping.py`、`simulation.py` 的控制描述和请求映射，再完善 `web/art.js`、`scene.js` 与详情。新类型必须有真实模型和对拍，不能只换一张图标。 |
+
+当前普通属性编辑覆盖负荷、储能、电容、线路、变压器、调压控制器、电源、风机和光伏。原生模型未启用自动控制时，调压器控制参数的变化不会自动调档。开放范围见注册表。任意重接线、多绕组结构、曲线编辑和其他类型模板需继续按规格接入。
+
+[验收与下一步](PROGRESS.md)
+
+## 可选的 PowerZoo Assets
+
+从 PowerZoo 根目录启动带外部资源的版本。两个模块独立发布时只需把 JSON 包及同名校验文件放在本地，给 --assets 传入其位置。省略该选项仍可使用默认设备模板与美术。
+
+```powershell
+python -S assets/pack.py --output results/assets/microcity-1.0.0.json
+python -m studio --port 8771 --assets results/assets/microcity-1.0.0.json
+```
+
+打开 http://127.0.0.1:8771/ ，在图层面板选择 **秋日街区** 或 **滨海蓝湾**。在 675 母线选择 **储能 → 园区储能 · 500 kWh**，填入 `campus`，接入后可在新设备的建模面板继续自定义。该预设的初始电量 70%，对应 350 kWh。撤回一次会同时移除实例和预设。加载器只接收声明数据，外部资源不能扩张服务端可编辑字段。离线包可使用配色，建模需在线物理适配器。

@@ -112,7 +112,7 @@ const landmarks = {
 };
 
 // 在接入母线附近找空地，优先避开主干、杆塔、既有建筑及水面。
-function placeLot(origin, pos, wires, dense = false) {
+function placeLot(origin, pos, wires, extent) {
   let best,
     score = -Infinity;
   const points = Object.values(pos);
@@ -129,11 +129,14 @@ function placeLot(origin, pos, wires, dense = false) {
         55,
         ...wires.map(({ path: [a, b, c] }) => Math.min(nearest(center, a, b), nearest(center, b, c))),
       );
-      const outside = dense
-        ? Math.hypot(x / 2010, y / 1130) > 1
-        : Math.hypot(x / 1180, y / 665) > 1 || (x > 75 && x < 540 && y < -236 && y > -445);
+      const u = x / extent,
+        v = y / extent;
+      const outside =
+        extent > 2
+          ? Math.hypot(u / 620, v / 348) > 1
+          : Math.hypot(u / 655, v / 360) > 1 || (u > 28 && u < 351 && v < -122 && v > -309);
       const cost =
-        space + wireGap * 0.7 - radius * 0.36 - (outside ? 66 : 0) - Math.max(0, 62 - space) * 3;
+        space + wireGap * 0.7 - radius * 0.36 - (outside ? 180 : 0) - Math.max(0, 62 - space) * 3;
       if (cost > score) {
         score = cost;
         best = p;
@@ -146,6 +149,7 @@ function placeLot(origin, pos, wires, dense = false) {
 export function layout(devices, network = "13Bus") {
   const large = network === "34Bus",
     dense = !["13Bus", "34Bus"].includes(network);
+  const extent = dense ? 3.25 : large ? 1.65 : 1;
   const entries = Object.entries(devices),
     pos = dense ? automaticBuses(entries) : {},
     wires = [],
@@ -205,18 +209,13 @@ export function layout(devices, network = "13Bus") {
     } else {
       const i = used[parent] || 0;
       used[parent] = i + 1;
-      const shift = lots[parent.slice(4)]?.[i] || [60 + i * 65, 30];
-      pos[id] = dense
-        ? placeLot(a, pos, wires, true)
-        : large
-          ? landmarks[id] || placeLot(a, pos, wires)
-          : lots[parent.slice(4)]?.[i] || free(add(a, shift))
-            ? add(a, shift)
-            : placeLot(a, pos, wires);
+      const shift = !large && !dense && lots[parent.slice(4)]?.[i];
+      const landmark = large && landmarks[id];
+      pos[id] = landmark || (shift ? add(a, shift) : placeLot(a, pos, wires, extent));
       leads.push({ id, path: [add(a, [0, -40]), add(pos[id], [0, -20])] });
     }
   }
-  return { pos, wires, leads, extent: dense ? 3.25 : large ? 1.65 : 1 };
+  return { pos, wires, leads, extent };
 }
 
 function label(c, [x, y], text, bg, ink = "white", size = 13) {
@@ -454,7 +453,7 @@ export class Scene {
   draw() {
     if (!this.frame || !this.fit) return;
     const c = this.context(this.canvas);
-    const { device, shadow, stroke, oval } = painter(c);
+    const { device, shadow, stroke, oval } = painter(c, this.palette);
     const { devices } = this.model,
       { readings } = this.frame;
     this.targets = [];

@@ -109,7 +109,12 @@ class LocalHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/studio.json":
             self.respond(
-                200, dict(protocol=PROTOCOL, networks=self.server.sessions.networks)
+                200,
+                dict(
+                    protocol=PROTOCOL,
+                    networks=self.server.sessions.networks,
+                    assets=self.server.assets,
+                ),
             )
             return
         if self.path == "/replay.json":
@@ -157,6 +162,7 @@ class LocalServer(HTTPServer):
     def __init__(
         self, port, factory, networks, replay=None, compare=None, experiment=None
     ):
+        self.assets = None
         self.compare = compare
         self.experiment = experiment
         self.replay = replay

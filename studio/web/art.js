@@ -10,7 +10,7 @@ const cream = "#fff4d9",
   teal = "#13ae9f",
   gold = "#ffba42";
 const tau = Math.PI * 2;
-export function painter(c) {
+export function painter(c, palette) {
   function stroke(points, color, width = 1, dash = [], fill) {
     c.beginPath();
     points.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
@@ -133,7 +133,8 @@ export function painter(c) {
     cylinder(17, -12, 42, 4.1, 4, "#fa7141");
   }
   function house(index) {
-    const roof = ["#f16b4b", "#449bc2", "#f2a335", "#478f9d", "#fa8058"][index % 5];
+    const roofs = palette?.roofs || ["#f16b4b", "#449bc2", "#f2a335", "#478f9d", "#fa8058"];
+    const roof = roofs[index % roofs.length];
     const h = index % 3 === 1 ? 31 : 22;
     box(0, 0, 0, 44, 32, 3, "#d6c7a4");
     box(0, 0, 3, 38, 27, h, cream);
@@ -336,9 +337,10 @@ export function painter(c) {
     box(-44, 27, 11, 7, 1, 3, kw > 1 ? teal : steel);
   }
   function office(index) {
+    const offices = palette?.offices || ["#5096ad", "#387e89", "#b0805c", "#697fb6"];
     box(0, 0, 0, 42, 28, 4, steel);
     for (let z = 4; z < 47; z += 11) {
-      box(0, 0, z, 36, 25, 9, ["#5096ad", "#387e89", "#b0805c", "#697fb6"][index % 4]);
+      box(0, 0, z, 36, 25, 9, offices[index % offices.length]);
       for (let x = -16; x < 18; x += 8) box(x, 13, z, 1.5, 1, 9, "#b4e0e7");
       for (let y = -9; y < 12; y += 6) box(-18, y, z, 1, 1.5, 9, "#a1c8cf");
       box(0, 0, z + 9, 39, 28, 2, cream);
