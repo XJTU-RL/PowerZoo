@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PowerZoo 天气边界样本 v1",
+  "description": "结构检查后，必须使用 WeatherSeries 核对连续时间、来源和质量标记。",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "powerzoo.weather/1"
+    },
+    "kind": {
+      "enum": [
+        "synthetic",
+        "observed",
+        "forecast",
+        "reanalysis"
+      ]
+    },
+    "site": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160,
+      "pattern": "\\S"
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160,
+      "pattern": "\\S"
+    },
+    "start": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:00:00[+-]\\d{2}:\\d{2}$"
+    },
+    "step_s": {
+      "const": 3600
+    },
+    "columns": {
+      "const": [
+        "offset_s",
+        "poa_w_m2",
+        "air_c",
+        "wind_m_s",
+        "wind_from_deg",
+        "cloud_pct",
+        "rain_mm_h",
+        "panel_c",
+        "quality"
+      ]
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sun": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1200
+        },
+        "ambient": {
+          "type": "number",
+          "minimum": -20,
+          "maximum": 50
+        },
+        "speed": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 35
+        },
+        "spread": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999
+        },
+        "direction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 359
+        },
+        "cloud": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "rain": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 80
+        },
+        "persistence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "sunrise": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 11
+        },
+        "sunset": {
+          "type": "number",
+          "minimum": 13,
+          "maximum": 23
+        },
+        "schedule": {
+          "type": "boolean"
+        },
+        "cycle": {
+          "type": "boolean"
+        },
+        "start_hour": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        }
+      }
+    },
+    "samples": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "minItems": 9,
+        "maxItems": 9,
+        "prefixItems": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "multipleOf": 3600
+          },
+          {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1200
+          },
+          {
+            "type": "number",
+            "minimum": -20,
+            "maximum": 50
+          },
+          {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 35
+          },
+          {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 359
+          },
+          {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 80
+          },
+          {
+            "type": "number",
+            "minimum": -50,
+            "maximum": 110
+          },
+          {
+            "enum": [
+              "synthetic",
+              "observed",
+              "forecast",
+              "reanalysis",
+              "imputed"
+            ]
+          }
+        ]
+      },
+      "minItems": 2,
+      "maxItems": 169
+    }
+  },
+  "required": [
+    "schema",
+    "kind",
+    "site",
+    "source",
+    "start",
+    "step_s",
+    "columns",
+    "settings",
+    "samples"
+  ],
+  "additionalProperties": false
+}

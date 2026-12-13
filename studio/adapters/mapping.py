@@ -2,6 +2,7 @@
 
 from math import isfinite, hypot
 
+from .equipment import storage_metrics, transformer_metrics
 from envs.powergrid.topology import is_closed, reachable_phases, source_nodes
 
 
@@ -123,6 +124,9 @@ def element_reading(session, key, desc, state):
     data["conductor_pq"] = obj.Powers.reshape(-1, 2).tolist()
     if kind == "Storage":
         data["soc"] = state.storage_soc[name]
+        data["storage"] = storage_metrics(obj)
+    if kind == "Transformer" and branch:
+        data.update(transformer_metrics(session.native,key,data))
     if kind == "Capacitor":
         data["state"] = int(session.capacitor_state(name)[0])
     return data

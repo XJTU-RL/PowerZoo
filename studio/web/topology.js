@@ -8,10 +8,12 @@ export function automaticBuses(entries) {
   const edges = ids.map(() => new Set());
   for (const [, d] of entries) {
     if (!["Line", "Transformer"].includes(d.kind)) continue;
-    const [a, b] = d.parents.map((id) => index.get(id));
-    if (a == null || b == null || a === b) continue;
-    edges[a].add(b);
-    edges[b].add(a);
+    const [a, ...others] = d.parents.map((id) => index.get(id));
+    for (const b of others) {
+      if (a == null || b == null || a === b) continue;
+      edges[a].add(b);
+      edges[b].add(a);
+    }
   }
   function distances(i) {
     const dist = ids.map(() => Infinity),

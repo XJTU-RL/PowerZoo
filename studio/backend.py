@@ -16,6 +16,8 @@ ASSETS = {
     "/replay.js": "replay.js",
     "/topology.js": "topology.js",
     "/analysis.js": "analysis.js",
+    "/weather.js": "weather.js",
+    "/equipment.js": "equipment.js",
     "/modeling.js": "modeling.js",
     "/lighting.js": "lighting.js",
     "/scene.js": "scene.js",
@@ -85,6 +87,8 @@ class Sessions:
             return dict(
                 token=token, model=candidate.description(), frame=candidate.frame
             )
+        if op == "export_weather" and not args:
+            return dict(series=box.export_weather(), version=version)
         if op == "properties" and args.keys() == {"key"}:
             return dict(properties=box.properties(args["key"]), version=version)
         return dict(token=token, frame=box.run(op, **args))

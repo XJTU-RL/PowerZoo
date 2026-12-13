@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "base": "9f7dbb6731f7f9c6bb9ea9a093946302a039bc7b9945fa5bd737582227470df7",
+  "changes": [
+    {
+      "kind": "Transformer",
+      "name": "campus",
+      "bus": "Bus.675",
+      "phases": [
+        1,
+        2,
+        3
+      ],
+      "windings": 3
+    },
+    {
+      "id": "Transformer.campus",
+      "values": {
+        "rated_kva": [
+          600,
+          400,
+          200
+        ],
+        "r_pct": [
+          0.4,
+          0.5,
+          0.7
+        ],
+        "tap_pu": [
+          1,
+          1.00625,
+          1
+        ]
+      }
+    },
+    {
+      "kind": "Load",
+      "name": "lab",
+      "bus": "Bus.campus_aux",
+      "phases": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "kind": "Storage",
+      "name": "bat",
+      "bus": "Bus.campus_lv",
+      "phases": [
+        1,
+        2,
+        3
+      ],
+      "values": {
+        "inverter_curve": [
+          [
+            0,
+            0.8
+          ],
+          [
+            0.2,
+            0.92
+          ],
+          [
+            0.6,
+            0.96
+          ],
+          [
+            1,
+            0.96
+          ]
+        ]
+      }
+    }
+  ]
+}

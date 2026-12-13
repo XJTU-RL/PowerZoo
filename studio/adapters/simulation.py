@@ -4,10 +4,13 @@ from dataclasses import dataclass, replace
 import math
 import json
 
+from studio.device_data import WINDINGS, balance, discharge_limit
+from .equipment import storage_metrics
 from .mapping import capture, catalog, native_properties
 from .matrices import MATRICES
 from .modeling import FIELDS, TEMPLATES, read_fields
-from .weather import BOUNDS, PV, WIND, Weather, apply_generation, factors, load_profile
+from studio.scenarios import BOUNDS, OPTIONAL, Weather, WeatherSeries, generate
+from .weather import PV, WIND, apply_generation, factors, load_profile
 
 ALL = "Load.*"
 
@@ -44,7 +47,10 @@ def controls(session, devices):
         devices[key].update(
             max_kw=battery.max_kw, max_kwh=battery.max_kwh, reserve=battery.reserve
         )
-        result[key] = control(-battery.max_kw, battery.max_kw, 1, 0, "充 − / 放 + · kW")
+        step = battery.max_kw / math.ceil(battery.max_kw)
+        result[key] = control(
+            -battery.max_kw, battery.max_kw, step, 0, "充 − / 放 + · kW"
+        )
     if WIND in devices:
         kva = float(session.read_property(WIND, "kVA"))
         devices[WIND]["kva"] = kva
@@ -65,7 +71,7 @@ class Point:
     values: dict
     seconds: float
     soc: dict
-    weather: Weather | None
+    weather: Weather | WeatherSeries | None
 
 
 def change(point, specs, key, value, group=None):
@@ -103,6 +109,51 @@ def device_request(session, key, value):
     raise ValueError("设备不支持独立调节")
 
 
+def limit_discharge(batteries, step_seconds, devices, requests):
+    limited = {}
+    for name, battery in batteries.items():
+        key = "Storage." + name
+        curve = devices[key].get("inverter_curve")
+        if not curve or requests[key]["kw"] <= 0:
+            continue
+        available = (
+            (battery.soc - battery.reserve) * battery.max_kwh * battery.eta_discharge
+        )
+        upper = discharge_limit(
+            available * 3600 / step_seconds, devices[key]["kva"], curve
+        )
+        if requests[key]["kw"] > upper:
+            limited[key] = requests[key]
+            requests[key] = dict(kw=upper)
+    return limited
+
+
+def settle_energy(s, devices, soc, interval):
+    """先取区间损耗，再由原生引擎结算一次并审计能量。"""
+    losses = {}
+    for name in s.batteries:
+        key = "Storage." + name
+        s.require_element(key)
+        losses[key] = storage_metrics(s.native.ActiveCktElement)["loss_kw"]
+    s.finish_interval()
+    for name, battery in s.batteries.items():
+        key = "Storage." + name
+        entry = interval[key]
+        energy = balance(
+            soc[name] * battery.max_kwh,
+            battery.soc * battery.max_kwh,
+            entry["measured"]["kw"],
+            losses[key],
+            s.step_seconds / 3600,
+        )
+        entry["energy"] = energy
+        if devices[key].get("inverter_curve") and (
+            energy["residual_kwh"] is None
+            or abs(energy["residual_kwh"]) > max(1e-5, 1e-7 * battery.max_kwh)
+        ):
+            raise ValueError(f"{key} 区间能量不平衡，请检查曲线、端电压或降低功率")
+
+
 def dispatch(session, point, devices):
     values = point.values
     weather = (
@@ -120,7 +171,12 @@ def dispatch(session, point, devices):
             requests[key] = dict(kw=scale * load.kw, kvar=scale * load.kvar)
         elif kind in {"RegControl", "Capacitor", "Storage"}:
             requests[key] = device_request(session, key, value)
+    limited = limit_discharge(
+        session.batteries, session.step_seconds, devices, requests
+    )
     trace = session.apply(requests)
+    for key, requested in limited.items():
+        trace[key].update(requested=requested, limit_reason="逆变器效率与可用放电能量")
     if weather or WIND in values:
         # 仅此处允许向独立 overlay 的普通 Generator 写入经过白名单验证的数值。
         kw = (
@@ -143,7 +199,7 @@ def measured(trace, readings):
         else:
             entry["measured"] = {k: data[k] for k in entry["requested"]}
         if entry["requested"] != entry["applied"]:
-            entry["limit_reason"] = "储能 SOC 与区间能量限制"
+            entry.setdefault("limit_reason", "储能 SOC 与区间能量限制")
 
 
 def describe(session, devices, limits, network, specs):
@@ -169,6 +225,11 @@ class Sandbox:
         self.devices = catalog(session)
         self.specs = controls(session, self.devices)
         self.parameters = read_fields(session, self.devices)
+        for key, params in self.parameters.items():
+            if params.get("inverter_curve"):
+                self.devices[key].update(
+                    inverter_curve=params["inverter_curve"], kva=params["kVA"]
+                )
         self.plan = dict(schema=1, base=session.model_sha256, changes=[])
         self.initial = Point(
             {k: v["initial"] for k, v in self.specs.items() if k != ALL},
@@ -187,10 +248,12 @@ class Sandbox:
     def description(self):
         return dict(
             describe(self.session, self.devices, self.limits, self.network, self.specs),
+            solver=dict(name="OpenDSS", version=self.session.dss.Version),
             plan=self.plan,
             parameters=self.parameters,
             fields=FIELDS,
             matrices=MATRICES,
+            winding_fields=WINDINGS,
             templates=TEMPLATES,
         )
 
@@ -214,12 +277,14 @@ class Sandbox:
         self.restore(point)
         interval = None
         if advance:
+            if isinstance(point.weather, WeatherSeries):
+                point.weather.sample(round(point.seconds / s.step_seconds) + 1)
             s.begin_interval(point.seconds)
             interval, _, _ = dispatch(s, point, self.devices)
             s.solve()
             if WIND in interval:
                 interval[WIND]["measured"] = dict(zip(("kw", "kvar"), -s.powers(WIND)))
-            s.finish_interval()
+            settle_energy(s, self.devices, point.soc, interval)
             point = replace(
                 point, seconds=s.time_s, soc={k: d.soc for k, d in s.batteries.items()}
             )
@@ -241,6 +306,12 @@ class Sandbox:
         self.valid = True
         return point, frame
 
+    def export_weather(self):
+        source = self.history[-1].weather
+        if not source:
+            raise ValueError("请先启用风光天气")
+        return source.data if isinstance(source, WeatherSeries) else generate(source)
+
     def run(self, op, **args):
         history = self.history.copy()
         if op == "preview" and args.keys() == {"key", "value"}:
@@ -248,9 +319,13 @@ class Sandbox:
         elif (
             op == "weather"
             and self.initial.weather
-            and args.keys() - {"cycle", "start_hour"} == (BOUNDS.keys() | {"schedule"})
+            and args.keys() - {"cycle", "start_hour"} - OPTIONAL.keys()
+            == ((BOUNDS.keys() - OPTIONAL.keys()) | {"schedule"})
         ):
             history.append(replace(history[-1], weather=Weather(**args)))
+        elif op == "scenario" and self.initial.weather and args.keys() == {"series"}:
+            source = WeatherSeries(args["series"], self.session.step_seconds)
+            history.append(replace(history[-1], weather=source))
         elif op == "group" and args.keys() == {"profile", "value"}:
             group = {
                 k

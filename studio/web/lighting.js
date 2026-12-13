@@ -4,7 +4,13 @@ import { project } from "./art.js";
 export function lightAt(frame) {
   const w = frame.weather;
   if (!w?.settings.cycle) return { night: 0, twilight: 0 };
-  const elevation = Math.sin(((w.hour - 6) * Math.PI) / 12);
+  const { sunrise = 6, sunset = 18 } = w.settings;
+  const day = sunset - sunrise;
+  const since = (w.hour - sunrise + 24) % 24;
+  const elevation =
+    since <= day
+      ? Math.sin((since * Math.PI) / day)
+      : -Math.sin(((since - day) * Math.PI) / (24 - day));
   return {
     night: Math.max(0, Math.min(1, 0.5 - 1.65 * elevation)),
     twilight: Math.max(0, 1 - 2.8 * Math.abs(elevation)),

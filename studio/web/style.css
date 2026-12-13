@@ -18,7 +18,8 @@ body {
   overflow: hidden;
   background: radial-gradient(ellipse at 45% 12%, #e1f7f7, #a7dfe8 76%, #96d6e1);
 }
-canvas {
+#city,
+#motion {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -757,4 +758,44 @@ body.playback :is(#sky, #case, #network, #replay, #manual) {
   body.playback .brand {
     display: none;
   }
+}
+
+.instrument {
+  margin-block: 10px;
+  padding: 12px;
+  background: linear-gradient(120deg, #e0f4ef, #eef6ff);
+  border-radius: 14px;
+  color: #214b5d;
+  font-variant-numeric: tabular-nums;
+}
+.instrument strong {
+  display: block;
+  margin-bottom: 6px;
+}
+#design canvas,
+#design textarea {
+  width: 100%;
+  box-sizing: border-box;
+  display: block;
+}
+#design textarea {
+  margin: 8px 0;
+  border: 1px solid #93bdbb;
+  border-radius: 8px;
+  padding: 6px;
+}
+
+#weatherPlot {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+.seriesKey {
+  display: block;
+  color: #a35300;
+  text-align: center;
+  margin: 0 auto 8px;
+}
+.seriesKey span {
+  color: #086776;
 }

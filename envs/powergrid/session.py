@@ -572,6 +572,7 @@ class DSSSession:
             else:
                 kva, amps = self._winding_ratings(element, info)
                 info["winding_kva"] = kva
+                info["winding_amps"] = amps
                 info["loading_pu"] = transformer_loading(info, amps)
             result[element] = info
         return result

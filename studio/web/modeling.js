@@ -1,4 +1,5 @@
 // 固有参数操作创建新模型，运行指令留在原来的手动控制面板。
+import { windingEditor, curveEditor } from "./equipment.js";
 const $ = (id) => document.getElementById(id);
 export function editor(el, model, key, apply, presets = []) {
   const d = model.devices[key],
@@ -28,6 +29,8 @@ export function editor(el, model, key, apply, presets = []) {
       inputs.push(input);
       section.append(line);
     }
+    const windings = windingEditor(section, model.winding_fields, current);
+    const curve = curveEditor(section, current.inverter_curve);
     const matrices = new Map();
     for (const [name, unit] of Object.entries(model.matrices)) {
       if (!current[name]) continue;
@@ -62,6 +65,7 @@ export function editor(el, model, key, apply, presets = []) {
     save.textContent = "重新建模并求解";
     save.onclick = () => {
       const values = {};
+      if (!windings(values) || !curve(values)) return;
       for (const input of inputs) {
         if (!input.reportValidity()) return;
         const name = input.dataset.field;
@@ -80,12 +84,22 @@ export function editor(el, model, key, apply, presets = []) {
     section.open = true;
     section.insertAdjacentHTML(
       "beforeend",
-      '<p>在本母线新增设备 · 星形接线</p><div class="flex"><select id="addKind" aria-label="设备模板"></select><select id="addPhase" aria-label="接入相"></select></div><input id="addName" placeholder="英文名称，例如 park1" maxlength="31"><button class="primary" id="addDevice">接入并求解</button>',
+      '<p>在本母线新增设备</p><div class="flex"><select id="addKind" aria-label="设备模板"></select><select id="addPhase" aria-label="接入相"></select></div><input id="addName" placeholder="英文名称，例如 park1" maxlength="31"><button class="primary" id="addDevice">接入并求解</button>',
     );
     for (const kind of Object.keys(model.templates))
       $("addKind").add(
-        new Option({ Load: "负荷", Capacitor: "电容", Storage: "储能" }[kind] || kind, kind),
+        new Option(
+          { Load: "负荷", Capacitor: "电容", Storage: "储能", Transformer: "配电变压器" }[kind] ||
+            kind,
+          kind,
+        ),
       );
+    const count = document.createElement("select");
+    count.id = "windings";
+    count.setAttribute("aria-label", "绕组数");
+    count.add(new Option("双绕组 · Δ / Y", "2"));
+    count.add(new Option("三绕组 · Δ / Y / Y", "3"));
+    $("addName").before(count);
     const preset = document.createElement("select");
     preset.id = "preset";
     preset.setAttribute("aria-label", "设备资产");
@@ -103,6 +117,15 @@ export function editor(el, model, key, apply, presets = []) {
     };
     preset.onchange = () => {
       const kind = $("addKind").value;
+      const transformer = kind === "Transformer";
+      count.hidden = !transformer;
+      $("addPhase").disabled = transformer;
+      if (transformer) {
+        $("addPhase").value = "123";
+        hints.textContent =
+          "需 ABC 三相。新增 500 kVA 变压器，自动生成 0.48 kV 母线 名称_lv，三绕组另建 名称_aux。点击新母线可接入负荷或储能。";
+        return;
+      }
       const fields = presets[preset.value]?.values;
       hints.textContent =
         Object.entries({ ...model.templates[kind], ...fields })
@@ -113,10 +136,10 @@ export function editor(el, model, key, apply, presets = []) {
           })
           .join(" · ") + "。接入后可在设备详情中调整。";
     };
-    $("addKind").onchange();
     const ns = d.nodes.filter((n) => [1, 2, 3].includes(n)).sort();
     if (ns.length === 3) $("addPhase").add(new Option("ABC 三相", "123"));
     for (const n of ns) $("addPhase").add(new Option("ABC"[n - 1] + " 相", n));
+    $("addKind").onchange();
     $("addDevice").onclick = () => {
       const device = {
         kind: $("addKind").value,
@@ -124,6 +147,7 @@ export function editor(el, model, key, apply, presets = []) {
         bus: key,
         phases: [...$("addPhase").value].map(Number),
       };
+      if (device.kind === "Transformer") device.windings = Number(count.value);
       const asset = presets[preset.value];
       if (!asset) return patch(device);
       patch({ ...device, values: asset.values });
@@ -136,7 +160,8 @@ export function editor(el, model, key, apply, presets = []) {
       ' 项修改</strong><div><button id="revertModel">撤回建模</button><button id="baseModel">恢复原模型</button></div><button id="saveModel">保存 JSON</button><button id="loadModel">加载方案</button><input type="file" id="planFile" accept=".json" hidden><small id="planError"></small>',
   );
   $("baseModel").disabled = $("revertModel").disabled = !model.plan.changes.length;
-  $("revertModel").onclick = () => apply({ ...model.plan, changes: model.plan.changes.slice(0, -1) });
+  $("revertModel").onclick = () =>
+    apply({ ...model.plan, changes: model.plan.changes.slice(0, -1) });
   $("baseModel").onclick = () => apply({ ...model.plan, changes: [] });
   $("saveModel").onclick = () => {
     const link = document.createElement("a");

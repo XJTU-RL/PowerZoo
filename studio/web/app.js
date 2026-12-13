@@ -1,3 +1,5 @@
+import { weatherPlot } from "./weather.js";
+import { diagnostics } from "./equipment.js";
 import { editor } from "./modeling.js";
 import { analysisPanel } from "./analysis.js";
 import { playback } from "./replay.js";
@@ -57,7 +59,8 @@ const title = (id) =>
   model.devices[id].switch ? "开关线" : model.devices[id].profile || names[model.devices[id].kind];
 const firstP = (r) => r.powers?.[0][0];
 const peak = (r) => (r.currents_a?.length ? Math.max(...r.currents_a) : null);
-const minV = (r) => (Object.values(r.voltage).length ? Math.min(...Object.values(r.voltage)) : null);
+const minV = (r) =>
+  Object.values(r.voltage).length ? Math.min(...Object.values(r.voltage)) : null;
 const alertsFor = (r) =>
   Object.entries(r.status)
     .filter(([, v]) => v !== "正常")
@@ -80,7 +83,12 @@ function hover(id, x, y) {
   $("city").style.cursor = id ? "pointer" : "grab";
   if (!id) return;
   el.textContent =
-    title(id) + " · " + id + "\n" + brief(id) + (id.startsWith("Line.") ? "\n模型额定值未核实" : "");
+    title(id) +
+    " · " +
+    id +
+    "\n" +
+    brief(id) +
+    (id.startsWith("Line.") ? "\n模型额定值未核实" : "");
   el.style.left = Math.max(0, Math.min(x + 14, innerWidth - el.offsetWidth - 8)) + "px";
   el.style.top = Math.max(0, Math.min(y + 16, innerHeight - el.offsetHeight - 8)) + "px";
 }
@@ -423,7 +431,11 @@ const weatherIcon =
 function updateSky() {
   const w = frame.weather;
   $("sky").innerHTML =
-    (w?.settings.cycle && !w.sun ? "☾" : weatherIcon) +
+    (w?.rain > 0
+      ? "☂"
+      : w?.settings.cycle && (w.hour <= w.settings.sunrise || w.hour >= w.settings.sunset)
+        ? "☾"
+        : weatherIcon) +
     (w
       ? "<span>" +
         (w.settings.cycle ? String(w.hour).padStart(2, "0") + ":00 · " : "") +
@@ -440,7 +452,9 @@ function updateSky() {
       : "<span>天气与电源<small>切换到风光工况</small></span>");
 }
 function gauge(amount, max) {
-  return '<meter min="0" max="' + max + '" value="' + Math.min(max, Math.max(0, amount)) + '"></meter>';
+  return (
+    '<meter min="0" max="' + max + '" value="' + Math.min(max, Math.max(0, amount)) + '"></meter>'
+  );
 }
 function energy(id) {
   const d = model.devices[id];
@@ -462,12 +476,19 @@ function climate() {
     ["ambient", "环境温度", "°C", 1],
     ["speed", "风速", "m/s", 0.1],
     ["spread", "随机波动", "%", 1],
+    ["cloud", "云量", "%", 1],
+    ["rain", "降雨", "mm/h", 1],
+    ["direction", "来风方向", "°", 1],
+    ["persistence", "相邻时段平滑", "%", 1],
+    ["sunrise", "日出", "时", 0.5],
+    ["sunset", "日落", "时", 0.5],
   ];
   const presets = {
-    晴朗: [960, 28, 5, 0],
-    多云: [410, 21, 8, 35],
-    大风: [650, 18, 14, 20],
-    夜间: [0, 16, 4, 0],
+    晴朗: [960, 28, 5, 0, 0, 0, 270, 0, 6, 18],
+    多云: [640, 21, 8, 35, 75, 0, 220, 60, 6, 18],
+    大风: [650, 18, 14, 20, 35, 0, 315, 40, 6, 18],
+    夜间: [0, 16, 4, 0, 10, 0, 270, 0, 6, 18],
+    阵雨: [820, 22, 11, 45, 92, 36, 235, 70, 5.5, 19],
   };
   content.innerHTML =
     '<div class="production">' +
@@ -481,6 +502,25 @@ function climate() {
     " °C · 风速 " +
     num(w.speed, 1) +
     " m/s</p>" +
+    '<div class="instrument" id="weatherSeries"><strong>' +
+    (w.series ? esc(w.series.site + " · " + w.series.kind) : "人工天气 · 本地时钟") +
+    "</strong>" +
+    (w.series
+      ? esc(w.timestamp + " · " + w.index + "/" + w.series.intervals) +
+        "<br><small>" +
+        esc(w.series.source + " · " + w.quality + " · " + w.series.sha256.slice(0, 12)) +
+        "</small>"
+      : "") +
+    row("云量 / 雨强", num(w.cloud, 0) + "% · " + num(w.rain, 1) + " mm/h") +
+    row("来风方向 · 正北为 0°", num(w.direction, 0) + "°") +
+    '<canvas id="weatherPlot" width="580" height="165" aria-label="辐照与风速输入序列"></canvas><small class="seriesKey">辐照 0–1200 W/m²　<span>风速 0–35 m/s</span></small>' +
+    '<button id="weatherSave">' +
+    (w.series ? "导出当前序列" : "导出 24 h 序列") +
+    "</button>" +
+    '<button id="weatherOpen">载入序列</button><input type="file" id="weatherFile" hidden accept=".json"></div>' +
+    (w.series
+      ? '<p class="note">当前按导入样本求解。下方为合成器设置，预览将退出序列模式。</p>'
+      : "") +
     '<div class="flex presets">' +
     Object.keys(presets)
       .map((p) => "<button>" + p + "</button>")
@@ -527,7 +567,44 @@ function climate() {
     (t.schedule ? "checked" : "") +
     "></label>" +
     '<button id="applyWeather" class="primary">预览天气</button>' +
-    '<p class="note">人工情景 · 滑块为中心值。波动 100% 时辐照度、气温、风速的扰动上限分别为 ±400 W/m²、±6 °C、±6 m/s。相同种子和时刻复用样本，单步才换样。开启日照周期后，辐照度滑块为正午基准，6–18 时按正弦曲线缩放，夜间归零。窗灯亮度随实际负荷示意变化。</p>';
+    '<p class="note">人工情景 · 滑块为中心值。波动 100% 时辐照度、气温、风速的扰动上限分别为 ±400 W/m²、±6 °C、±6 m/s。相同种子和时刻复用样本，单步才换样。开启日照周期后，辐照度滑块为正午基准，日出至日落按正弦缩放，再按云量衰减。雨强与风向只影响画面。导出以已预览的设置从零时刻生成。</p>';
+  const canvas = $("weatherPlot");
+  const sequence = api({ op: "export_weather", token, version: frame.version });
+  sequence
+    .then((data) => {
+      if (canvas.isConnected && data.version === frame.version)
+        weatherPlot(canvas, data.series, w.index);
+    })
+    .catch((err) => {
+      if (canvas.isConnected) error(err.message);
+    });
+  $("weatherOpen").onclick = () => $("weatherFile").click();
+  $("weatherFile").onchange = async (e) => {
+    try {
+      const file = e.target.files[0];
+      if (!file) return;
+      if (file.size > 63000) throw Error("天气文件过大，请限制在 63 kB 内");
+      await run("scenario", { series: JSON.parse(await file.text()) });
+    } catch (err) {
+      error(err.message);
+    }
+    e.target.value = "";
+  };
+  $("weatherSave").onclick = async () => {
+    try {
+      const data = await sequence;
+      if (data.version !== frame.version) return;
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(
+        new Blob([JSON.stringify(data.series)], { type: "application/json" }),
+      );
+      link.download = "weather.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (err) {
+      error(err.message);
+    }
+  };
   for (const [id] of inputs) $(id).oninput = () => ($(id + "Value").textContent = $(id).value);
   document.querySelectorAll(".presets button").forEach(
     (btn) =>
@@ -706,7 +783,9 @@ function voltages(r, old) {
   const pairs = Object.entries(r.line_voltage);
   html += pairs.length
     ? pairs
-        .map(([p, v]) => metric(phases[p[0]] + phases[p[1]] + " 线间 pu", v, old?.line_voltage[p], 5))
+        .map(([p, v]) =>
+          metric(phases[p[0]] + phases[p[1]] + " 线间 pu", v, old?.line_voltage[p], 5),
+        )
         .join("")
     : row("线间电压", "无成对相量");
   return html;
@@ -849,6 +928,7 @@ function detail() {
         ? metric("电压不平衡度 %", r.vuf_pct, old?.vuf_pct, 4)
         : row("电压不平衡度", "缺序分量或不适用"));
   if (r.loading_pu != null) html += gauge(r.loading_pu, 1);
+  html += diagnostics(r, frame.interval?.[key]?.energy, { row, num, percent, gauge });
   if (r.soc != null) {
     html +=
       gauge(r.soc, 1) +
@@ -882,13 +962,15 @@ function detail() {
       metric("端口 1 kvar", r.powers[0][1], old?.powers?.[0][1]) +
       metric("最大电流 A", peak(r), old && peak(old));
   if (r.losses)
-    html += metric("有功损耗 kW", r.losses[0], old?.losses[0], 4) + row("负载率", percent(r.loading_pu));
+    html +=
+      metric("有功损耗 kW", r.losses[0], old?.losses[0], 4) + row("负载率", percent(r.loading_pu));
   if (d.rating_source) html += '<p class="note">' + d.normal_a + " A · " + d.rating_source + "</p>";
   if (r.closed != null) html += row("导通", r.closed ? "闭合" : "存在断开导体");
   if (d.link) html += item(d.link);
   if (r.tap != null)
     html +=
-      row("监测 / 执行绕组", d.winding + " / " + d.tap_winding) + metric("变比", r.tap, old?.tap, 5);
+      row("监测 / 执行绕组", d.winding + " / " + d.tap_winding) +
+      metric("变比", r.tap, old?.tap, 5);
   if (r.soc != null)
     html +=
       metric("SOC %", 100 * r.soc, old && 100 * old.soc) +
@@ -915,7 +997,9 @@ function detail() {
   html = tr ? trace(tr) : "";
   if (frame.interval?.[key])
     html +=
-      "<details><summary>刚完成区间的指令与实测</summary>" + trace(frame.interval[key]) + "</details>";
+      "<details><summary>刚完成区间的指令与实测</summary>" +
+      trace(frame.interval[key]) +
+      "</details>";
   if (!r.voltage) {
     if (!manual)
       html +=
@@ -975,7 +1059,11 @@ $("pause").onclick = () => {
   $("pause").title = scene.paused ? "继续动画" : "仅暂停视觉动画";
 };
 function openCase(mode) {
-  return run("open", { network: $("network").value, wind: mode === "wind", weather: mode === "hybrid" });
+  return run("open", {
+    network: $("network").value,
+    wind: mode === "wind",
+    weather: mode === "hybrid",
+  });
 }
 $("case").onchange = $("network").onchange = () => openCase($("case").value);
 window.onkeydown = (e) => {

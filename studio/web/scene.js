@@ -127,7 +127,9 @@ function placeLot(origin, pos, wires, extent) {
       const center = add(p, [0, -21]);
       const wireGap = Math.min(
         55,
-        ...wires.map(({ path: [a, b, c] }) => Math.min(nearest(center, a, b), nearest(center, b, c))),
+        ...wires.map(({ path: [a, b, c] }) =>
+          Math.min(nearest(center, a, b), nearest(center, b, c)),
+        ),
       );
       const u = x / extent,
         v = y / extent;
@@ -179,7 +181,9 @@ export function layout(devices, network = "13Bus") {
   }
   for (const [id] of buses) {
     if (pos[id]) continue;
-    const neighbor = entries.find(([, d]) => d.parents?.includes(id) && d.parents.some((k) => pos[k]));
+    const neighbor = entries.find(
+      ([, d]) => d.parents?.includes(id) && d.parents.some((k) => pos[k]),
+    );
     const from = neighbor?.[1].parents.find((k) => pos[k]);
     for (let i = 1; !pos[id]; i++) {
       const r = 98 * Math.sqrt(i),
@@ -204,7 +208,12 @@ export function layout(devices, network = "13Bus") {
         add(mid, [0, d.kind === "Transformer" || d.switch ? -14 : -32]),
         add(b, [0, -42]),
       ];
-      wires.push({ id, path });
+      if (d.parents.length > 2) {
+        d.parents.forEach((bus, port) => {
+          const start = add(pos[bus], [0, -42]);
+          wires.push({ id, port, path: [start, mix(start, path[1], 0.5), path[1]] });
+        });
+      } else wires.push({ id, path });
       if (d.link) pos[d.link] = add(mid, [0, -51]);
     } else {
       const i = used[parent] || 0;
@@ -247,7 +256,10 @@ function atmosphere(c, clock, w, extent) {
   c.save();
   c.scale(extent, extent);
   const { oval, stroke } = painter(c);
-  const cloudiness = Math.max(0, 1 - w.sun / 1000);
+  const cloudiness = (w.cloud ?? 0) / 100;
+  const angle = ((w.direction ?? 270) * Math.PI) / 180;
+  const dx = -Math.sin(angle),
+    dy = Math.cos(angle);
   const breeze = clock * w.speed;
   for (const [x, y, k] of [
     [-574, -244, 1.2],
@@ -256,43 +268,59 @@ function atmosphere(c, clock, w, extent) {
     [-700, 163, 0.8],
   ]) {
     c.save();
-    c.translate(x + Math.sin(breeze * 0.07) * 24, y);
+    const drift = ((breeze * 1.4 + Math.abs(y)) % 130) - 65;
+    c.translate(x + dx * drift, y + dy * drift);
     c.scale(k, k);
-    c.globalAlpha = 0.36 + 0.59 * cloudiness;
+    c.globalAlpha = 0.13 + 0.85 * cloudiness;
     oval(-6, 10, 49, 8, "#639cab39");
-    oval(5, 0, 48, 11, "#eefcff");
+    oval(5, 0, 48, 11, w.rain ? "#9bb8d7" : "#eefcff");
     for (const [u, v, r] of [
       [21, -7, 15],
       [-19, -8, 19],
       [3, -16, 23],
     ]) {
-      oval(u, v, r, r * 0.74, "#fbffff");
+      oval(u, v, r, r * 0.74, w.rain ? "#c4d4eb" : "#fbffff");
     }
     c.restore();
   }
   if (w.speed > 0)
     for (let i = 0; i < 10; i++) {
       const t = (i * 0.619 + breeze * 0.043) % 1,
-        x = (i % 2 ? -699 : 532) + t * 150,
-        y = -195 + ((i * 113) % 430);
+        x = (i % 2 ? -635 : 608) + (t - 0.5) * dx * 150,
+        y = -195 + ((i * 113) % 430) + (t - 0.5) * dy * 150;
       c.globalAlpha = Math.sin(t * Math.PI) * Math.min(0.78, w.speed / 22);
       stroke(
         [
           [x, y],
-          [x + 12 + w.speed * 1.3, y - 5],
+          [x + dx * (12 + w.speed * 1.3), y + dy * (12 + w.speed * 1.3)],
         ],
         "#ffffff",
         2,
       );
       stroke(
         [
-          [x + 6, y + 4],
-          [x + 12 + w.speed * 0.8, y + 1],
+          [x - 4 * dy, y + 4 * dx],
+          [x - 4 * dy + dx * (8 + w.speed * 0.8), y + 4 * dx + dy * (8 + w.speed * 0.8)],
         ],
         "#ffffff",
         1.3,
       );
     }
+  if (w.rain > 0) {
+    c.globalAlpha = 0.64;
+    c.strokeStyle = "#e3f7ff";
+    c.lineWidth = 1.5;
+    c.beginPath();
+    const slant = dx * w.speed * 0.55;
+    for (let i = 0; i < 36 + 5 * w.rain; i++) {
+      const t = (i * 0.618 + clock * (0.59 + (i % 5) * 0.06)) % 1;
+      const x = ((i * 197.7) % 1420) - 710 + slant * (t - 0.5) * 22;
+      const y = t * 820 - 410;
+      c.moveTo(x, y);
+      c.lineTo(x + slant, y + 9 + dy * w.speed * 0.1);
+    }
+    c.stroke();
+  }
   c.restore();
 }
 export class Scene {
@@ -328,7 +356,8 @@ export class Scene {
       this.fit = this.baseFit / this.extent;
       this.terrain = null;
       this.activeDevices = Object.keys(model.devices).filter(
-        (id) => ["Capacitor", "Storage"].includes(model.devices[id].kind) && model.devices[id].enabled,
+        (id) =>
+          ["Capacitor", "Storage"].includes(model.devices[id].kind) && model.devices[id].enabled,
       );
     }
     this.frame = frame;
@@ -392,8 +421,9 @@ export class Scene {
       .filter((t) => distance(t.at, p) < t.r)
       .sort((a, b) => distance(a.at, p) - distance(b.at, p));
     if (found.length) return found[0].id;
-    return this.wires.find(({ path: [a, b, c] }) => Math.min(nearest(p, a, b), nearest(p, b, c)) < 12)
-      ?.id;
+    return this.wires.find(
+      ({ path: [a, b, c] }) => Math.min(nearest(p, a, b), nearest(p, b, c)) < 12,
+    )?.id;
   }
   gestures(hover, select) {
     const el = this.canvas,
@@ -479,6 +509,10 @@ export class Scene {
         c.globalCompositeOperation = "source-atop";
         c.fillStyle = "rgba(40,67,126," + Math.max(0, 0.34 - this.frame.weather.sun / 2580) + ")";
         c.fillRect(-800, -500, 1600, 1000);
+        const w = this.frame.weather;
+        const alpha = Math.min(0.15, (w.rain || 0) * 0.004 + (w.cloud || 0) * 0.0006);
+        c.fillStyle = "rgba(42,75,121," + alpha + ")";
+        c.fillRect(-800, -500, 1600, 1000);
       }
       c.restore();
     }
@@ -555,7 +589,13 @@ export class Scene {
           .map(([id, [x, y]]) => ({ x, y, d: devices[id], row: readings[id] })),
       );
     const priority = ([id]) =>
-      id === this.selected ? 0 : devices[id].kind === "Line" ? 3 : devices[id].kind === "Load" ? 2 : 1;
+      id === this.selected
+        ? 0
+        : devices[id].kind === "Line"
+          ? 3
+          : devices[id].kind === "Load"
+            ? 2
+            : 1;
     for (const [id, [x, y]] of sorted.sort((a, b) => priority(a) - priority(b))) {
       const d = devices[id],
         row = readings[id];
@@ -639,6 +679,14 @@ export class Scene {
         continue;
       }
       const close = this.selected === id || this.zoom / this.extent > 1.8;
+      if (d.kind === "Transformer" && close && row.windings && !d.link)
+        mark(
+          [x, y + 23],
+          row.windings.length +
+            " 绕组 · " +
+            (row.loading_pu == null ? "未评级" : (100 * row.loading_pu).toFixed(1) + "%"),
+          kindColor[category(row, this.threshold)],
+        );
       if (d.kind === "Storage") {
         const kw = -row.powers[0][0];
         mark(
@@ -681,7 +729,12 @@ export class Scene {
           "#fffcf1",
           "#30475a",
         );
-      if (this.metric !== "loss" && d.kind === "Line" && !d.switch && this.zoom / this.extent > 1.55) {
+      if (
+        this.metric !== "loss" &&
+        d.kind === "Line" &&
+        !d.switch &&
+        this.zoom / this.extent > 1.55
+      ) {
         const mid = this.wires.find((w) => w.id === id).path[1];
         mark(
           add(mid, [0, -21]),
@@ -703,7 +756,8 @@ export class Scene {
         old = this.prior?.readings[id] || row;
       c.save();
       c.translate(...this.pos[id]);
-      if (d.kind === "Storage") battery(d, row, old.soc + (row.soc - old.soc) * progress, this.clock);
+      if (d.kind === "Storage")
+        battery(d, row, old.soc + (row.soc - old.soc) * progress, this.clock);
       else switchgear(d, row, old.state === row.state ? 1 : progress);
       c.restore();
     }
@@ -722,9 +776,9 @@ export class Scene {
         oval(x, y, 3, 3, "#fff7a1");
       }
     if (this.layers.flow)
-      for (const { id, path } of this.wires) {
+      for (const { id, path, port } of this.wires) {
         const row = this.frame.readings[id],
-          kw = row.powers?.[0][0];
+          kw = row.powers?.[port ?? 0][0];
         if (!row.closed || !(Math.abs(kw) > 0.01)) continue;
         const count = Math.max(1, Math.floor(distance(path[0], path[2]) / 68));
         const speed = 0.17 + 0.46 * Math.min(1, Math.sqrt(Math.abs(kw) / 2200));
@@ -732,7 +786,12 @@ export class Scene {
           let t = ((this.clock * speed + i) / count) % 1;
           if (kw < 0) t = 1 - t;
           const [x, y, a] = segment(path, 0.1 + 0.8 * t);
-          if (this.model.devices[id].kind === "Transformer" && Math.abs(t - 0.5) < 0.19) continue;
+          if (
+            port == null &&
+            this.model.devices[id].kind === "Transformer" &&
+            Math.abs(t - 0.5) < 0.19
+          )
+            continue;
           c.save();
           c.translate(x, y);
           c.rotate(a + (kw < 0 ? Math.PI : 0));

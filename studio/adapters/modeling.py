@@ -3,6 +3,14 @@
 import math
 import re
 
+from studio.device_data import WINDINGS
+from .equipment import (
+    curve_command,
+    read_curve,
+    read_windings,
+    transformer_template,
+    winding_command,
+)
 from .matrices import MATRICES, matrix_value, read_matrices
 
 # 类型 -> 属性 -> 显示名称、单位、下限、上限。模型初值只在编译时读取。
@@ -27,6 +35,8 @@ FIELDS = {
         "NormAmps": ("参考载流值", "A", 0.1, 1e6),
     },
     "Transformer": {
+        "XHT": ("一三绕组电抗", "%", 1e-5, 100),
+        "XLT": ("二三绕组电抗", "%", 1e-5, 100),
         "XHL": ("高低压绕组电抗", "%", 1e-5, 100),
         "%loadloss": ("负载损耗", "%", 0, 50),
         "%noloadloss": ("空载损耗", "%", 0, 50),
@@ -62,6 +72,7 @@ TEMPLATES = {
         "kvar": 0,
     },
     "Capacitor": {"kvar": 60},
+    "Transformer": {},
 }
 
 
@@ -83,11 +94,19 @@ def read_fields(session, devices):
         if device["kind"] == "Line":
             values["units"] = session.read_property(key, "Units")
             values.update(read_matrices(session, key, device["phases"]))
+        if device["kind"] == "Transformer":
+            values.update(read_windings(session.native, key))
+            if device["terminals"] < 3:
+                values.pop("XHT", None)
+                values.pop("XLT", None)
+        if device["kind"] == "Storage":
+            values["inverter_curve"] = read_curve(session, key)
         result[key] = values
     return result
 
 
-def create_device(change, devices):
+def create_device(change, devices, parameters):
+    count = change.pop("windings", 2) if change.get("kind") == "Transformer" else None
     if change.keys() != {"kind", "name", "bus", "phases"}:
         raise ValueError("新增设备参数不完整")
     kind, name, bus, nodes = (change[k] for k in ("kind", "name", "bus", "phases"))
@@ -111,12 +130,32 @@ def create_device(change, devices):
     kv = devices[bus]["base_kv"] * (math.sqrt(3) if len(nodes) == 3 else 1)
     if not kv > 0:
         raise ValueError("接入点缺少电压基准")
+    if kind == "Transformer":
+        if len(nodes) != 3:
+            raise ValueError("变压器模板要求三相母线")
+        cmd, initial = transformer_template(key, bus, kv, count, devices)
+        parameters[key] = initial
+        return key, cmd
     defaults = " ".join(f"{k}={v}" for k, v in TEMPLATES[kind].items())
     terminal = bus[4:] + "." + ".".join(map(str, nodes))
     return (
         key,
         f"New {key} bus1={terminal} phases={len(nodes)} conn=wye kV={kv:.12g} {defaults}",
     )
+
+
+def edit_windings(key, initial, values, checks):
+    merged = {k: values.get(k, checks.get((key, k), initial[k])) for k in WINDINGS}
+    if "%loadloss" in values:
+        if "r_pct" in values:
+            raise ValueError("总负载损耗与绕组电阻不能同时指定")
+        merged["r_pct"] = [values["%loadloss"] / 2] * 2 + merged["r_pct"][2:]
+    # %Rs 与 %loadloss 联动，后者总是由前两个绕组派生。
+    command = winding_command(merged, initial)
+    for field, v in merged.items():
+        checks[key, field] = v
+    checks[key, "%loadloss"] = sum(merged["r_pct"][:2])
+    return command
 
 
 def compile_plan(plan, base):
@@ -130,6 +169,7 @@ def compile_plan(plan, base):
         or len(plan["changes"]) > 64
     ):
         raise ValueError("建模文件版本、原始模型摘要或修改数无效")
+    parameters = base.parameters.copy()
     devices = base.devices.copy()
     commands = []
     checks = {}
@@ -139,7 +179,7 @@ def compile_plan(plan, base):
         if "kind" in change:
             device = change.copy()
             values = device.pop("values", None)
-            key, cmd = create_device(device, devices)
+            key, cmd = create_device(device, devices, parameters)
             devices[key] = dict(kind=device["kind"])
             commands.append(cmd)
             if "values" not in change:
@@ -156,7 +196,14 @@ def compile_plan(plan, base):
         fields = FIELDS.get(devices[key]["kind"], {})
         values = change["values"]
         matrix_keys = set(MATRICES).intersection(base.parameters.get(key, {}))
-        if not values.keys() <= fields.keys() | matrix_keys:
+        extra = set()
+        if key.startswith("Transformer."):
+            extra = set(WINDINGS)
+            if len(parameters[key]["rated_kv"]) < 3 and values.keys() & {"XHT", "XLT"}:
+                raise ValueError("没有第三绕组")
+        if key.startswith("Storage."):
+            extra = {"inverter_curve"}
+        if not values.keys() <= fields.keys() | matrix_keys | extra:
             raise ValueError("属性未开放建模")
         if key.startswith("Load.") and "kW" in values and "kvar" not in values:
             original = base.parameters.get(key, TEMPLATES["Load"])
@@ -182,6 +229,16 @@ def compile_plan(plan, base):
                 )
             parts.append(f"{name}={value:.15g}")
             checks[key, name] = value
+        if "inverter_curve" in values:
+            points = values["inverter_curve"]
+            cmd, curve = curve_command(points, key, len(commands))
+            commands.append(cmd)
+            parts.append(f"EffCurve={curve}")
+            checks[key, "inverter_curve"] = points
+        if key.startswith("Transformer.") and (
+            values.keys() & WINDINGS.keys() or "%loadloss" in values
+        ):
+            parts.append(edit_windings(key, parameters[key], values, checks))
         if matrix_keys.intersection(values):
             # 分离 LineCode 会重置单位并恢复其他矩阵的原始量纲，必须同组写回。
             original = base.parameters[key]
@@ -209,7 +266,18 @@ def verify_model(box, checks, ids):
         if name == "units":
             if actual != value:
                 raise ValueError(f"{key} 线路长度单位被重置")
-        elif name in MATRICES:
+        elif name == "inverter_curve":
+            if (
+                not actual
+                or len(actual) != len(value)
+                or any(
+                    not math.isclose(x, y, rel_tol=1e-9, abs_tol=1e-12)
+                    for a, b in zip(actual, value)
+                    for x, y in zip(a, b)
+                )
+            ):
+                raise ValueError(f"{key} 逆变器曲线回读不一致")
+        elif name in MATRICES or name in WINDINGS:
             if (
                 not isinstance(actual, list)
                 or len(actual) != len(value)

@@ -265,6 +265,64 @@ def verify(page, output, port):
     assert change("weather", button="applyWeather")["weather"]["sun"] == 0
     click("fit")
     save("night")
+    click("sky")
+    page.get_by_role("button", name="阵雨").click()
+    page.fill("#startHour", "12")
+    rain = change("weather", button="applyWeather")
+    assert rain["weather"]["rain"] == 36
+    save("showers")
+    with page.expect_download() as download:
+        click("weatherSave")
+    with page.expect_response("**/api") as request:
+        page.set_input_files("#weatherFile", str(download.value.path()))
+    assert request.value.ok, request.value.text()
+    page.wait_for_selector('#weatherSeries:has-text("synthetic")')
+    assert request.value.json()["frame"]["grid"] == rain["grid"]
+    page.locator("#weatherSeries").scroll_into_view_if_needed()
+    page.wait_for_timeout(250)
+    save("sequence")
+    assert change("step")["weather"]["index"] == 1
+    click("fit")
+    switch("base")
+    find("Bus.675")
+    page.select_option("#addKind", "Transformer")
+    page.select_option("#windings", "3")
+    page.fill("#addName", "campus")
+    new = change("model", button="addDevice")
+    assert len(new["readings"]["Transformer.campus"]["windings"]) == 3
+    page.locator("#design > summary").click()
+    page.locator("#design details summary").nth(1).click()
+    page.fill('[data-winding="tap_pu1"]', "1.00625")
+    assert (
+        change("model", button="editModel")["readings"]["Transformer.campus"][
+            "windings"
+        ][1]["tap"]
+        == 1.00625
+    )
+    find("Bus.campus_lv")
+    page.select_option("#addKind", "Storage")
+    page.fill("#addName", "bat")
+    change("model", button="addDevice")
+    page.locator("#design > summary").click()
+    page.locator("#design details summary").click()
+    page.get_by_text("填入示例曲线").click()
+    page.locator("#effPoints").scroll_into_view_if_needed()
+    save("curve")
+    change("model", button="editModel")
+    frame = change("preview", 50)
+    assert frame["trace"]["Storage.bat"]["applied"]["kw"] == 36.48
+    energy = change("step")["interval"]["Storage.bat"]["energy"]
+    assert abs(energy["residual_kwh"]) < 1e-5
+    page.locator("#panel").evaluate("e=>e.scrollTop=0")
+    page.wait_for_timeout(800)
+    save("energy")
+    change("preview", -30)
+    find("Transformer.campus")
+    save("windings")
+    page.locator("#design > summary").click()
+    change("model", button="baseModel")
+    click("fit")
+    switch("hybrid")
     click("layers")
     for mode in ("voltage", "loss", "vuf"):
         page.select_option("#metric", mode)
