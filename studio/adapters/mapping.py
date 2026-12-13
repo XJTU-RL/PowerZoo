@@ -1,6 +1,6 @@
 """把编译清单和单次完整 GridState 投影为沙盘的静态描述与动态帧。"""
 
-from math import isfinite
+from math import isfinite, hypot
 
 from envs.powergrid.topology import is_closed, reachable_phases, source_nodes
 
@@ -71,6 +71,21 @@ def phase_status(value, connected, limits):
     return "正常"
 
 
+def voltage_unbalance(session, name, phases):
+    """从同一解的 OpenDSS 对称分量取负序/正序，缺相时不推定为零。"""
+    if set(phases) != {1, 2, 3} or any(
+        v in {"缺测", "断开", "失电"} for v in phases.values()
+    ):
+        return None
+    if session.native.SetActiveBus(name) < 0:
+        return None
+    seq = session.native.ActiveBus.CplxSeqVoltages
+    if len(seq) != 6 or not all(map(isfinite, seq)):
+        return None
+    positive = hypot(*seq[2:4])
+    return 100 * hypot(*seq[4:]) / positive if positive > 1e-6 else None
+
+
 def bus_reading(session, name, volts, live, limits):
     phases = {
         n: phase_status(volts.get(n), (name, n) in live, limits)
@@ -79,6 +94,7 @@ def bus_reading(session, name, volts, live, limits):
     return dict(
         voltage=volts,
         status=phases,
+        vuf_pct=voltage_unbalance(session, name, phases),
         line_voltage=session.line_to_line_voltages(name) if len(volts) > 1 else {},
     )
 

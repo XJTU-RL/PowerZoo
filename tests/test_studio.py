@@ -58,3 +58,29 @@ def test_solar_cycle_and_city_loads():
         )
     finally:
         b.close()
+
+
+def test_three_phase_unbalance_from_native_phasors():
+    import pytest
+    import cmath
+    from studio.adapters.powerzoo import create
+
+    box = create()
+    try:
+        a = cmath.exp(2j * cmath.pi / 3)
+        for name in box.session.bus_names:
+            box.session.native.SetActiveBus(name)
+            bus = box.session.native.ActiveBus
+            row = box.frame["readings"]["Bus." + name]
+            if len(row["voltage"]) < 3:
+                assert row["vuf_pct"] is None
+                continue
+            values = bus.Voltages
+            phases = {
+                n: complex(*values[2 * i : 2 * i + 2]) for i, n in enumerate(bus.Nodes)
+            }
+            u, v, w = (phases[i] for i in (1, 2, 3))
+            expected = 100 * abs(u + a * a * v + a * w) / abs(u + a * v + a * a * w)
+            assert row["vuf_pct"] == pytest.approx(expected, abs=1e-5)
+    finally:
+        box.close()

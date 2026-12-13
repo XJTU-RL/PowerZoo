@@ -1,3 +1,4 @@
+import { analysisPanel } from "./analysis.js";
 import { playback } from "./replay.js";
 import { Scene, names, phases, category } from "./scene.js";
 const $ = (id) => document.getElementById(id);
@@ -246,7 +247,7 @@ function show(which) {
   page = which;
   const labels = {
     list: "设备清单",
-    layers: "显示设置",
+    layers: "专业分析与显示设置",
     issues: "告警设备",
     compare: "工况对比",
     scale: "全网负荷",
@@ -339,6 +340,7 @@ function layers() {
     '<h3>重载预警 <span id="threshold"></span></h3><input type="range" min="40" max="99" id="warning"><p class="note">仅改变预警显示。条纹表示超过模型额定值，灰色表示断开或无评级。线路 NormalAmps 未核实。母线按相对中性点 ' +
     model.limits.join("–") +
     ' pu 判断。</p><p class="note">OpenDSS · 手动模式，原生自动控制已停用。箭头为端口 1 的有功，≤ 0.01 kW 停止。</p>';
+  analysisPanel(content, scene, frame, layers);
   for (const k in scene.layers)
     $(k).onchange = (e) => {
       scene.layers[k] = e.target.checked;
@@ -742,7 +744,12 @@ function detail() {
         ? " · Δ 相对第 " + ref.version + " 帧"
         : "") +
     "</div>";
-  if (r.voltage) html += voltages(r, old);
+  if (r.voltage)
+    html +=
+      voltages(r, old) +
+      (Number.isFinite(r.vuf_pct)
+        ? metric("电压不平衡度 %", r.vuf_pct, old?.vuf_pct, 4)
+        : row("电压不平衡度", "缺序分量或不适用"));
   if (r.loading_pu != null) html += gauge(r.loading_pu, 1);
   if (r.soc != null) {
     html +=

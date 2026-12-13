@@ -1,4 +1,5 @@
 import { lightAt, illuminate } from "./lighting.js";
+import { measure } from "./analysis.js";
 import { painter, landscape } from "./art.js";
 
 const distance = ([a, b], [x, y]) => Math.hypot(x - a, y - b);
@@ -289,6 +290,7 @@ export class Scene {
     this.canvas = canvas;
     this.overlay = overlay;
     this.layers = { names: true, flow: true, green: true, phase: false, demand: false };
+    this.metric = "loading";
     this.threshold = 0.8;
     this.clock = 0;
     this.paused = false;
@@ -494,8 +496,9 @@ export class Scene {
       const selected = this.selected === id || this.selected === devices[id].link;
       if (selected) stroke(path, "#ffcf29", width + 10);
       stroke(path, "#fcffe7", width + 3);
-      stroke(path, kindColor[state], width, row.closed ? [] : [7, 6]);
-      if (state === "over") stroke(path, "#ff9c61", width, [3, 10]);
+      const loss = measure(this.metric, row);
+      stroke(path, loss?.color || kindColor[state], width, row.closed ? [] : [7, 6]);
+      if (!loss && state === "over") stroke(path, "#ff9c61", width, [3, 10]);
     }
     for (const [id, [x, y]] of sorted) {
       const d = devices[id],
@@ -570,7 +573,12 @@ export class Scene {
         const states = Object.values(row.status);
         const bad = states.some((s) => s === "低压" || s === "高压");
         const off = states.find((s) => ["缺测", "断开", "失电"].includes(s));
-        const color = off ? "#737e91" : bad ? "#bc4331" : "#244863";
+        const m = measure(this.metric, row);
+        const color = m?.color || (off ? "#737e91" : bad ? "#bc4331" : "#244863");
+        if (m) {
+          oval(x, y - 42, 15, 15, "#fffeeb");
+          oval(x, y - 42, 12, 12, color);
+        }
         const where = ["Bus.854", "Bus.814r", "Bus.852r"].includes(id)
           ? [x - 55, y - 16]
           : id === "Bus.650"
@@ -581,7 +589,9 @@ export class Scene {
         if (this.layers.names)
           mark(
             where,
-            (id.slice(4) === "sourcebus" ? "电源" : id.slice(4).toUpperCase()) + (off || ""),
+            (id.slice(4) === "sourcebus" ? "电源" : id.slice(4).toUpperCase()) +
+              (off || "") +
+              (m && (this.zoom / this.extent > 1.2 || id === this.selected) ? " " + m.text : ""),
             color,
           );
         if (this.layers.phase || this.zoom / this.extent > 2) {
@@ -593,6 +603,14 @@ export class Scene {
         }
       }
       if (!this.layers.names) continue;
+      if (
+        this.metric === "loss" &&
+        (this.zoom / this.extent > 1.25 || this.selected === id) &&
+        row.losses
+      ) {
+        const m = measure(this.metric, row);
+        if (m) mark([x, y - 16], m.text, m.color);
+      }
       if (d.kind === "Vsource")
         mark([x - 20, y + 36], "主网 " + Math.round(this.frame.grid[0]) + " kW", "#285775");
       if (row.enabled === false) {

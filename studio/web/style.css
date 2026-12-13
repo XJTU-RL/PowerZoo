@@ -645,3 +645,35 @@ body.playback :is(#sky, #case, #network, #replay, #manual) {
     bottom: 120px;
   }
 }
+#scaleLegend {
+  position: absolute;
+  bottom: 22px;
+  left: 18px;
+  padding: 13px 16px;
+  background: #fffffff5;
+  box-shadow: var(--shadow);
+  border-radius: 16px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+#scaleLegend i {
+  display: inline-block;
+  width: 24px;
+  height: 7px;
+  margin-right: 9px;
+  border-radius: 4px;
+}
+#metric {
+  width: 100%;
+  margin-bottom: 9px;
+}
+@media (max-width: 1150px) {
+  #scaleLegend {
+    bottom: 90px;
+  }
+}
+@media (max-width: 800px) {
+  #scaleLegend {
+    display: none;
+  }
+}
