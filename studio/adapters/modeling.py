@@ -105,28 +105,71 @@ def read_fields(session, devices):
     return result
 
 
-def create_device(change, devices, parameters):
+def line_template(key, endpoints, nodes, devices, checks):
+    """教学模板，长度单位 km，每公里各相独立，不模拟互阻或充电电流。"""
+    terminals = []
+    bases = []
+    for endpoint in endpoints:
+        if not re.fullmatch(r"Bus\.[a-z0-9_]+", endpoint):
+            raise ValueError("线路母线标识无效")
+        kv = devices[endpoint].get("base_kv")
+        if type(kv) not in (int, float) or not math.isfinite(kv) or kv <= 0:
+            raise ValueError("线路端点缺少有效相地电压基准")
+        bases.append(kv)
+        terminals.append(endpoint[4:] + "." + ".".join(map(str, nodes)))
+    if endpoints[0] == endpoints[1]:
+        raise ValueError("线路两端不能是同一母线")
+    if not math.isclose(*bases, rel_tol=1e-9):
+        raise ValueError("线路两端标称相地电压不匹配")
+
+    n = len(nodes)
+    parts = [f"New {key} phases={n} bus1={terminals[0]} bus2={terminals[1]}"]
+    checks[key, "buses"] = terminals
+    checks[key, "nodes"] = nodes * 2
+    for field, value in (("Rmatrix", 0.4), ("Xmatrix", 0.3), ("Cmatrix", 0)):
+        data = [value if i == j else 0 for i in range(n) for j in range(i + 1)]
+        parts.append(f"{field}={matrix_value(field, data, n)}")
+        checks[key, field] = data
+    for field, value in (("units", "km"), ("Length", 0.25)):
+        parts.append(f"{field}={value}")
+        checks[key, field] = value
+    return " ".join(parts)
+
+
+def create_device(change, devices, parameters, checks):
     count = change.pop("windings", 2) if change.get("kind") == "Transformer" else None
+    bus2 = change.pop("bus2", None) if change.get("kind") == "Line" else None
     if change.keys() != {"kind", "name", "bus", "phases"}:
         raise ValueError("新增设备参数不完整")
     kind, name, bus, nodes = (change[k] for k in ("kind", "name", "bus", "phases"))
     if (
-        kind not in TEMPLATES
+        not isinstance(kind, str)
+        or (kind != "Line" and kind not in TEMPLATES)
         or not isinstance(name, str)
         or not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", name)
     ):
         raise ValueError("模板不支持或名称无效，请用小写字母开头的英文、数字和下划线")
     key = kind + "." + name
-    if key in devices or devices.get(bus, {}).get("kind") != "Bus":
+    endpoints = (bus, bus2) if kind == "Line" else (bus,)
+    if (
+        key in devices
+        or any(
+            not isinstance(endpoint, str)
+            or devices.get(endpoint, {}).get("kind") != "Bus"
+            for endpoint in endpoints
+        )
+    ):
         raise ValueError("设备重名或母线不存在")
     if (
         not isinstance(nodes, list)
         or len(nodes) not in (1, 3)
         or any(type(n) is not int or n not in (1, 2, 3) for n in nodes)
         or sorted(set(nodes)) != nodes
-        or not set(nodes) <= set(devices[bus]["nodes"])
+        or any(not set(nodes) <= set(devices[end]["nodes"]) for end in endpoints)
     ):
         raise ValueError("仅支持本母线已有的单相或 ABC 三相")
+    if kind == "Line":
+        return key, line_template(key, endpoints, nodes, devices, checks)
     kv = devices[bus]["base_kv"] * (math.sqrt(3) if len(nodes) == 3 else 1)
     if not kv > 0:
         raise ValueError("接入点缺少电压基准")
@@ -179,7 +222,7 @@ def compile_plan(plan, base):
         if "kind" in change:
             device = change.copy()
             values = device.pop("values", None)
-            key, cmd = create_device(device, devices, parameters)
+            key, cmd = create_device(device, devices, parameters, checks)
             devices[key] = dict(kind=device["kind"])
             commands.append(cmd)
             if "values" not in change:
@@ -262,6 +305,10 @@ def verify_model(box, checks, ids):
     if box.devices.keys() != ids:
         raise ValueError("编译后设备清单与预期不一致")
     for (key, name), value in checks.items():
+        if name in ("buses", "nodes"):
+            if box.devices[key][name] != value:
+                raise ValueError(f"{key} 线路接线或相序回读不一致")
+            continue
         actual = box.parameters[key].get(name)
         if name == "units":
             if actual != value:
