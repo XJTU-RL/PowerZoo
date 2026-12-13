@@ -495,7 +495,7 @@ function climate() {
     energy(pv) +
     energy(turbine) +
     "</div>" +
-    '<p class="note">实际辐照度 ' +
+    '<p class="note">组件平面辐照（POA） ' +
     num(w.sun, 0) +
     " W/m² · 组件 " +
     num(w.panel, 1) +
@@ -503,17 +503,23 @@ function climate() {
     num(w.speed, 1) +
     " m/s</p>" +
     '<div class="instrument" id="weatherSeries"><strong>' +
-    (w.series ? esc(w.series.site + " · " + w.series.kind) : "人工天气 · 本地时钟") +
+    (w.series ? "载入天气 · " + esc(w.index + "/" + w.series.intervals) + " h" : "人工天气 · 虚拟站点") +
     "</strong>" +
     (w.series
-      ? esc(w.timestamp + " · " + w.index + "/" + w.series.intervals) +
-        "<br><small>" +
-        esc(w.series.source + " · " + w.quality + " · " + w.series.sha256.slice(0, 12)) +
+      ? esc(w.timestamp) +
+        "<br><small>SHA-256 · " +
+        esc(w.series.sha256.slice(0, 12)) +
         "</small>"
       : "") +
+    row("气温", num(w.ambient, 1) + " °C") +
     row("云量 / 雨强", num(w.cloud, 0) + "% · " + num(w.rain, 1) + " mm/h") +
     row("来风方向 · 正北为 0°", num(w.direction, 0) + "°") +
-    '<canvas id="weatherPlot" width="580" height="165" aria-label="辐照与风速输入序列"></canvas><small class="seriesKey">辐照 0–1200 W/m²　<span>风速 0–35 m/s</span></small>' +
+    '<canvas id="weatherPlot" width="580" height="180" aria-label="辐照、风速与逐时质量色带" aria-describedby="weatherQuality"></canvas><small class="seriesKey">辐照 0–1200 W/m²　<span>风速 0–35 m/s</span></small>' +
+    '<div id="weatherQuality"></div>' +
+    '<p class="note">POA 与组件温度用于光伏，风速用于风电。' +
+    (t.schedule ? "气温参与分时负荷响应。" : "分时负荷已关闭，气温不调整负荷。") +
+    (w.series ? "云量不再衰减已载入的 POA。" : "合成时，云量衰减辐照，气温用于估算组件温度。") +
+    "雨强和风向仅影响画面。</p>" +
     '<button id="weatherSave">' +
     (w.series ? "导出当前序列" : "导出 24 h 序列") +
     "</button>" +
@@ -567,13 +573,13 @@ function climate() {
     (t.schedule ? "checked" : "") +
     "></label>" +
     '<button id="applyWeather" class="primary">预览天气</button>' +
-    '<p class="note">人工情景 · 滑块为中心值。波动 100% 时辐照度、气温、风速的扰动上限分别为 ±400 W/m²、±6 °C、±6 m/s。相同种子和时刻复用样本，单步才换样。开启日照周期后，辐照度滑块为正午基准，日出至日落按正弦缩放，再按云量衰减。雨强与风向只影响画面。导出以已预览的设置从零时刻生成。</p>';
+    '<p class="note">人工情景 · 滑块为中心值。波动 100% 时辐照度、气温、风速的扰动上限分别为 ±400 W/m²、±6 °C、±6 m/s。相同种子和时刻复用样本，单步才换样。开启日照周期后，辐照度滑块为正午基准，日出至日落按正弦缩放，再按云量衰减。导出以已预览的设置从零时刻生成。</p>';
   const canvas = $("weatherPlot");
   const sequence = api({ op: "export_weather", token, version: frame.version });
   sequence
     .then((data) => {
       if (canvas.isConnected && data.version === frame.version)
-        weatherPlot(canvas, data.series, w.index);
+        weatherPlot(canvas, data.series, w.index, $("weatherQuality"));
     })
     .catch((err) => {
       if (canvas.isConnected) error(err.message);
