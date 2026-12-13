@@ -51,6 +51,54 @@ def check_curve(points):
             raise ValueError("功率点须递增，效率须非递减，充电映射须可逆")
 
 
+# 天气协议允许的组件温度与辐照范围。
+PANEL_TEMPERATURES = (-50, 110)
+IRRADIANCE_W_M2 = (0, 1200)
+# OpenDSS 对光伏的温度、效率两条曲线都在定义域外按端段斜率线性外推，范围只能由输入保证。
+
+
+def check_curve_shape(points):
+    """2–16 个有限的 [横坐标, 纵坐标] 数值点，横坐标严格递增。"""
+    if not (
+        isinstance(points, list)
+        and 2 <= len(points) <= 16
+        and all(numbers(p, 2, -1e9, 1e9) for p in points)
+        and all(b[0] > a[0] for a, b in zip(points, points[1:]))
+    ):
+        raise ValueError("曲线需 2–16 点，横坐标严格递增且数值有限")
+
+
+def check_temperature_curve(points):
+    """组件温度 °C 对 Pmpp 倍率，倍率为 1 的温度即 Pmpp 的定义温度。"""
+    check_curve_shape(points)
+    if (
+        any(p[1] <= 0 or p[1] > 2 for p in points)
+        or points[0][0] > PANEL_TEMPERATURES[0]
+        or points[-1][0] < PANEL_TEMPERATURES[1]
+    ):
+        raise ValueError("温度曲线需覆盖 -50 至 110 °C，倍率在 0 至 2 之间")
+    factors = [p[1] for p in points]
+    if not min(factors) <= 1 <= max(factors):
+        raise ValueError("温度曲线须经过倍率 1.0，该温度即 Pmpp 的定义温度")
+
+
+def check_efficiency_cover(points, pmpp_kw, kva, max_factor):
+    """效率曲线须覆盖最大直流 = Pmpp × 最高辐照 × 最高温度倍率。"""
+    reach = pmpp_kw * IRRADIANCE_W_M2[1] / 1000 * max_factor / kva
+    if not points or points[-1][0] < reach - 1e-9:
+        raise ValueError(f"效率曲线横坐标须覆盖到最大直流 {reach:.3f} pu，请联合修改曲线或额定量")
+
+
+def check_efficiency_curve(points, pmpp_kw, kva, max_factor):
+    """直流功率 / 逆变器 kVA 对效率。"""
+    check_curve_shape(points)
+    if points[0][0] != 0 or any(p[1] < 0.5 or p[1] > 1 for p in points):
+        raise ValueError("效率曲线横坐标须从 0 起，效率在 0.5–1")
+    check_efficiency_cover(points, pmpp_kw, kva, max_factor)
+    if any(u * v <= x * y for (x, y), (u, v) in zip(points, points[1:])):
+        raise ValueError("交流出力 = 直流 × 效率，须随直流功率递增")
+
+
 def discharge_limit(dc_kw, kva, points):
     """把可用直流功率映射到交流侧。曲线定义域之外不外推。"""
     x = min(1, max(0, dc_kw / kva))

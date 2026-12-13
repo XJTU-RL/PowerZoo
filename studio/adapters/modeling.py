@@ -2,8 +2,15 @@
 
 import math
 import re
+from functools import partial
 
-from studio.device_data import WINDINGS
+from studio.device_data import (
+    WINDINGS,
+    check_curve_shape,
+    check_efficiency_curve,
+    check_efficiency_cover,
+    check_temperature_curve,
+)
 from .equipment import (
     curve_command,
     read_curve,
@@ -12,6 +19,18 @@ from .equipment import (
     winding_command,
 )
 from .matrices import MATRICES, matrix_value, read_matrices
+
+# 曲线参数 -> 回读失败时的名称。
+CURVES = {
+    "inverter_curve": "逆变器效率曲线",
+    "temperature_curve": "温度曲线",
+    "efficiency_curve": "效率曲线",
+}
+# 光伏曲线 -> 原生属性、曲线对象名前缀。
+PV_CURVES = {
+    "temperature_curve": ("P-TCurve", "pt"),
+    "efficiency_curve": ("EffCurve", "eff"),
+}
 
 # 类型 -> 属性 -> 显示名称、单位、下限、上限。模型初值只在编译时读取。
 FIELDS = {
@@ -101,6 +120,14 @@ def read_fields(session, devices):
                 values.pop("XLT", None)
         if device["kind"] == "Storage":
             values["inverter_curve"] = read_curve(session, key)
+        if device["kind"] == "PVSystem":
+            # 只拦形状损坏的曲线：平台原始曲线可能不覆盖运行范围，由界面标注外推。
+            values["temperature_curve"] = read_curve(
+                session, key, "P-TCurve", check_curve_shape
+            )
+            values["efficiency_curve"] = read_curve(
+                session, key, check=check_curve_shape
+            )
         result[key] = values
     return result
 
@@ -201,6 +228,30 @@ def edit_windings(key, initial, values, checks):
     return command
 
 
+def edit_pv_curves(key, values, current, checks, number):
+    """校验并生成光伏两条曲线的命令；额定量与温度倍率取本次修改后的生效值。"""
+    pmpp, kva = values.get("Pmpp", current["Pmpp"]), values.get("kVA", current["kVA"])
+    temperature = values.get("temperature_curve", current["temperature_curve"])
+    factor = max((p[1] for p in temperature), default=1.0)
+    validators = {
+        "temperature_curve": check_temperature_curve,
+        "efficiency_curve": partial(
+            check_efficiency_curve, pmpp_kw=pmpp, kva=kva, max_factor=factor
+        ),
+    }
+    commands, refs = [], []
+    for name, (prop, prefix) in PV_CURVES.items():
+        if name not in values:
+            continue
+        command, curve = curve_command(
+            values[name], key, number + len(commands), prefix, validators[name]
+        )
+        commands.append(command)
+        refs.append(f"{prop}={curve}")
+        checks[key, name] = values[name]
+    return commands, refs
+
+
 def compile_plan(plan, base):
     if (
         not isinstance(plan, dict)
@@ -246,6 +297,8 @@ def compile_plan(plan, base):
                 raise ValueError("没有第三绕组")
         if key.startswith("Storage."):
             extra = {"inverter_curve"}
+        if devices[key]["kind"] == "PVSystem":
+            extra = set(PV_CURVES)
         if not values.keys() <= fields.keys() | matrix_keys | extra:
             raise ValueError("属性未开放建模")
         if key.startswith("Load.") and "kW" in values and "kvar" not in values:
@@ -278,6 +331,12 @@ def compile_plan(plan, base):
             commands.append(cmd)
             parts.append(f"EffCurve={curve}")
             checks[key, "inverter_curve"] = points
+        if devices[key]["kind"] == "PVSystem":
+            new, refs = edit_pv_curves(
+                key, values, parameters[key], checks, len(commands)
+            )
+            commands.extend(new)
+            parts.extend(refs)
         if key.startswith("Transformer.") and (
             values.keys() & WINDINGS.keys() or "%loadloss" in values
         ):
@@ -313,7 +372,7 @@ def verify_model(box, checks, ids):
         if name == "units":
             if actual != value:
                 raise ValueError(f"{key} 线路长度单位被重置")
-        elif name == "inverter_curve":
+        elif name in CURVES:
             if (
                 not actual
                 or len(actual) != len(value)
@@ -323,7 +382,7 @@ def verify_model(box, checks, ids):
                     for x, y in zip(a, b)
                 )
             ):
-                raise ValueError(f"{key} 逆变器曲线回读不一致")
+                raise ValueError(f"{key} {CURVES[name]}回读不一致")
         elif name in MATRICES or name in WINDINGS:
             if (
                 not isinstance(actual, list)
@@ -341,3 +400,8 @@ def verify_model(box, checks, ids):
     for key, values in box.parameters.items():
         if key.startswith("Storage.") and values["kWRated"] > values["kVA"]:
             raise ValueError("储能额定功率不能超过逆变器容量，请联合修改")
+        if key.startswith("PVSystem.") and values["efficiency_curve"]:
+            factor = max((p[1] for p in values["temperature_curve"]), default=1.0)
+            check_efficiency_cover(
+                values["efficiency_curve"], values["Pmpp"], values["kVA"], factor
+            )

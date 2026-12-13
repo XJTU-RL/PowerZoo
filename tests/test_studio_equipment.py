@@ -9,9 +9,18 @@ import dss
 import pytest
 
 from studio.adapters.powerzoo import create
-from studio.device_data import check_curve
+from studio.device_data import check_curve, check_efficiency_curve, check_temperature_curve
 
 ROOT = Path(__file__).resolve().parents[1]
+SOLAR = "PVSystem.solar"
+# 引擎实测：两条曲线都在定义域外按端段斜率线性外推。
+# 温度曲线横轴为组件温度 °C、纵轴为 Pmpp 倍率；效率曲线横轴为直流 / 逆变器 kVA。
+TEMPERATURE = [[-50, 1.3], [25, 1.0], [110, 0.55]]
+# 最大直流 = Pmpp 360 × 1.2 kW/m² × 最高倍率 1.3，相对 400 kVA 为 1.404。
+EFFICIENCY = [[0, 0.82], [0.3, 0.95], [0.9, 0.97], [1.45, 0.97]]
+# 平台 pv_physics.dss 现有的两条曲线：温度只到 0–100 °C，效率从 0.1 起、止于 1.2。
+PLATFORM_TEMPERATURE = [[0, 1.2], [25, 1.0], [75, 0.8], [100, 0.6]]
+PLATFORM_EFFICIENCY = [[0.1, 0.86], [0.2, 0.9], [1.0, 0.98], [1.2, 0.99]]
 TRANSFORMER = "Transformer.campus"
 BATTERY = "Storage.bat"
 CURVE = [[0, 0.8], [0.2, 0.92], [0.6, 0.96], [1, 0.96]]
@@ -165,6 +174,209 @@ def test_winding_linkage_and_rejection():
 def test_reject_invalid_curve(curve):
     with pytest.raises(ValueError):
         check_curve(curve)
+
+
+def test_accept_pv_curves():
+    check_temperature_curve(TEMPERATURE)
+    check_efficiency_curve(EFFICIENCY, 360, 400, 1.3)
+    # 覆盖要求随额定量和温度倍率变化：最大直流 = Pmpp × 1.2 kW/m² × 最高倍率。
+    check_efficiency_curve([[0, 0.82], [0.6, 0.97]], 200, 400, 1.0)
+
+
+@pytest.mark.parametrize(
+    "curve",
+    [
+        [[25, 1.0]],
+        [[-50, 1.3], [25, 1.0], [25, 0.9], [110, 0.5]],
+        [[0, 1.2], [25, 1.0], [100, 0.6]],
+        [[-50, 0], [25, 1.0], [110, 0.5]],
+        [[-50, 2.5], [25, 1.0], [110, 0.5]],
+        [[-50, 1.3], [25, 1.1], [110, 1.05]],
+        [[-50, 1.3], [25, float("nan")], [110, 0.55]],
+    ],
+)
+def test_reject_invalid_temperature_curve(curve):
+    with pytest.raises(ValueError):
+        check_temperature_curve(curve)
+
+
+@pytest.mark.parametrize(
+    "curve",
+    [
+        [[0.1, 0.86], [0.5, 0.96]],
+        [[0, 0.82], [0.6, 0.95], [0.3, 0.97]],
+        [[0, 0.82], [0.3, 0.95]],
+        [[0, 0.82], [0.3, 0.95], [1.3, 0.97]],
+        [[0, 0.4], [0.9, 0.95]],
+        [[0, 0.82], [1.45, 1.01]],
+        [[0, 0.82], [1.0, 0.96], [1.45, 0.6]],
+        [[0, 0.82], [1.45, float("inf")]],
+    ],
+)
+def test_reject_invalid_efficiency_curve(curve):
+    with pytest.raises(ValueError):
+        check_efficiency_curve(curve, 360, 400, 1.3)
+
+
+def test_read_platform_pv_curves():
+    with closing(create(weather=True)) as b:
+        params = b.parameters[SOLAR]
+        # 原样读回 pv_physics.dss 的两条曲线：读取不按写入的范围规则拦截。
+        assert params["temperature_curve"] == PLATFORM_TEMPERATURE
+        assert params["efficiency_curve"] == PLATFORM_EFFICIENCY
+        assert b.description()["parameters"][SOLAR] == params
+
+
+def test_read_curve_rejects_only_broken_shape():
+    from studio.adapters.equipment import read_curve
+    from studio.device_data import check_curve_shape
+
+    engine = dss.DSS.NewContext()
+    engine.AllowForms = False
+    for command in (
+        "New Circuit.probe basekV=4.16 pu=1 phases=3",
+        "New XYCurve.narrow npts=3 xarray=[0 25 100] yarray=[1.2 1 0.6]",
+        "New XYCurve.single npts=1 xarray=[0] yarray=[1]",
+        "New PVSystem.pv bus1=sourcebus.1.2.3 phases=3 kV=4.16 kVA=400 Pmpp=360 P-TCurve=narrow",
+        "New PVSystem.one bus1=sourcebus.1.2.3 phases=3 kV=4.16 kVA=400 Pmpp=360 P-TCurve=single",
+    ):
+        engine.Text.Command = command
+    circuit = engine.ActiveCircuit
+
+    class Session:
+        native = circuit
+
+        @staticmethod
+        def read_property(element, key):
+            circuit.SetActiveElement(element)
+            return circuit.ActiveDSSElement.Properties(key).Val
+
+    assert read_curve(Session(), "PVSystem.pv", "P-TCurve", check_curve_shape) == [
+        [0, 1.2],
+        [25, 1.0],
+        [100, 0.6],
+    ]
+    with pytest.raises(ValueError):
+        read_curve(Session(), "PVSystem.one", "P-TCurve", check_curve_shape)
+
+
+def solar(base, **values):
+    return dict(base.plan, changes=[dict(id=SOLAR, values=values)])
+
+
+def solar_reference(tmp_path, temperature, efficiency):
+    """独立上下文直接用新曲线定义光伏，不经过 Studio 的命令生成。"""
+    folder = Path(shutil.copytree(ROOT / "node_systems/13Bus", tmp_path / "grid"))
+    engine = dss.DSS.NewContext()
+    engine.AllowChangeDir = False
+    curves = [
+        "New XYCurve.%s npts=%d xarray=[%s] yarray=[%s]"
+        % (
+            name,
+            len(points),
+            " ".join(str(p[0]) for p in points),
+            " ".join(str(p[1]) for p in points),
+        )
+        for name, points in (("refPT", temperature), ("refEff", efficiency))
+    ]
+    commands = [
+        f'compile "{folder / "network.dss"}"',
+        "New Generator.wind bus1=680.1.2.3 phases=3 kV=4.16 kW=0 kvar=0 kVA=600 model=1 status=fixed",
+        *curves,
+        "New PVSystem.solar phases=3 bus1=680.1.2.3 kV=4.16 kVA=400 Pmpp=360 pf=1"
+        " %cutin=0 %cutout=0 P-TCurve=refPT EffCurve=refEff",
+        "set mode=snapshot controlmode=off",
+        "CalcVoltageBases",
+        "set stepsize=3600 number=1 maxiterations=100 tolerance=1e-8",
+    ]
+    for cmd in commands:
+        engine.Text.Command = cmd
+    return engine
+
+
+def test_pv_curve_transaction_matches_native(tmp_path):
+    with closing(create(weather=True)) as base:
+        plan = solar(base, temperature_curve=TEMPERATURE, efficiency_curve=EFFICIENCY)
+        original = base.frame
+    engine = solar_reference(tmp_path, TEMPERATURE, EFFICIENCY)
+    c = engine.ActiveCircuit
+    with closing(create(weather=True, plan=plan)) as b:
+        params = b.parameters[SOLAR]
+        assert params["temperature_curve"] == TEMPERATURE
+        assert params["efficiency_curve"] == EFFICIENCY
+        assert params["Pmpp"] == 360 and params["kVA"] == 400
+        settings = dict(b.frame["weather"]["settings"], spread=0)
+        for sun, ambient in ((800, 24), (1200, -20), (1200, 50), (300, 24), (0, 24)):
+            w = b.run("weather", **dict(settings, sun=sun, ambient=ambient))["weather"]
+            engine.Text.Command = (
+                f"Edit PVSystem.solar irradiance={w['sun'] / 1000:.12g}"
+                f" temperature={w['panel']:.12g}"
+            )
+            c.Solution.SolveSnap()
+            c.SetActiveElement("PVSystem.solar")
+            element = c.ActiveCktElement
+            native = dict(zip(element.AllVariableNames, element.AllVariableValues))
+            row = b.frame["readings"][SOLAR]
+            # 端口功率为三相总和。
+            assert row["powers"][0][0] == pytest.approx(element.TotalPowers[0], abs=1e-5)
+            assert row["pv"]["dc_kw"] == pytest.approx(float(native["PanelkW"]), abs=1e-6)
+            assert row["pv"]["temperature_factor"] == pytest.approx(
+                float(native["P_TFactor"]), abs=1e-9
+            )
+            assert row["pv"]["efficiency"] == pytest.approx(
+                float(native["Efficiency"]), abs=1e-9
+            )
+        # 只替换本设备的曲线引用，平台共享的两条曲线对象保持原样。
+        curves = b.session.native.XYCurves
+        for name, expected in (
+            ("MyPvsT", PLATFORM_TEMPERATURE),
+            ("MyEff", PLATFORM_EFFICIENCY),
+        ):
+            curves.Name = name
+            assert [
+                list(p) for p in zip(curves.Xarray.tolist(), curves.Yarray.tolist())
+            ] == expected
+        sha = b.description()["sha"]
+    with closing(create(weather=True, plan=json.loads(json.dumps(plan)))) as restored:
+        assert restored.description()["sha"] == sha
+    with closing(create(weather=True)) as untouched:
+        assert untouched.frame == original
+
+
+def test_reject_pv_curves_in_transaction():
+    with closing(create(weather=True)) as base:
+        for values in [
+            dict(temperature_curve=[[0, 1.2], [25, 1.0], [100, 0.6]]),
+            dict(efficiency_curve=[[0, 0.82], [0.3, 0.95]]),
+            dict(efficiency_curve=[[0, 0.82], [1.45, 1.01]]),
+            dict(efficiency_curve=[[0, 0.82], [1.0, 0.96], [1.45, 0.6]]),
+            dict(Pmpp_pct=100),
+        ]:
+            with pytest.raises(ValueError):
+                create(weather=True, plan=solar(base, **values))
+
+
+def test_pv_ratings_and_curves_must_cover():
+    with closing(create(weather=True)) as base:
+        # 平台效率曲线止于 1.2；最大直流 = Pmpp × 1.2 kW/m² × 最高倍率 / kVA。
+        for values in (
+            dict(Pmpp=500),
+            dict(kVA=200),
+            dict(temperature_curve=[[-50, 1.5], [25, 1.0], [110, 0.5]]),
+        ):
+            with pytest.raises(ValueError):
+                create(weather=True, plan=solar(base, **values))
+        for values in (
+            dict(Pmpp=320),
+            dict(Pmpp=500, efficiency_curve=[[0, 0.82], [0.3, 0.95], [1.9, 0.97]]),
+            dict(
+                temperature_curve=[[-50, 1.5], [25, 1.0], [110, 0.5]],
+                efficiency_curve=[[0, 0.82], [1.65, 0.97]],
+            ),
+        ):
+            with closing(create(weather=True, plan=solar(base, **values))) as b:
+                ratings = {k: v for k, v in values.items() if k in ("Pmpp", "kVA")}
+                assert ratings.items() <= b.parameters[SOLAR].items()
 
 
 @pytest.mark.parametrize("end, phases", [("7", [1, 2, 3]), ("2", [2])])
