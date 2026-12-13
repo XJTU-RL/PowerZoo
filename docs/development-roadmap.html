@@ -392,6 +392,42 @@ dialog p{margin:.6rem 0}dialog a{color:var(--aqua)}
       "status": "候选验收",
       "result": "共享电气量测、设备布局与时序入口已整理。三组固定动作逐步一致，双馈线合成回归完成 64 回合，IEEE 34 原生参考匹配。",
       "next": "核对跨平台检查并保留外部算例缺口。短训策略越限步率高于保持位置，后续独立定位。"
+    },
+    {
+     "id": "distribution-sandbox-design",
+     "date": "2026-12-13",
+     "label": "配电沙盘",
+     "state": "plan",
+     "status": "设计",
+     "result": "先在 13Bus 串通独立 OpenDSS 工况、同帧量测与交互场景，风电作为独立示例。",
+     "next": "对拍真实读数并核验手动操作、浏览器与输入隔离。"
+    },
+    {
+     "id": "distribution-sandbox-local",
+     "date": "2026-12-13",
+     "label": "13Bus 沙盘",
+     "state": "wait",
+     "status": "本机候选验收",
+     "result": "独立 DSS 对拍、储能步进、风电反送与浏览器 55 个对象点选通过。线路额定值待核实。",
+     "next": "复核显示与额定依据，再按原生参考扩展 34Bus；尚未合并。"
+    },
+    {
+     "id": "distribution-sandbox-hybrid",
+     "date": "2026-12-13",
+     "label": "双网风光天气",
+     "state": "wait",
+     "status": "本机候选验收",
+     "result": "13Bus 和 34Bus 可切换，接入光伏、风机、可重演天气与分类负荷。34Bus 风光场景的 158 个对象已逐个点选。",
+     "next": "补齐线路额定依据与天气数据来源，规划 123Bus。尚未合并。"
+    },
+    {
+     "id": "distribution-sandbox-replay",
+     "date": "2026-12-13",
+     "label": "设备动作与模型回放",
+     "state": "wait",
+     "status": "本机候选验收",
+     "result": "电容投切与储能电量接入量测，13Bus、34Bus 短训检查点可逐帧对照保持基线。",
+     "next": "用研究检查点复核效果。实时旁观尚未接入，候选未合并。"
     }
    ]
   },

@@ -8,13 +8,14 @@
 | :--- | :--- | :--- |
 | `train.py` | 公共 MARL 训练入口（覆盖六类电力环境，带能力预检与配置校验） | `python scripts/train.py --config configs/experiments/vvc_13bus_smoke.yaml --validate-config` |
 | `train_centralized.py` | 集中式单智能体训练与重载入口（SB3 PPO/SAC/TD3、LDCPPO、CBESS） | `python scripts/train_centralized.py --config configs/experiments/cbess_ldcppo_quickstart.yaml` |
-| `eval.py` | 统一独立进程策略/基线回放与标准物理账本 CLI（导出 JSON/CSV） | `python scripts/eval.py --config configs/experiments/vvc_13bus_smoke.yaml --baseline hold --output <dir>` |
+| `eval.py` | 统一独立进程策略/基线回放与标准物理账本 CLI（导出 JSON/CSV，VVC 单回合检查点配对 hold 可加 `--sandbox` 导出沙盘回放） | `python scripts/eval.py --config configs/experiments/vvc_13bus_smoke.yaml --baseline hold --output <dir>` |
 | `vvc_case_library.py` | VVC 算例清单查询、上游原件核验与参考场景目录生成（IEEE 34/123） | `python scripts/vvc_case_library.py list` |
 
 ## 2. 跨平台运行时与环境家族验收
 
 | 脚本 | 用途 |
 | :--- | :--- |
+| `check_distribution_sandbox_browser.py` | 启动 `python -m envs.distribution_sandbox` 后，用 Playwright 与 Chrome 核验 13Bus、34Bus、天气、分类负荷与逐对象点选，`--output` 可保存截图 |
 | `check_runtime.py` | 跨平台最小基线自检（OpenDSS 双引擎、CUDA、带空格路径、spawn 多进程、可选 `--train --require-cuda`） |
 | `check_training.py` | 五类电力环境公共 CLI 短训练与恢复冒烟 |
 | `check_capabilities.py` | 环境与算法能力矩阵及预检拦截核验 |

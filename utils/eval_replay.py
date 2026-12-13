@@ -29,7 +29,7 @@ class _Result:
     digest: str | None = None
 
 
-def _device_checkpoint(env, loaded, seeds, path, backend, manifest):
+def _device_checkpoint(env, loaded, seeds, path, backend, manifest, on_step):
     kind, path, policy, modules = load_policy(
         path, loaded.main_args["algo"], loaded.algo_args, env, manifest
     )
@@ -44,15 +44,17 @@ def _device_checkpoint(env, loaded, seeds, path, backend, manifest):
         adapter = SingleAgentAdapter(env.env, action_space_type=mode)
         model = load_model(path, adapter, backend=kind, cfg=loaded)
         model.policy.set_training_mode(False)
-        rows, digest = frozen([model.policy], lambda: rollout.centralized(adapter, model, seeds))
+        rows, digest = frozen(
+            [model.policy], lambda: rollout.centralized(adapter, model, seeds, on_step)
+        )
     else:
         if backend:
             raise ValueError("--backend 只用于集中式 checkpoint")
-        rows, digest = frozen(modules, lambda: rollout.marl(env, policy, seeds))
+        rows, digest = frozen(modules, lambda: rollout.marl(env, policy, seeds, on_step))
     return _Result(rows, manifest, f"checkpoint:{kind}", path.name, digest)
 
 
-def _run_arm(loaded, seeds, *, baseline=None, checkpoint=None, backend=None):
+def _run_arm(loaded, seeds, *, baseline=None, checkpoint=None, backend=None, on_step=None):
     family = loaded.main_args["env"]
     sequential = environment_spec(family).interaction == "sequential"
     torch.manual_seed(seeds.start)
@@ -72,7 +74,7 @@ def _run_arm(loaded, seeds, *, baseline=None, checkpoint=None, backend=None):
         if checkpoint is not None:
             path = Path(checkpoint)
             if not sequential:
-                return _device_checkpoint(env, loaded, seeds, path, backend, manifest)
+                return _device_checkpoint(env, loaded, seeds, path, backend, manifest, on_step)
             if backend:
                 raise ValueError("顺序任务不接受集中式后端")
             with pricing_policy(path, manifest, env) as (predict, modules):
@@ -86,7 +88,7 @@ def _run_arm(loaded, seeds, *, baseline=None, checkpoint=None, backend=None):
             rows = rollout.native(core, seeds)
         else:
             policy = policy_for(baseline, core, env.action_space, family=family)
-            rows = rollout.marl(env, policy, seeds)
+            rows = rollout.marl(env, policy, seeds, on_step)
         return _Result(rows, manifest, f"baseline:{baseline}")
 
 
@@ -104,6 +106,7 @@ def evaluate_replay(
     seed: int = 0,
     output_dir: Optional[Path] = None,
     overrides: Optional[list[str]] = None,
+    sandbox: bool = False,
 ) -> dict[str, Any]:
     """冻结参数，独立创建候选和对照环境，配对成功后才导出 JSON/CSV。"""
     validate_request(checkpoint, baseline, backend, episodes)
@@ -116,15 +119,39 @@ def evaluate_replay(
         split=split,
         baselines=(baseline, compare_baseline),
     )
+    recorder = None
+    if sandbox:
+        from envs.distribution_sandbox.record import PairedRecording
+
+        if (
+            loaded.main_args["env"] != "vvc"
+            or not checkpoint
+            or compare_baseline != "hold"
+            or episodes != 1
+            or output_dir is None
+        ):
+            raise ValueError(
+                "沙盘需要 VVC --checkpoint --compare-baseline hold --episodes 1 --output <dir>"
+            )
+        recorder = PairedRecording(loaded.env_args["system_name"])
     prepare_run(loaded)
     seeds = range(seed, seed + episodes)
-    result = _run_arm(loaded, seeds, baseline=baseline, checkpoint=checkpoint, backend=backend)
+    result = _run_arm(
+        loaded,
+        seeds,
+        baseline=baseline,
+        checkpoint=checkpoint,
+        backend=backend,
+        on_step=recorder and recorder.candidate,
+    )
     rows, manifest = result.rows, result.manifest
     if any(row["split"] != split for row in rows):
         raise ValueError("回放实际消费的分片与请求不一致")
     control = delta = None
     if compare_baseline:
-        reference = _run_arm(loaded, seeds, baseline=compare_baseline)
+        reference = _run_arm(
+            loaded, seeds, baseline=compare_baseline, on_step=recorder and recorder.hold
+        )
         if manifest != reference.manifest:
             raise ValueError("配对回放物理清单不一致")
         control, delta = paired_comparison(rows, reference.rows, compare_baseline)
@@ -163,4 +190,6 @@ def evaluate_replay(
     }
     if output_dir is not None:
         write_ledger(ledger, output_dir)
+        if recorder:
+            recorder.save(ledger, Path(output_dir) / "sandbox.json.gz")
     return ledger

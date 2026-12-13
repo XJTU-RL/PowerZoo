@@ -59,6 +59,7 @@ def main(argv=None):
         help="输出目录（写入 eval_ledger.json 与 eval_episodes.csv）",
     )
     parser.add_argument("--set", dest="overrides", action="append", default=[])
+    parser.add_argument("--sandbox", action="store_true", help="导出 VVC 单回合检查点与 hold 的沙盘回放")
     args = parser.parse_args(argv)
     for plugin in args.plugin:
         load_plugin_module(plugin)
@@ -76,6 +77,7 @@ def main(argv=None):
         seed=args.seed,
         output_dir=args.output,
         overrides=args.overrides,
+        sandbox=args.sandbox,
     )
     print(json.dumps(ledger["summary"], indent=2, ensure_ascii=False))
     return 0
