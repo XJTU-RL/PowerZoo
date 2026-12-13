@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "id": "powerzoo.microcity",
+  "version": "1.0.0",
+  "source": "PowerZoo 原创配色与假设设备参数，仅供仿真实验",
+  "palettes": [
+    {"name":"滨海蓝湾","roofs":["#3578ad","#47acb3","#df865f","#306d81","#ffbe68"],"offices":["#4d819b","#3f9e94","#4789ae","#2b597e"]},
+    {"name":"秋日街区","roofs":["#c54c35","#efa03a","#df692c","#aa3943","#d38943"],"offices":["#ba5b47","#a27557","#ce7851","#846855"]}
+  ],
+  "presets": [
+    {"name":"居民楼 · 24 kW","kind":"Load","values":{"kW":24,"kvar":8,"Model":1}},
+    {"name":"工业园 · 240 kW","kind":"Load","values":{"kW":240,"kvar":96,"Model":1}},
+    {"name":"社区储能 · 120 kWh","kind":"Storage","values":{"kWRated":60,"kVA":60,"kWhRated":120,"%stored":60,"%reserve":15,"%EffCharge":95,"%EffDischarge":95}},
+    {"name":"园区储能 · 500 kWh","kind":"Storage","values":{"kWRated":180,"kVA":200,"kWhRated":500,"%stored":70,"%reserve":20,"%EffCharge":94,"%EffDischarge":94}},
+    {"name":"无功补偿 · 90 kvar","kind":"Capacitor","values":{"kvar":90}},
+    {"name":"无功补偿 · 180 kvar","kind":"Capacitor","values":{"kvar":180}}
+  ]
+}
