@@ -139,6 +139,21 @@ def measured(trace, readings):
             entry["limit_reason"] = "储能 SOC 与区间能量限制"
 
 
+def describe(session, devices, limits, network, specs):
+    return dict(
+        devices=devices,
+        controls=specs,
+        limits=limits,
+        step=session.step_seconds,
+        sha=session.model_sha256,
+        master=session.master,
+        wind=WIND in devices,
+        network=network,
+        weather_bounds=BOUNDS if PV in devices else None,
+        overlays=session.overlays,
+    )
+
+
 class Sandbox:
     def __init__(self, session, limits, network="13Bus"):
         self.network = network
@@ -158,17 +173,8 @@ class Sandbox:
         self.run("reset")
 
     def description(self):
-        return dict(
-            devices=self.devices,
-            controls=self.specs,
-            limits=self.limits,
-            step=self.session.step_seconds,
-            sha=self.session.model_sha256,
-            master=self.session.master,
-            wind=WIND in self.devices,
-            network=self.network,
-            weather_bounds=BOUNDS if PV in self.devices else None,
-            overlays=self.session.overlays,
+        return describe(
+            self.session, self.devices, self.limits, self.network, self.specs
         )
 
     def _restore(self, point):

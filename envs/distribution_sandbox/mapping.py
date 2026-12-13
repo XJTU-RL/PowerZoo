@@ -113,7 +113,10 @@ def element_reading(session, key, desc, state):
 
 
 def capture(session, devices, limits):
-    state = session.read_state()
+    return capture_state(session, devices, limits, session.read_state())
+
+
+def capture_state(session, devices, limits, state):
     live = reachable_phases(source_nodes(session), state.branches)
     readings = {
         bus_id(name): bus_reading(session, name, volts, live, limits)

@@ -1,5 +1,6 @@
 """统一独立回放与标准物理账本 CLI（scripts/eval.py）端到端验收测试。"""
 
+import gzip
 import json
 from pathlib import Path
 import subprocess
@@ -93,6 +94,7 @@ def test_eval_replays_saved_ippo_checkpoint_deterministically_and_rejects_mismat
         episodes=1,
         seed=11,
         output_dir=tmp_path / "eval_1",
+        sandbox=True,
         overrides=["env.max_episode_steps=4", "model.hidden_sizes=[16,16]"],
     )
     ledger_2 = evaluate_replay(
@@ -104,6 +106,14 @@ def test_eval_replays_saved_ippo_checkpoint_deterministically_and_rejects_mismat
         seed=11,
         overrides=["env.max_episode_steps=4", "model.hidden_sizes=[16,16]"],
     )
+    recording = json.loads(gzip.decompress((tmp_path / "eval_1/sandbox.json.gz").read_bytes()))
+    assert recording["meta"]["parameter_digest"] == ledger_2["parameter_digest"]
+    assert recording["model"]["controls"] == {}
+    for arm, ledger in (("candidate", ledger_2), ("hold", ledger_1["baseline"])):
+        frames = recording[arm]
+        assert len(frames) == 4
+        assert sum(f["losses"][0] for f in frames) / 4 == pytest.approx(ledger["summary"]["mean_loss_kw"])
+        assert all("Storage.batt1" in f["trace"] for f in frames)
     assert ledger_1["parameter_unchanged"] is True
     assert ledger_1["parameter_digest"] == ledger_2["parameter_digest"]
     assert ledger_1["summary"] == ledger_2["summary"]

@@ -65,6 +65,7 @@ def verify(page, output, port):
             and f'"op":"{name}"' in (r.request.post_data or "")
         ) as req:
             click(button or name)
+        assert req.value.ok, req.value.text()
         frame = req.value.json()["frame"]
         page.wait_for_selector(f'body[data-frame="{frame["version"]}"]')
         return frame
@@ -185,7 +186,53 @@ def verify(page, output, port):
     assert group["values"]["Load.s890"] == 0.85
     page.wait_for_selector(f'body[data-frame="{group["version"]}"]')
     save("loads34")
+    # 在手动 34Bus 修改后临时查看另一条馈线，不请求任何物理操作。
+    requests = []
+
+    def observe(request):
+        if request.url.endswith("/api"):
+            requests.append(request.method)
+
+    page.on("request", observe)
+    with page.expect_response("**/replay.json") as replay:
+        click("replay")
+    page.wait_for_selector("#score")
+    record = replay.value.json()
+    assert record["demo"] and "13Bus" in page.inner_text("#replayName")
+    assert "缺测" not in page.inner_text("#score")
+    assert "31.00" in page.inner_text("#score")
+    save("replay")
+    page.locator('[title="Storage.batt1"]').click()
+    assert not page.locator("#native, #preview").count()
+    click("next")
+    assert "47.37" in page.inner_text("#panel")
+    page.wait_for_timeout(700)
+    save("replay-storage")
+    page.select_option("#arm", "hold")
+    assert "100.00" in page.inner_text("#panel")
+    page.select_option("#arm", "candidate")
+    page.locator('[title="Capacitor.cap2"]').click()
+    page.fill("#seek", "13")
+    assert "已切除" in page.inner_text("#panel")
+    click("next")
+    assert "已投入" in page.inner_text("#panel")
+    page.wait_for_timeout(700)
+    save("replay-cap")
+    page.select_option("#playSpeed", "2×")
+    click("play")
+    page.wait_for_selector('body[data-frame="15"]')
+    click("play")
+    assert "已切除" in page.inner_text("#panel")
+    click("back")
+    assert "已投入" in page.inner_text("#panel")
+    click("leave")
+    assert not requests
+    page.remove_listener("request", observe)
+    assert page.input_value("#network") == "34Bus"
+    assert page.input_value("#case") == "hybrid"
+    assert page.get_attribute("body", "data-frame") == str(group["version"])
     find("Load.s890")
+    assert float(page.input_value("#number")) == 0.85
     save("factory34")
     find("PVSystem.solar")
     save("solar34")

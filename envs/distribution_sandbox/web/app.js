@@ -1,3 +1,4 @@
+import { playback } from "./replay.js";
 import { Scene, names, phases, category } from "./scene.js";
 const $ = (id) => document.getElementById(id);
 const icons = {
@@ -35,7 +36,8 @@ const row = (label, value) =>
   '<div class="row"><span>' + esc(label) + "</span><span>" + esc(value) + "</span></div>";
 const content = $("content"),
   panel = $("panel");
-let model,
+let manual,
+  model,
   frame,
   previous,
   reference,
@@ -102,7 +104,7 @@ function error(message) {
 }
 $("error").onclick = () => ($("error").hidden = true);
 async function run(op, args = {}) {
-  if (busy) return;
+  if (busy || manual) return;
   busy = true;
   $("status").textContent = "求解中…";
   $("error").hidden = true;
@@ -120,16 +122,7 @@ async function run(op, args = {}) {
     } else if (data.token !== token || data.frame.version <= frame.version) return;
     previous = frame;
     frame = data.frame;
-    scene.update(model, frame);
-    $("status").textContent = "已收敛";
-    $("time").textContent =
-      "T + " + num(frame.seconds / 3600, 0) + " h    ·    第 " + frame.version + " 帧";
-    $("undo").disabled = !frame.undo;
-    updateSky();
-    counts();
-    if (page) show(page);
-    document.body.dataset.frame = frame.version;
-    performance.mark("sandbox-frame");
+    refresh();
   } catch (e) {
     $("status").textContent = frame ? "上次有效帧" : "加载失败";
     error(e.message);
@@ -141,6 +134,79 @@ async function run(op, args = {}) {
     $("case").disabled = false;
   }
 }
+function refresh(animate = true) {
+  scene.update(model, frame, animate);
+  $("status").textContent = manual
+    ? ($("arm").value === "candidate" ? "模型" : "保持") + " · 已收敛"
+    : "已收敛";
+  $("time").textContent =
+    (manual ? "场景 " : "T + ") +
+    num(frame.seconds / 3600, model.step % 3600 ? 2 : 0) +
+    " h · 第 " +
+    frame.version +
+    " 帧";
+  $("undo").disabled = !frame.undo;
+  updateSky();
+  counts();
+  if (page) show(page);
+  document.body.dataset.frame = frame.version;
+  performance.mark("sandbox-frame");
+}
+function toggleReplay(active) {
+  document.body.classList.toggle("playback", active);
+  for (const id of ["replayName", "score", "transport"]) $(id).hidden = !active;
+  hide();
+  query = "";
+}
+function leave() {
+  toggleReplay(false);
+  ({ model, frame, reference, previous, query } = manual);
+  scene.zoom = manual.zoom;
+  scene.pan = manual.pan;
+  scene.paused = manual.paused;
+  manual = null;
+  refresh(false);
+}
+$("replay").onclick = async () => {
+  if (busy || manual || !frame) return;
+  busy = true;
+  $("error").hidden = true;
+  try {
+    const res = await fetch("/replay.json");
+    const data = await res.json();
+    if (!res.ok) throw Error(data.error);
+    manual = {
+      model,
+      frame,
+      reference,
+      previous,
+      query,
+      zoom: scene.zoom,
+      pan: scene.pan,
+      paused: scene.paused,
+    };
+    toggleReplay(true);
+    scene.home();
+    scene.paused = false;
+    model = data.model;
+    playback(
+      data,
+      (active, other, animate) => {
+        frame = active;
+        reference = other;
+        previous = null;
+        refresh(animate);
+      },
+      select,
+      leave,
+    );
+  } catch (e) {
+    if (manual) leave();
+    error(e.message);
+  } finally {
+    busy = false;
+  }
+};
 function counts() {
   const ids = Object.keys(frame.readings);
   const buses = ids.filter((id) => isBus(id) && alertsFor(frame.readings[id]).length);
@@ -472,16 +538,14 @@ function loads() {
         );
       })
       .join("");
-  document
-    .querySelectorAll("[data-profile]")
-    .forEach(
-      (button) =>
-        (button.onclick = () =>
-          run("group", {
-            profile: button.dataset.profile,
-            value: button.previousElementSibling.valueAsNumber,
-          })),
-    );
+  document.querySelectorAll("[data-profile]").forEach(
+    (button) =>
+      (button.onclick = () =>
+        run("group", {
+          profile: button.dataset.profile,
+          value: button.previousElementSibling.valueAsNumber,
+        })),
+  );
 }
 
 function summary() {
@@ -576,7 +640,7 @@ function trace(data) {
     row("请求", values(data.requested)) +
     row("应用", values(data.applied)) +
     row("实测", values(data.measured)) +
-    (data.limit_reason ? '<b class="alert">' + data.limit_reason + "</b>" : "")
+    (data.limit_reason ? '<b class="alert">' + esc(data.limit_reason) + "</b>" : "")
   );
 }
 function voltages(r, old) {
@@ -660,11 +724,25 @@ function detail() {
     frame.version +
     " 帧 · " +
     (editable ? "手动控制" : frame.weather && [pv, turbine].includes(key) ? "天气驱动" : "只读") +
-    (ref ? " · Δ 相对第 " + ref.version + " 帧" : "") +
+    (manual
+      ? " · Δ 相对同刻" + ($("arm").value === "candidate" ? "保持基线" : "模型")
+      : ref
+        ? " · Δ 相对第 " + ref.version + " 帧"
+        : "") +
     "</div>";
   if (r.voltage) html += voltages(r, old);
   if (r.loading_pu != null) html += gauge(r.loading_pu, 1);
-  if (r.soc != null) html += gauge(r.soc, 1);
+  if (r.soc != null) {
+    html +=
+      gauge(r.soc, 1) +
+      metric("储能量 kWh", d.max_kwh * r.soc, old && d.max_kwh * old.soc) +
+      row("高于保留线的电量", num(Math.max(0, r.soc - d.reserve) * d.max_kwh) + " kWh") +
+      row("实测功率 · 放正充负", num(-firstP(r)) + " kW");
+  }
+  if (r.state != null)
+    html +=
+      metric("无功注入 kvar", -r.powers[0][1], old && -old.powers[0][1]) +
+      row("开关状态", r.state ? "投入" : "切除");
   if ([pv, turbine].includes(key)) {
     html += metric("实际发出 kW", output(key), output(key, ref)) + gauge(output(key), d.kva);
     if (frame.weather) {
@@ -702,7 +780,9 @@ function detail() {
     html +=
       row("铭牌 kW / kvar", d.kw + " / " + d.kvar) +
       row("原生模型 / 假设用途", d.load_model + " / " + d.profile) +
-      row("时段与温度系数", num(frame.multipliers[d.profile] ?? 1, 3));
+      (manual
+        ? row("负荷来源", "回放场景")
+        : row("时段与温度系数", num(frame.multipliers[d.profile] ?? 1, 3)));
   if (d.kind === "Generator")
     html +=
       '<p class="note">' +
@@ -717,8 +797,9 @@ function detail() {
     html +=
       "<details><summary>刚完成区间的指令与实测</summary>" + trace(frame.interval[key]) + "</details>";
   if (!r.voltage) {
-    html +=
-      '<details id="native"><summary>检索全部 OpenDSS 原生属性</summary><div>读取中…</div></details>';
+    if (!manual)
+      html +=
+        '<details id="native"><summary>检索全部 OpenDSS 原生属性</summary><div>读取中…</div></details>';
     html += "<details><summary>端子、分相量测与接线</summary>" + ports(d, r);
     for (const id of d.parents) html += item(id) + voltages(frame.readings[id], ref?.readings[id]);
     html += "</details>";

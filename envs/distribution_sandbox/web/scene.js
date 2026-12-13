@@ -306,12 +306,17 @@ export class Scene {
     };
     requestAnimationFrame(animate);
   }
-  update(model, frame) {
+  update(model, frame, animate = true) {
+    this.prior = animate && model === this.model && !this.paused ? this.frame : null;
+    this.changedAt = this.clock;
     if (model !== this.model) {
       this.model = model;
       Object.assign(this, layout(model.devices, model.network));
       this.fit = this.baseFit / this.extent;
       this.terrain = null;
+      this.activeDevices = Object.keys(model.devices).filter(
+        (id) => ["Capacitor", "Storage"].includes(model.devices[id].kind) && model.devices[id].enabled,
+      );
     }
     this.frame = frame;
     this.draw();
@@ -584,6 +589,7 @@ export class Scene {
         mark([x, y + 16], "停用", "#697486");
         continue;
       }
+      const close = this.selected === id || this.zoom / this.extent > 1.8;
       if (d.kind === "Storage") {
         const kw = -row.powers[0][0];
         mark(
@@ -591,7 +597,8 @@ export class Scene {
           "储能 " +
             Math.round(row.soc * 100) +
             "% " +
-            (Math.abs(kw) < 0.01 ? "待机" : kw > 0 ? "放电" : "充电"),
+            (Math.abs(kw) < 0.01 ? "待机" : kw > 0 ? "放电" : "充电") +
+            (close ? " · " + (row.soc * d.max_kwh).toFixed(1) + " kWh" : ""),
           "#096d6d",
         );
       }
@@ -599,7 +606,13 @@ export class Scene {
         mark([x, y + 25], "光伏 " + Math.round(-row.powers[0][0]) + " kW", "#3759ac");
       if (d.kind === "Generator")
         mark([x, y + 17], "风电 " + Math.round(-row.powers[0][0]) + " kW", "#186b89");
-      if (d.kind === "Capacitor") mark([x, y + 17], row.state ? "电容 · 投" : "电容 · 切", "#365572");
+      if (d.kind === "Capacitor")
+        mark(
+          [x, y + 17],
+          (row.state ? "电容 · 投" : "电容 · 切") +
+            (close ? " · " + Math.round(-row.powers[0][1]) + " kvar" : ""),
+          row.state ? "#087963" : "#685760",
+        );
       if (d.switch) mark([x, y + 14], row.closed ? "合" : "分", "#365572");
       if (
         d.kind === "Load" &&
@@ -632,7 +645,19 @@ export class Scene {
   }
   motion() {
     const c = this.context(this.overlay);
-    const { stroke, oval } = painter(c);
+    const { stroke, oval, battery, switchgear } = painter(c);
+    const t = Math.min(1, (this.clock - this.changedAt) / 0.62);
+    const progress = t * t * (3 - 2 * t);
+    for (const id of this.activeDevices) {
+      const d = this.model.devices[id],
+        row = this.frame.readings[id],
+        old = this.prior?.readings[id] || row;
+      c.save();
+      c.translate(...this.pos[id]);
+      if (d.kind === "Storage") battery(d, row, old.soc + (row.soc - old.soc) * progress, this.clock);
+      else switchgear(d, row, old.state === row.state ? 1 : progress);
+      c.restore();
+    }
     if (this.frame.weather) atmosphere(c, this.clock, this.frame.weather, this.extent);
     if (this.layers.flow)
       for (const {

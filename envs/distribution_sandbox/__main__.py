@@ -1,6 +1,7 @@
 """python -m envs.distribution_sandbox"""
 
 import argparse
+import gzip
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
@@ -12,6 +13,7 @@ from time import monotonic
 
 from envs.powergrid.session import DSSSession
 from utils.config_pipeline import ConfigLoader
+from .record import validate
 from .simulation import Sandbox
 
 WEB = Path(__file__).with_name("web")
@@ -19,6 +21,7 @@ ASSETS = {
     "/logo.svg": "logo.svg",
     "/": "index.html",
     "/app.js": "app.js",
+    "/replay.js": "replay.js",
     "/scene.js": "scene.js",
     "/art.js": "art.js",
     "/style.css": "style.css",
@@ -136,6 +139,17 @@ class LocalHandler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_GET(self):
+        if self.path == "/replay.json":
+            try:
+                path = self.server.replay
+                data = json.loads(
+                    gzip.decompress((path or WEB / "demo.json.gz").read_bytes())
+                )
+                validate(data)
+                self.respond(200, dict(data, demo=path is None))
+            except (OSError, ValueError, KeyError, TypeError, EOFError) as exc:
+                self.respond(400, dict(error=f"无法加载回放：{exc}"))
+            return
         if self.path not in ASSETS:
             self.send_error(404)
             return
@@ -165,7 +179,8 @@ class LocalHandler(BaseHTTPRequestHandler):
 
 
 class LocalServer(HTTPServer):
-    def __init__(self, port, factory):
+    def __init__(self, port, factory, replay=None):
+        self.replay = replay
         super().__init__(("127.0.0.1", port), LocalHandler)
         self.sessions = Sessions(factory)
 
@@ -180,7 +195,11 @@ class LocalServer(HTTPServer):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8765)
-    with closing(LocalServer(parser.parse_args().port, create)) as server:
+    parser.add_argument(
+        "--replay", type=Path, help="受信任的 eval.py --sandbox 导出文件"
+    )
+    args = parser.parse_args()
+    with closing(LocalServer(args.port, create, args.replay)) as server:
         print(f"配电沙盘 http://127.0.0.1:{server.server_port}/", flush=True)
         try:
             server.serve_forever()

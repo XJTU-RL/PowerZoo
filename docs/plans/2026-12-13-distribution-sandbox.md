@@ -131,3 +131,34 @@ python scripts/check_distribution_sandbox_browser.py --output results/sandbox-ch
 
 
 本轮全仓回归首次发现浏览器脚本未登记，补齐 scripts/README.md 后复跑 808 项通过、27 项跳过。最后调整负荷示例分档后，重跑沙盘及指令文档测试共 29 项通过。Chrome 158 在 1440×900 下分别点选 55、156、158、57 个对象，13Bus 首帧 272.8 ms、20 次预览中位 14.6 ms、P95 15.1 ms，静置帧回调 144.1 Hz。统计口径同第五节。
+
+## 七、设备动画和策略对照回放
+
+在左上角打开 **模型回放**，点 **播放** 或拖动底部时间轴。选择 **模型 / 保持** 切换同一时刻的两路场景。青色实线与棕色虚线分别表示两路电压越限相点数，游标指向当前区间。一个母线可以有多个越限相点，顶部按母线去重。左侧设备按钮按当前路显示，点击可定位并查看实际指令与量测。右侧 Δ 为当前路减去另一条路。点 **返回手动** 可恢复原来的会话、输入、时钟与参考帧。手动会话仍有 30 分钟空闲超时。
+
+- [模型与保持对照](../assets/distribution-sandbox/replay.jpg) · [电量与放电](../assets/distribution-sandbox/replay-storage.jpg) · [电容投入](../assets/distribution-sandbox/replay-cap.jpg)
+- 建议先看第 1–5 帧的 batt1。柜体分格显示 SOC，橙线为保留比例，顶面箭头按端口实测功率指示充放，待机时停下。第 2 帧实测放电 31.25 kW，区间末 47.37 kWh。第 5 帧虽请求放电 31.25 kW，已到 20 kWh 保留线，应用与实测都为 0。高于保留线的电量按 SOC 计算，未扣未来放电损耗。
+- 选 cap2 后，从第 13 帧向前单步。第 14 帧投入，第 15 帧切除，按实际相数显示触头、指示灯和动作光圈。无功注入取第一端口流入 Q 的相反数。触头与电量格的短暂过渡仅作视觉示意，数值始终来自目标帧。跳帧或切换策略直接定位。手动预览不会积累电量。
+
+### 使用自己的 VVC 检查点
+
+从仓库根目录运行。已有兼容检查点时跳过训练，把 `$models` 设为自己的目录。34Bus 使用 `vvc_34bus_smoke.yaml` 和对应检查点。运行中的 8765 服务可保留。
+
+```powershell
+$cfg = "configs/experiments/vvc_13bus_smoke.yaml"
+python scripts/train.py --config $cfg
+$run = Get-ChildItem results/vvc/13Bus/happo/win13bus -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$models = Join-Path $run.FullName models
+python scripts/eval.py --config $cfg --checkpoint $models --split validation --episodes 1 --compare-baseline hold --sandbox --output results/sandbox_eval
+python -m envs.distribution_sandbox --port 8767 --replay results/sandbox_eval/sandbox.json.gz
+```
+
+浏览器打开 http://127.0.0.1:8767/ 后点击 **模型回放**。一次服务只提供一份由本地命令行指定的可信录制。省略 `--replay` 使用内置的 13Bus 示例，切换手动网络不会替换录制。无需在浏览器提供文件路径或上传权重。集中式 SB3 的 .zip 还要指定对应的 `--backend`，按原有绑定协议选择分片。本机 PPO 的 binding_v1 拒绝切换到验证数据，仅同训练场景重载成功。
+
+### 数据口径与候选验收
+
+`scripts/eval.py --sandbox` 仅支持 13Bus / 34Bus、单回合、完整相对中性点量测的 VVC 检查点和 hold。仍走原有模型绑定、冻结验证和场景配对。在每步完成指标记录后，`record.PairedRecording` 复用该次物理状态和同一 DSS 上下文的补充端口读数。无第二次求解或全网 read_state。每帧功率对应刚完成的区间，SOC 对应区间末。拒绝未收敛、错时、缺帧和设备集合不一致。压缩文件含两路帧、单份静态清单、场景与参数摘要。浏览器只读播放，不向手动会话提交动作，也不跨时刻查询原生属性。实时训练旁观与在线策略接管另行设计。
+
+示例为 CPU HAPPO 240 步短训，seed 0，合成验证场景 validation_000，24 × 1 h。两路均收敛，保持策略固定初始档位与投切，储能待机。模型累计越限 293 相点时，网损 1104.91 kWh，对照分别为 60 相点时、914.03 kWh。模型发生 4 次电容动作（含初始两台切除），储能吞吐 76 kWh。该样例表现更差，仅检验可视化链路。权重保留在本地 results，内置文件只含回放数据。取消 `--sandbox` 即恢复原有评估输出。
+
+本轮全仓 809 项通过，27 项跳过（含可选依赖与外部算例）。pip check、训练及 CUDA 运行时检查通过。IPPO 短回合从场景第 9 h 开始，按原始起点加区间时长校验，带录制和不带录制的评估汇总相同。Chrome 158 验证了跨网络查看回放、动作定位、时间轴和恢复手动倍率，播放期间对 /api 的请求数为 0。另用 34Bus 同配置族短训检查点验证外部文件播放。全仓测试同时运行时，1440×900 首帧 199.4 ms，20 次预览中位 14.7 ms，P95 15.3 ms，3 秒动画回调 32.1 Hz。与前轮的机器负载和刷新率不同，不能据此推断性能提升。

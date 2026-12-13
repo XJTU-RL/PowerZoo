@@ -26,13 +26,51 @@
         <option value="wind">风电 · 手动设定</option>
         <option value="hybrid">风光 · 天气驱动</option>
       </select>
-      <span id="time"></span><span id="status">连接 OpenDSS…</span>
+      <strong id="replayName" hidden></strong><span id="time"></span
+      ><span id="status">连接 OpenDSS…</span>
       <button id="issues" title="查看告警设备"></button>
     </header>
     <nav>
       <button id="list" data-icon="list">设备清单</button>
       <button id="layers" data-icon="layers">图层</button>
+      <button id="replay" data-icon="play" class="primary">模型回放</button>
     </nav>
+    <section id="score" hidden>
+      <strong id="scenario"></strong>
+      <small id="source"></small>
+      <div class="scores">
+        <span>同一时段</span><b>模型</b><b>保持</b> <span>越限相点</span><b></b><b></b>
+        <span>网损 kW</span><b></b><b></b> <span>最低 pu</span><b></b><b></b><span>最高 pu</span><b></b
+        ><b></b> <span>储能 kWh</span><b></b><b></b>
+      </div>
+      <small>越限相点数 · 全回合</small>
+      <svg viewBox="0 0 224 50" aria-label="模型与保持基线的越限相点数">
+        <path d="M2 45H222" stroke="#c3d5d9" />
+        <polyline id="policyCurve" stroke="#008678" stroke-width="2.5" fill="none" />
+        <polyline id="holdCurve" stroke="#bc681a" stroke-width="2" stroke-dasharray="4 2" fill="none" />
+        <line id="cursor" y1="0" y2="50" stroke="#19394d" />
+      </svg>
+      <div id="actions"></div>
+      <small>保持基线固定初始投切与档位，储能待机。</small>
+    </section>
+    <footer id="transport" hidden>
+      <button id="back" title="上一区间">◀</button>
+      <button id="play" class="primary">播放</button>
+      <button id="next" title="下一区间">▶</button>
+      <input type="range" min="1" id="seek" aria-label="回放区间" />
+      <output id="position"></output>
+      <select id="playSpeed" aria-label="播放倍速">
+        <option>0.5×</option>
+        <option selected>1×</option>
+        <option>2×</option>
+        <option>4×</option>
+      </select>
+      <select id="arm" aria-label="显示策略">
+        <option value="candidate">模型</option>
+        <option value="hold">保持</option>
+      </select>
+      <button id="leave">返回手动</button>
+    </footer>
     <button id="sky" title="打开天气与电源"></button>
     <section id="legend">
       <strong>线路负载率 <small>模型参考</small></strong>
@@ -45,7 +83,7 @@
       <button id="plus" data-icon="plus" title="放大"></button>
       <button id="minus" data-icon="minus" title="缩小"></button>
     </div>
-    <footer>
+    <footer id="manual">
       <button id="pause" title="仅暂停视觉动画"></button>
       <button id="step" class="primary" data-icon="step">单步 1 h</button>
       <button id="scale" data-icon="tune">全网负荷</button>

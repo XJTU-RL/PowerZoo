@@ -233,23 +233,80 @@ export function painter(c) {
       for (let i of [-12, 0, 12]) insulator(i, 0, 29);
     }
   }
-  function cabinet(on) {
+  function poles(n) {
+    return Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * 10);
+  }
+  function cabinet(on, n) {
     box(0, 0, 0, 30, 19, 4, dark);
     box(0, 0, 4, 27, 18, 26, "#e4eeee");
-    for (let i of [-8, 0, 8]) {
+    for (const i of poles(n)) {
       box(i, 9, 6, 6, 1, 18, "#6693a6");
-      insulator(i, 0, 30);
+      insulator(i, -6, 30);
+      insulator(i, 6, 30);
     }
     box(0, 10, 24, 24, 1.5, 4, on ? teal : "#9b9290");
   }
-  function storage(soc) {
+  function switchgear(d, row, progress) {
+    const on = row.state,
+      color = on ? "#37edb2" : gold;
+    const angle = (on ? 1 - progress : progress) * 1.19;
+    for (const x of poles(d.phases)) {
+      const end = [x, -6 + 12 * Math.cos(angle), 37 + 12 * Math.sin(angle)];
+      edge([x, -6, 37], end, dark, 4);
+      edge([x, -6, 37], end, on ? "#fff198" : "#ffb86c", 2.4);
+      oval(...project(...end), 2, 2, cream);
+    }
+    if (progress < 1) {
+      c.save();
+      c.globalAlpha = 0.7 * (1 - progress);
+      c.beginPath();
+      c.ellipse(0, -21, 20 + 23 * progress, 13 + 14 * progress, 0, 0, tau);
+      c.strokeStyle = on ? "#00c796" : "#f69532";
+      c.lineWidth = 3;
+      c.stroke();
+      c.restore();
+    }
+    oval(...project(-8, 12, 26), 2.5, 2.5, dark);
+    oval(...project(-8, 12, 26), 1.7, 1.7, color);
+  }
+  function battery(d, row, soc, clock) {
+    const power = -row.powers[0][0];
+    const color = soc <= d.reserve + 1e-6 ? "#ff935d" : "#55ef98";
+    for (let i = 0; i < 10; i++) {
+      const x = -21 + i * 4.2;
+      const fill = Math.min(1, Math.max(0, 10 * soc - i));
+      if (fill > 0)
+        face(
+          [
+            [x, 16, 12],
+            [x + 3.3 * fill, 16, 12],
+            [x + 3.3 * fill, 16, 23],
+            [x, 16, 23],
+          ],
+          color,
+        );
+    }
+    const x = 42 * d.reserve - 21;
+    edge([x, 16, 10], [x, 16, 25], gold, 1.1);
+    if (Math.abs(power) < 0.01) return;
+    const sign = power > 0 ? -1 : 1;
+    const speed = 0.65 + Math.min(1, Math.abs(power) / d.max_kw);
+    for (let i = 0; i < 4; i++) {
+      const x = sign * (-23 + 12 * (i + ((clock * speed) % 1)));
+      const path = [project(x, -5, 35), project(x + sign * 4, 0, 35), project(x, 5, 35)];
+      stroke(path, dark, 4);
+      stroke(path, power > 0 ? "#ffe487" : "#8effd8", 2.5);
+    }
+  }
+  function storage() {
     box(0, 0, 0, 70, 27, 4, dark);
     box(0, 0, 4, 68, 26, 29, "#f4fbf2");
     box(0, 0, 31, 69, 27, 3, teal);
     for (let i = -29; i <= 31; i += 4) box(i, 13, 6, 1, 1, 22, "#c2ded4");
     for (let z = 10; z < 25; z += 3) box(-34, 0, z, 2, 17, 1.2, dark);
-    box(0, 14, 11, 40, 2, 13, dark);
-    if (soc > 0) box(-18 + 18 * soc, 15, 13, 36 * soc, 1, 9, "#55ef98");
+    box(0, 14, 9, 46, 2, 17, dark);
+    box(24, 14, 14, 3, 2, 7, dark);
+    box(0, 0, 34, 58, 16, 1, dark);
   }
   function solar(kw) {
     box(0, 0, 0, 97, 58, 2, "#b4c59c");
@@ -320,8 +377,8 @@ export function painter(c) {
       Bus: () => pole(desc.nodes),
       Vsource: substation,
       Transformer: () => transformer(desc.link),
-      Capacitor: () => cabinet(row.state),
-      Storage: () => storage(row.soc),
+      Capacitor: () => cabinet(row.state, desc.phases),
+      Storage: () => storage(),
       Generator: () => {
         cylinder(0, 0, 0, 10, 4, steel);
         cylinder(0, 0, 4, 3, 90, "#edf8ff");
@@ -335,7 +392,7 @@ export function painter(c) {
     };
     draw[desc.kind]();
   }
-  return { device, stroke, oval, shadow, tree, box };
+  return { device, switchgear, battery, stroke, oval, shadow, tree, box };
 }
 
 export function landscape(c, points) {
