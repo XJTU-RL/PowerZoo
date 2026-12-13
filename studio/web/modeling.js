@@ -1,5 +1,5 @@
 // 固有参数操作创建新模型，运行指令留在原来的手动控制面板。
-import { windingEditor, curveEditor } from "./equipment.js";
+import { windingEditor, curveEditor, CURVE_SPECS } from "./equipment.js";
 const $ = (id) => document.getElementById(id);
 export function editor(el, model, key, apply, presets = []) {
   const d = model.devices[key],
@@ -30,7 +30,9 @@ export function editor(el, model, key, apply, presets = []) {
       section.append(line);
     }
     const windings = windingEditor(section, model.winding_fields, current);
-    const curve = curveEditor(section, current.inverter_curve);
+    const curves = (CURVE_SPECS[d.kind] ?? []).map((spec) =>
+      curveEditor(section, current[spec.key], spec, current),
+    );
     const matrices = new Map();
     for (const [name, unit] of Object.entries(model.matrices)) {
       if (!current[name]) continue;
@@ -65,7 +67,7 @@ export function editor(el, model, key, apply, presets = []) {
     save.textContent = "重新建模并求解";
     save.onclick = () => {
       const values = {};
-      if (!windings(values) || !curve(values)) return;
+      if (!windings(values) || curves.some((read) => !read(values))) return;
       for (const input of inputs) {
         if (!input.reportValidity()) return;
         const name = input.dataset.field;

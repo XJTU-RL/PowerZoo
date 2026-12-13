@@ -82,9 +82,19 @@ def check_temperature_curve(points):
         raise ValueError("温度曲线须经过倍率 1.0，该温度即 Pmpp 的定义温度")
 
 
+def peak_factor(points):
+    """温度曲线的最高倍率；没有曲线时引擎不修正，记为 1。"""
+    return max((p[1] for p in points), default=1.0)
+
+
+def max_dc_pu(pmpp_kw, kva, max_factor):
+    """最大直流功率相对逆变器 kVA 的标幺值：Pmpp × 最高辐照 × 最高温度倍率。"""
+    return pmpp_kw * IRRADIANCE_W_M2[1] / 1000 * max_factor / kva
+
+
 def check_efficiency_cover(points, pmpp_kw, kva, max_factor):
-    """效率曲线须覆盖最大直流 = Pmpp × 最高辐照 × 最高温度倍率。"""
-    reach = pmpp_kw * IRRADIANCE_W_M2[1] / 1000 * max_factor / kva
+    """效率曲线须覆盖最大直流，否则引擎外推出的效率可能超过 1。"""
+    reach = max_dc_pu(pmpp_kw, kva, max_factor)
     if not points or points[-1][0] < reach - 1e-9:
         raise ValueError(f"效率曲线横坐标须覆盖到最大直流 {reach:.3f} pu，请联合修改曲线或额定量")
 

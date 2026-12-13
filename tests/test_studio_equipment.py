@@ -224,6 +224,8 @@ def test_read_platform_pv_curves():
         # 原样读回 pv_physics.dss 的两条曲线：读取不按写入的范围规则拦截。
         assert params["temperature_curve"] == PLATFORM_TEMPERATURE
         assert params["efficiency_curve"] == PLATFORM_EFFICIENCY
+        # 平台温度曲线最高倍率 1.2：最大直流 1.296 pu 超过其效率曲线末端 1.2，这一段靠外推。
+        assert params["max_dc_pu"] == pytest.approx(360 * 1.2 * 1.2 / 400)
         assert b.description()["parameters"][SOLAR] == params
 
 
@@ -305,6 +307,8 @@ def test_pv_curve_transaction_matches_native(tmp_path):
         assert params["temperature_curve"] == TEMPERATURE
         assert params["efficiency_curve"] == EFFICIENCY
         assert params["Pmpp"] == 360 and params["kVA"] == 400
+        # 最大直流 = Pmpp × 1.2 kW/m² × 最高温度倍率 1.3，相对 400 kVA。
+        assert params["max_dc_pu"] == pytest.approx(360 * 1.2 * 1.3 / 400)
         settings = dict(b.frame["weather"]["settings"], spread=0)
         for sun, ambient in ((800, 24), (1200, -20), (1200, 50), (300, 24), (0, 24)):
             w = b.run("weather", **dict(settings, sun=sun, ambient=ambient))["weather"]
@@ -325,6 +329,9 @@ def test_pv_curve_transaction_matches_native(tmp_path):
             )
             assert row["pv"]["efficiency"] == pytest.approx(
                 float(native["Efficiency"]), abs=1e-9
+            )
+            assert row["pv"]["desired_kw"] == pytest.approx(
+                float(native["kW_out_desired"]), abs=1e-6
             )
         # 只替换本设备的曲线引用，平台共享的两条曲线对象保持原样。
         curves = b.session.native.XYCurves
@@ -377,6 +384,15 @@ def test_pv_ratings_and_curves_must_cover():
             with closing(create(weather=True, plan=solar(base, **values))) as b:
                 ratings = {k: v for k, v in values.items() if k in ("Pmpp", "kVA")}
                 assert ratings.items() <= b.parameters[SOLAR].items()
+
+
+def test_unrelated_model_edit_keeps_legacy_pv_curves():
+    # 平台原始效率曲线止于 1.2，低于最大直流 1.296；不涉及光伏的建模不应因此被拒。
+    with closing(create(network="34Bus", weather=True)) as base:
+        plan = dict(base.plan, changes=[dict(id="Vsource.source", values=dict(pu=1.02))])
+        with closing(create(network="34Bus", weather=True, plan=plan)) as b:
+            assert b.parameters["Vsource.source"]["pu"] == 1.02
+            assert b.parameters[SOLAR]["efficiency_curve"] == PLATFORM_EFFICIENCY
 
 
 @pytest.mark.parametrize("end, phases", [("7", [1, 2, 3]), ("2", [2])])

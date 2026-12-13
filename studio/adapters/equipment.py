@@ -128,7 +128,13 @@ def storage_metrics(obj):
 
 
 def pv_metrics(obj):
-    """光伏功率路径：组件直流、温度倍率与逆变效率。"""
+    """光伏功率路径：组件直流、温度倍率、逆变效率与限幅前的期望交流输出。"""
     return state_metrics(
-        obj, dict(dc_kw="PanelkW", temperature_factor="P_TFactor", efficiency="Efficiency")
+        obj,
+        dict(
+            dc_kw="PanelkW",
+            temperature_factor="P_TFactor",
+            efficiency="Efficiency",
+            desired_kw="kW_out_desired",
+        ),
     )

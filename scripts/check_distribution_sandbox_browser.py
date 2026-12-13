@@ -251,6 +251,50 @@ def verify(page, output, port):
     save("factory34")
     find("PVSystem.solar")
     save("solar34")
+    # 光伏曲线：平台效率曲线从 0.1 起，低辐照时工作点落在定义域外；示例曲线从 0 起。
+    platform = "0.1 0.86\n0.2 0.9\n1 0.98\n1.2 0.99"
+
+    def low_sun():
+        click("adjustWeather")
+        page.locator("#sun").evaluate("e => e.value = 60")
+        frame = change("weather", button="applyWeather")
+        find("PVSystem.solar")
+        return frame
+
+    page.locator("#design > summary").click()
+    assert page.input_value("#pvEffPoints") == platform
+    low_sun()
+    assert "定义域外" in page.inner_text("#panel")
+    page.locator("#design > summary").click()
+    efficiency = page.locator("#design details:has(#pvEffPoints)")
+    efficiency.locator("summary").click()
+    efficiency.get_by_text("填入示例曲线").click()
+    with page.expect_response(
+        lambda r: r.url.endswith("/api") and '"op":"model"' in (r.request.post_data or "")
+    ) as req:
+        click("editModel")
+    assert req.value.ok, req.value.text()
+    edited = req.value.json()
+    page.wait_for_selector(f'body[data-frame="{edited["frame"]["version"]}"]')
+    params = edited["model"]["parameters"]["PVSystem.solar"]
+    assert params["efficiency_curve"] == [[0, 0.82], [0.3, 0.95], [0.9, 0.97], [1.45, 0.97]]
+    assert params["temperature_curve"] == [[0, 1.2], [25, 1.0], [75, 0.8], [100, 0.6]]
+    # 重建模型从零时刻开始，天气回到默认值，需要重新设低辐照。
+    path = low_sun()["readings"]["PVSystem.solar"]["pv"]
+    # 示例曲线 0–0.3 段从 0.82 升到 0.95；详情读数须等于引擎按新曲线求得的结果。
+    x = path["dc_kw"] / edited["model"]["devices"]["PVSystem.solar"]["kva"]
+    assert x < 0.3
+    assert abs(path["efficiency"] - (0.82 + 0.13 * x / 0.3)) < 1e-6
+    panel = page.inner_text("#panel")
+    assert "定义域外" not in panel and f'{path["efficiency"] * 100:.1f}%' in panel
+    page.locator("#design > summary").click()
+    efficiency.locator("summary").click()
+    page.locator("#pvEffPoints").scroll_into_view_if_needed()
+    save("pvcurve")
+    change("model", button="baseModel")
+    find("PVSystem.solar")
+    page.locator("#design > summary").click()
+    assert page.input_value("#pvEffPoints") == platform
     click("fit")
     native = switch("base")
     assert native["frame"]["readings"] == native34["frame"]["readings"]

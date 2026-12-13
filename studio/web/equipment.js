@@ -1,5 +1,6 @@
 // 只消费标准量和服务端声明的能力，旧录制可以没有这些分组。
-export function diagnostics(r, energy, { row, num, percent, gauge }) {
+// curves 为光伏当前曲线、逆变器容量与组件温度，用于标注工作点是否落在曲线定义域外。
+export function diagnostics(r, energy, { row, num, percent, gauge }, curves = null) {
   let html = "";
   if (r.windings) {
     html += '<section class="instrument"><strong>绕组负载 · 峰值相电流</strong>';
@@ -36,6 +37,46 @@ export function diagnostics(r, energy, { row, num, percent, gauge }) {
         row("交流送出 / 总损耗", num(energy.ac_kwh, 3) + " / " + num(energy.losses_kwh, 3)) +
         row("平衡残差", energy.residual_kwh?.toExponential(2) ?? "缺测");
     html += "</section>";
+  }
+  if (r.pv) {
+    const p = r.pv;
+    const outside = [];
+    if (p.dc_kw > 0) {
+      const temperature = curves?.temperature_curve;
+      const efficiency = curves?.efficiency_curve;
+      // 引擎在定义域外按端点斜率外推，这里只标注，不替用户改写曲线。
+      if (
+        temperature?.length &&
+        (curves.panel < temperature[0][0] || curves.panel > temperature.at(-1)[0])
+      )
+        outside.push("温度");
+      const u = p.dc_kw / curves?.kva;
+      if (efficiency?.length && (u < efficiency[0][0] || u > efficiency.at(-1)[0]))
+        outside.push("效率");
+    }
+    const measured = -r.powers?.[0]?.[0];
+    // 期望交流是限幅前的值。达到 min(逆变器容量, Pmpp) 属于额定限幅；其余差额来自并网点电压，
+    // 已用抬高电源电压的对照确认与曲线无关。
+    const cap = Math.min(curves?.kva, curves?.pmpp);
+    const near = (a, b) => Math.abs(a - b) <= 1e-3 * p.desired_kw;
+    let limit = "";
+    if (p.desired_kw - measured > 1e-3 * p.desired_kw)
+      limit = row(
+        "限幅",
+        near(measured, Math.min(p.desired_kw, cap))
+          ? "达到逆变器容量或 Pmpp 上限"
+          : "并网点电压越出逆变器工作范围，引擎削减出力",
+      );
+    html +=
+      '<section class="instrument"><strong>功率路径 · 当前工作点</strong>' +
+      row("组件直流 / 温度倍率", num(p.dc_kw) + " kW · " + num(p.temperature_factor, 3)) +
+      row("逆变效率", p.dc_kw > 0 ? (p.efficiency == null ? "缺测" : percent(p.efficiency)) : "待机") +
+      row("期望 / 实测交流", num(p.desired_kw) + " / " + num(measured) + " kW") +
+      limit +
+      (outside.length
+        ? row("曲线定义域外", outside.join("、") + "曲线按端点斜率外推")
+        : "") +
+      "</section>";
   }
   return html;
 }
@@ -87,14 +128,65 @@ export function windingEditor(section, fields, current) {
   };
 }
 
-export function curveEditor(section, curve) {
+// 曲线编辑器的坐标与文案；服务端按同名参数校验，范围规则的唯一事实源在 device_data.py。
+export const CURVE_SPECS = {
+  Storage: [
+    {
+      key: "inverter_curve",
+      id: "effPoints",
+      title: "逆变器效率曲线",
+      hint: "每行填写直流功率 / 额定 kVA、效率，两列用空格分开。横轴从 0 到 1，效率非递减。留空模板表示无额外损耗。",
+      blank: "请使用 0 1 和 1 1 两点设置理想逆变器。",
+      example: "0 0.8\n0.2 0.92\n0.6 0.96\n1 0.96",
+      domain: [0, 1, 0.5, 1],
+      ticks: [0.5, 0.75, 1],
+      percent: true,
+    },
+  ],
+  PVSystem: [
+    {
+      key: "temperature_curve",
+      id: "pvTempPoints",
+      title: "组件温度曲线",
+      hint: "每行填写组件温度 °C、Pmpp 倍率，两列用空格分开。横轴须覆盖 -50 至 110 °C 并经过倍率 1.0；范围外引擎按端点斜率外推。",
+      blank: "温度曲线不能为空；要放弃修改请恢复原模型。",
+      example: "-50 1.3\n25 1\n110 0.55",
+      domain: [-50, 110, 0, 1.5],
+      ticks: [0.5, 1, 1.5],
+      percent: false,
+    },
+    {
+      key: "efficiency_curve",
+      id: "pvEffPoints",
+      title: "逆变器效率曲线",
+      hint: (p) =>
+        "每行填写直流功率 / 逆变器 kVA、效率，两列用空格分开。横轴从 0 起，覆盖到最大直流 " +
+        p.max_dc_pu.toFixed(3) +
+        " pu；效率 0.5–1，出力随直流不递减。范围外引擎按端点斜率外推。",
+      blank: "效率曲线不能为空；要放弃修改请恢复原模型。",
+      example: "0 0.82\n0.3 0.95\n0.9 0.97\n1.45 0.97",
+      domain: [0, 1.5, 0.5, 1],
+      ticks: [0.5, 0.75, 1],
+      percent: true,
+    },
+  ],
+};
+
+export function curveEditor(section, curve, spec, params) {
   if (!curve) return () => true;
   const block = document.createElement("details");
   block.innerHTML =
-    '<summary>逆变器效率曲线</summary><small>每行填写直流功率 / 额定 kVA、效率，两列用空格分开。横轴从 0 到 1，效率非递减。留空模板表示无额外损耗。</small><textarea id="effPoints" rows="5" aria-label="逆变器效率点"></textarea><canvas width="500" height="156"></canvas><button type="button">填入示例曲线</button><small></small>';
+    "<summary>" +
+    spec.title +
+    '</summary><small></small><textarea id="' +
+    spec.id +
+    '" rows="5" aria-label="' +
+    spec.title +
+    '"></textarea><canvas width="500" height="156"></canvas><button type="button">填入示例曲线</button><small></small>';
   const field = block.querySelector("textarea");
   const canvas = block.querySelector("canvas");
-  const hint = block.lastElementChild;
+  const [note, hint] = block.querySelectorAll("small");
+  note.textContent = typeof spec.hint === "function" ? spec.hint(params) : spec.hint;
   const parse = () =>
     field.value
       .trim()
@@ -107,32 +199,34 @@ export function curveEditor(section, curve) {
       );
   field.value = curve.map((p) => p.join(" ")).join("\n");
   const initial = field.value;
+  const [x0, x1, y0, y1] = spec.domain;
+  // 画布 500×156：左侧 62 px 留给刻度，绘图区 425×130。
+  const at = ([x, y]) => [
+    62 + (425 * (x - x0)) / (x1 - x0),
+    12 + (130 * (y1 - y)) / (y1 - y0),
+  ];
   const draw = () => {
-    const points = field.value.trim()
-      ? parse()
-      : [
-          [0, 1],
-          [1, 1],
-        ];
+    const points = field.value.trim() ? parse() : [[x0, y1], [x1, y1]];
     const ctx = canvas.getContext("2d");
     ctx.clearRect(0, 0, 500, 156);
     ctx.font = "19px sans-serif";
-    ctx.fillStyle = "#356073";
-    ctx.strokeStyle = "#b4cfda";
-    for (const y of [0.5, 0.75, 1]) {
-      ctx.fillText(y * 100 + "%", 0, 19 + 250 * (1 - y));
-      ctx.fillRect(62, 12 + 250 * (1 - y), 425, 1);
+    for (const y of spec.ticks) {
+      const [, top] = at([x0, y]);
+      ctx.fillStyle = "#356073";
+      ctx.fillText(spec.percent ? y * 100 + "%" : y, 0, top + 7);
+      ctx.fillStyle = "#b4cfda";
+      ctx.fillRect(62, top, 425, 1);
     }
     if (points.some((p) => p.length !== 2 || !p.every(Number.isFinite))) return;
     ctx.beginPath();
     ctx.lineWidth = 5;
     ctx.strokeStyle = "#098a85";
-    for (const [x, y] of points) ctx.lineTo(62 + x * 425, 12 + 250 * (1 - y));
+    for (const point of points) ctx.lineTo(...at(point));
     ctx.stroke();
   };
   field.oninput = draw;
   block.querySelector("button").onclick = () => {
-    field.value = "0 0.8\n0.2 0.92\n0.6 0.96\n1 0.96";
+    field.value = spec.example;
     draw();
   };
   draw();
@@ -140,10 +234,10 @@ export function curveEditor(section, curve) {
   return (values) => {
     if (field.value !== initial) {
       if (!field.value.trim()) {
-        hint.textContent = "请使用 0 1 和 1 1 两点设置理想逆变器。";
+        hint.textContent = spec.blank;
         return false;
       }
-      values.inverter_curve = parse();
+      values[spec.key] = parse();
     }
     return true;
   };

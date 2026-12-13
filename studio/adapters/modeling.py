@@ -10,6 +10,8 @@ from studio.device_data import (
     check_efficiency_curve,
     check_efficiency_cover,
     check_temperature_curve,
+    max_dc_pu,
+    peak_factor,
 )
 from .equipment import (
     curve_command,
@@ -128,6 +130,10 @@ def read_fields(session, devices):
             values["efficiency_curve"] = read_curve(
                 session, key, check=check_curve_shape
             )
+            # 供界面说明效率曲线须覆盖的范围；只读派生量，不在可写属性内。
+            values["max_dc_pu"] = max_dc_pu(
+                values["Pmpp"], values["kVA"], peak_factor(values["temperature_curve"])
+            )
         result[key] = values
     return result
 
@@ -232,11 +238,13 @@ def edit_pv_curves(key, values, current, checks, number):
     """校验并生成光伏两条曲线的命令；额定量与温度倍率取本次修改后的生效值。"""
     pmpp, kva = values.get("Pmpp", current["Pmpp"]), values.get("kVA", current["kVA"])
     temperature = values.get("temperature_curve", current["temperature_curve"])
-    factor = max((p[1] for p in temperature), default=1.0)
     validators = {
         "temperature_curve": check_temperature_curve,
         "efficiency_curve": partial(
-            check_efficiency_curve, pmpp_kw=pmpp, kva=kva, max_factor=factor
+            check_efficiency_curve,
+            pmpp_kw=pmpp,
+            kva=kva,
+            max_factor=peak_factor(temperature),
         ),
     }
     commands, refs = [], []
@@ -337,6 +345,8 @@ def compile_plan(plan, base):
             )
             commands.extend(new)
             parts.extend(refs)
+            # 额定量与曲线互相约束，编译后按回读值核对；未改动的光伏不追溯。
+            checks[key, "efficiency_cover"] = True
         if key.startswith("Transformer.") and (
             values.keys() & WINDINGS.keys() or "%loadloss" in values
         ):
@@ -364,6 +374,16 @@ def verify_model(box, checks, ids):
     if box.devices.keys() != ids:
         raise ValueError("编译后设备清单与预期不一致")
     for (key, name), value in checks.items():
+        if name == "efficiency_cover":
+            params = box.parameters[key]
+            if params["efficiency_curve"]:
+                check_efficiency_cover(
+                    params["efficiency_curve"],
+                    params["Pmpp"],
+                    params["kVA"],
+                    peak_factor(params["temperature_curve"]),
+                )
+            continue
         if name in ("buses", "nodes"):
             if box.devices[key][name] != value:
                 raise ValueError(f"{key} 线路接线或相序回读不一致")
@@ -400,8 +420,3 @@ def verify_model(box, checks, ids):
     for key, values in box.parameters.items():
         if key.startswith("Storage.") and values["kWRated"] > values["kVA"]:
             raise ValueError("储能额定功率不能超过逆变器容量，请联合修改")
-        if key.startswith("PVSystem.") and values["efficiency_curve"]:
-            factor = max((p[1] for p in values["temperature_curve"]), default=1.0)
-            check_efficiency_cover(
-                values["efficiency_curve"], values["Pmpp"], values["kVA"], factor
-            )
