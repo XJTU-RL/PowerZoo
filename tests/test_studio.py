@@ -84,3 +84,52 @@ def test_three_phase_unbalance_from_native_phasors():
             assert row["vuf_pct"] == pytest.approx(expected, abs=1e-5)
     finally:
         box.close()
+
+
+def test_model_transaction_and_isolation():
+    import pytest
+    from studio.adapters.powerzoo import NETWORKS, create
+    from studio.backend import Sessions
+
+    pool = Sessions(create, NETWORKS)
+    original = pool.handle("open", wind=False)
+    other = pool.handle("open", wind=False)
+    plan = original["model"]["plan"]
+
+    def apply(items, version=1):
+        return pool.handle(
+            "model", original["token"], version, plan=dict(plan, changes=items)
+        )
+
+    changes = [
+        dict(kind="Storage", name="park", bus="Bus.675", phases=[1]),
+        dict(kind="Load", name="shop", bus="Bus.675", phases=[1, 2, 3]),
+        dict(kind="Capacitor", name="bank", bus="Bus.611", phases=[3]),
+        dict(id="Storage.batt1", values={"kWhRated": 320, "%EffCharge": 90}),
+        dict(id="Storage.park", values={"kWRated": 40}),
+        dict(id="Load.shop", values={"kW": 80}),
+    ]
+    try:
+        for bad in [
+            dict(id="Line.671680", values={"Like": "x"}),
+            dict(id="Storage.batt1", values={"kWRated": 105}),
+            dict(changes[0], name="x\nclear"),
+            dict(changes[1], name="671"),
+            dict(changes[2], phases=[1]),
+            dict(id="Load.671", values={"kW": float("nan")}),
+        ]:
+            with pytest.raises(ValueError):
+                apply([bad])
+        result = apply(changes)
+        assert result["model"]["sha"] != original["model"]["sha"]
+        assert len(result["model"]["devices"]) == 58
+        assert result["model"]["controls"]["Storage.park"]["max"] == 40
+        assert result["frame"]["readings"]["Storage.batt1"]["soc"] == 0.5
+        assert result["frame"]["grid"][0] > original["frame"]["grid"][0]
+        assert pool.active[other["token"]][1].frame == other["frame"]
+        with pytest.raises(ValueError, match="过期"):
+            apply([])
+        assert apply([], 2)["frame"]["readings"] == original["frame"]["readings"]
+        assert apply(changes, 3)["model"]["sha"] == result["model"]["sha"]
+    finally:
+        pool.expire(0)

@@ -677,3 +677,25 @@ body.playback :is(#sky, #case, #network, #replay, #manual) {
     display: none;
   }
 }
+#design {
+  padding: 10px;
+  background: #f1f7f5;
+  color: #285460;
+  border-radius: 12px;
+  margin: 12px 0;
+}
+#design input[type="number"] {
+  width: 107px;
+}
+#design button {
+  margin: 6px 0;
+}
+#design summary {
+  color: var(--teal);
+  font-weight: 700;
+}
+#addName {
+  margin: 8px 0;
+  width: 100%;
+  padding: 8px;
+}

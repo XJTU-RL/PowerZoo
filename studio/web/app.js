@@ -1,3 +1,4 @@
+import { editor } from "./modeling.js";
 import { analysisPanel } from "./analysis.js";
 import { playback } from "./replay.js";
 import { Scene, names, phases, category } from "./scene.js";
@@ -121,6 +122,19 @@ async function run(op, args = {}) {
       hide();
       scene.home();
     } else if (data.token !== token || data.frame.version <= frame.version) return;
+    if (op === "model") {
+      const last = args.plan.changes.at(-1);
+      const added = last?.kind ? last.kind + "." + last.name : null;
+      const target = added || key;
+      model = data.model;
+      previous = reference = null;
+      frame = data.frame;
+      hide();
+      scene.home();
+      refresh(false);
+      if (model.devices[target]) select(target, true);
+      return;
+    }
     previous = frame;
     frame = data.frame;
     refresh();
@@ -811,6 +825,7 @@ function detail() {
       " kVA · PQ 模型，Q=0。人工假设出力。</p>";
   content.innerHTML = html;
   edit(key);
+  if (!manual && model.plan) editor(content, model, key, (plan) => run("model", { plan }));
   html = tr ? trace(tr) : "";
   if (frame.interval?.[key])
     html +=

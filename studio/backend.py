@@ -15,6 +15,7 @@ ASSETS = {
     "/app.js": "app.js",
     "/replay.js": "replay.js",
     "/analysis.js": "analysis.js",
+    "/modeling.js": "modeling.js",
     "/lighting.js": "lighting.js",
     "/scene.js": "scene.js",
     "/art.js": "art.js",
@@ -68,6 +69,21 @@ class Sessions:
             return {}
         if type(version) is not int or box.version != version:
             raise ValueError("帧号过期，请刷新页面")
+        if op == "model" and args.keys() == {"plan"} and isinstance(args["plan"], dict):
+            old = box.description()
+            weather = bool(old["weather_bounds"])
+            candidate = self.factory(
+                network=old["network"],
+                weather=weather,
+                wind=old["wind"] and not weather,
+                plan=args["plan"],
+            )
+            candidate.version = candidate.frame["version"] = version + 1
+            self.active[token] = (monotonic(), candidate)
+            box.close()
+            return dict(
+                token=token, model=candidate.description(), frame=candidate.frame
+            )
         if op == "properties" and args.keys() == {"key"}:
             return dict(properties=box.properties(args["key"]), version=version)
         return dict(token=token, frame=box.run(op, **args))
@@ -119,7 +135,7 @@ class LocalHandler(BaseHTTPRequestHandler):
             return
         try:
             size = int(self.headers.get("Content-Length", 0))
-            if not 0 < size <= 2048:
+            if not 0 < size <= 65536:
                 raise ValueError("请求大小不合法")
             payload = json.loads(self.rfile.read(size))
             result = self.server.sessions.handle(**payload)

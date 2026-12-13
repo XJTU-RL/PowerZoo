@@ -1,0 +1,96 @@
+// 固有参数操作创建新模型，运行指令留在原来的手动控制面板。
+const $ = (id) => document.getElementById(id);
+export function editor(el, model, key, apply) {
+  const d = model.devices[key],
+    current = model.parameters[key];
+  const patch = (change) => apply({ ...model.plan, changes: [...model.plan.changes, change] });
+  const section = document.createElement("details");
+  section.id = "design";
+  section.innerHTML =
+    '<summary>设备建模 · 固有属性</summary><p class="note">在副本中重编译。成功后从零时刻开始，清空运行历史。原始文件保持不变。</p>';
+  el.append(section);
+  if (current) {
+    const inputs = [];
+    for (const [field, [label, unit, min, max]] of Object.entries(model.fields[d.kind])) {
+      if (!Number.isFinite(current[field])) continue;
+      const line = document.createElement("label");
+      line.className = "row";
+      const input = document.createElement("input");
+      input.type = "number";
+      input.step = field === "Model" ? 1 : "any";
+      input.min = min;
+      input.max = max;
+      input.value = current[field];
+      input.dataset.field = field;
+      line.append(label + " · " + (field === "Length" ? current.units : unit), input);
+      input.title = field + " · " + min + " – " + max;
+      inputs.push(input);
+      section.append(line);
+    }
+    if (d.kind === "RegControl") section.append("手动模式未启用自动调节，控制器参数仅改变配置。");
+    section.append("其余原生属性仅供查阅。");
+    const save = document.createElement("button");
+    save.id = "editModel";
+    save.className = "primary";
+    save.textContent = "重新建模并求解";
+    save.onclick = () => {
+      const values = {};
+      for (const input of inputs) {
+        if (!input.reportValidity()) return;
+        const name = input.dataset.field;
+        if (input.valueAsNumber !== current[name]) values[name] = input.valueAsNumber;
+      }
+      if (Object.keys(values).length) patch({ id: key, values });
+    };
+    section.append(save);
+  }
+  if (d.kind === "Bus") {
+    section.open = true;
+    section.insertAdjacentHTML(
+      "beforeend",
+      '<p>在本母线新增设备 · 星形接线</p><div class="flex"><select id="addKind" aria-label="设备模板"></select><select id="addPhase" aria-label="接入相"></select></div><input id="addName" placeholder="英文名称，例如 park1" maxlength="31"><button class="primary" id="addDevice">接入并求解</button>',
+    );
+    for (const kind of model.templates)
+      $("addKind").add(
+        new Option({ Load: "负荷", Capacitor: "电容", Storage: "储能" }[kind] || kind, kind),
+      );
+    const ns = d.nodes.filter((n) => [1, 2, 3].includes(n)).sort();
+    if (ns.length === 3) $("addPhase").add(new Option("ABC 三相", "123"));
+    for (const n of ns) $("addPhase").add(new Option("ABC"[n - 1] + " 相", n));
+    $("addDevice").onclick = () =>
+      patch({
+        kind: $("addKind").value,
+        name: $("addName").value.trim(),
+        bus: key,
+        phases: [...$("addPhase").value].map(Number),
+      });
+  }
+  section.insertAdjacentHTML(
+    "beforeend",
+    "<hr><strong>模型方案 · " +
+      model.plan.changes.length +
+      ' 项修改</strong><div><button id="revertModel">撤回建模</button><button id="baseModel">恢复原模型</button></div><button id="saveModel">保存 JSON</button><button id="loadModel">加载方案</button><input type="file" id="planFile" accept=".json" hidden><small id="planError"></small>',
+  );
+  $("baseModel").disabled = $("revertModel").disabled = !model.plan.changes.length;
+  $("revertModel").onclick = () => apply({ ...model.plan, changes: model.plan.changes.slice(0, -1) });
+  $("baseModel").onclick = () => apply({ ...model.plan, changes: [] });
+  $("saveModel").onclick = () => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(
+      new Blob([JSON.stringify(model.plan, null, 2)], { type: "application/json" }),
+    );
+    link.download = model.network + "-model.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+  $("loadModel").onclick = () => $("planFile").click();
+  $("planFile").onchange = async (e) => {
+    try {
+      const file = e.target.files[0];
+      if (file.size > 65536) throw Error("文件过大");
+      await apply(JSON.parse(await file.text()));
+    } catch (err) {
+      section.querySelector("#planError").textContent = err.message;
+    }
+  };
+}

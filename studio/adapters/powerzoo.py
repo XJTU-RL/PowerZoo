@@ -8,6 +8,7 @@ from envs.powergrid.session import DSSSession
 from utils.config_pipeline import ConfigLoader
 
 from .simulation import Sandbox
+from .modeling import compile_plan, verify_model
 
 NETWORKS = {
     "13Bus": ("vvc_13bus_smoke", "680", "633", 4.16),
@@ -32,19 +33,45 @@ def add_sources(folder, curves, wind_bus, solar_bus, solar_kv, weather):
     return name
 
 
-def create(wind=False, network="13Bus", weather=False):
+def create(wind=False, network="13Bus", weather=False, plan=None):
+    base = _build(network, wind, weather, [])
+    if plan is None:
+        return base
+    try:
+        commands, checks, ids = compile_plan(plan, base)
+    except Exception:
+        base.close()
+        raise
+    if not commands:
+        return base
+    base.close()
+    candidate = _build(network, wind, weather, commands)
+    try:
+        verify_model(candidate, checks, ids)
+        candidate.plan = plan
+        return candidate
+    except Exception:
+        candidate.close()
+        raise
+
+
+def _build(network, wind, weather, commands):
     experiment, wind_bus, solar_bus, solar_kv = NETWORKS[network]
     loader = ConfigLoader()
     args = loader.load(experiment=f"configs/experiments/{experiment}.yaml").env_args
     folder = loader.base_path / args["dss_folder"]
     overlays = list(args["overlays"])
     with TemporaryDirectory() as temporary:
+        if wind or weather or commands:
+            folder = Path(shutil.copytree(folder, Path(temporary) / "grid"))
         if wind or weather:
-            folder = Path(shutil.copytree(folder, Path(temporary) / "wind"))
             curves = loader.base_path / "node_systems/34Bus_PV/pv_physics.dss"
             overlays.append(
                 add_sources(folder, curves, wind_bus, solar_bus, solar_kv, weather)
             )
+        if commands:
+            (folder / "studio.dss").write_text("\n".join(commands), encoding="utf-8")
+            overlays.append("studio.dss")
         session = DSSSession(
             folder, args["dss_file"], overlays, args["data"]["step_seconds"]
         )

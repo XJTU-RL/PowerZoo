@@ -5,6 +5,7 @@ import math
 import json
 
 from .mapping import capture, catalog, native_properties
+from .modeling import FIELDS, TEMPLATES, read_fields
 from .weather import BOUNDS, PV, WIND, Weather, apply_generation, factors, load_profile
 
 ALL = "Load.*"
@@ -161,6 +162,8 @@ class Sandbox:
         self.limits = limits
         self.devices = catalog(session)
         self.specs = controls(session, self.devices)
+        self.parameters = read_fields(session, self.devices)
+        self.plan = dict(schema=1, base=session.model_sha256, changes=[])
         self.initial = Point(
             {k: v["initial"] for k, v in self.specs.items() if k != ALL},
             0,
@@ -176,8 +179,12 @@ class Sandbox:
         self.session.close()
 
     def description(self):
-        return describe(
-            self.session, self.devices, self.limits, self.network, self.specs
+        return dict(
+            describe(self.session, self.devices, self.limits, self.network, self.specs),
+            plan=self.plan,
+            parameters=self.parameters,
+            fields=FIELDS,
+            templates=list(TEMPLATES),
         )
 
     def _restore(self, point):
