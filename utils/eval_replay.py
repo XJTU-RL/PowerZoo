@@ -121,7 +121,7 @@ def evaluate_replay(
     )
     recorder = None
     if sandbox:
-        from envs.distribution_sandbox.record import PairedRecording
+        from studio.adapters.record import PairedRecording
 
         if (
             loaded.main_args["env"] != "vvc"

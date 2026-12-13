@@ -1,0 +1,148 @@
+"""本机 HTTP 边界。按进程串行访问所有会话。"""
+
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+from pathlib import Path
+from secrets import token_urlsafe
+from time import monotonic
+
+from .contracts import PROTOCOL, load_recording
+
+WEB = Path(__file__).with_name("web")
+ASSETS = {
+    "/logo.svg": "logo.svg",
+    "/": "index.html",
+    "/app.js": "app.js",
+    "/replay.js": "replay.js",
+    "/scene.js": "scene.js",
+    "/art.js": "art.js",
+    "/style.css": "style.css",
+}
+TYPES = {
+    "svg": "image/svg+xml",
+    "html": "text/html",
+    "js": "text/javascript",
+    "css": "text/css",
+}
+
+
+class Sessions:
+    def __init__(self, factory, networks):
+        self.networks = networks
+        self.factory = factory
+        self.active = {}
+
+    def expire(self, age=1800):
+        for token, (last, box) in list(self.active.items()):
+            if monotonic() - last >= age:
+                self.active.pop(token)
+                box.close()
+
+    def handle(self, op, token=None, version=None, **args):
+        self.expire()
+        if op == "open":
+            if (
+                set(args) - {"wind", "network", "weather"}
+                or type(args.get("wind")) is not bool
+                or type(args.get("weather", False)) is not bool
+                or not isinstance(args.get("network", "13Bus"), str)
+                or args.get("network", "13Bus") not in self.networks
+                or (args["wind"] and args.get("weather"))
+            ):
+                raise ValueError("不支持的网络或电源模式")
+            if len(self.active) >= 16:
+                raise ValueError("本地会话已满，请关闭闲置页面")
+            token = token_urlsafe(24)
+            box = self.factory(**args)
+            self.active[token] = (monotonic(), box)
+            return dict(token=token, model=box.description(), frame=box.frame)
+        if not isinstance(token, str) or token not in self.active:
+            raise ValueError("会话已结束，请刷新页面")
+        _, box = self.active[token]
+        self.active[token] = (monotonic(), box)
+        if op == "close":
+            self.active.pop(token)
+            box.close()
+            return {}
+        if type(version) is not int or box.version != version:
+            raise ValueError("帧号过期，请刷新页面")
+        if op == "properties" and args.keys() == {"key"}:
+            return dict(properties=box.properties(args["key"]), version=version)
+        return dict(token=token, frame=box.run(op, **args))
+
+
+class LocalHandler(BaseHTTPRequestHandler):
+    timeout = 3
+
+    def respond(self, code, content, mime="application/json"):
+        if isinstance(content, dict):
+            content = json.dumps(content, allow_nan=False, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header(
+            "Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'"
+        )
+        self.end_headers()
+        self.wfile.write(content)
+
+    def do_GET(self):
+        if self.path == "/studio.json":
+            self.respond(
+                200, dict(protocol=PROTOCOL, networks=self.server.sessions.networks)
+            )
+            return
+        if self.path == "/replay.json":
+            try:
+                self.respond(200, self.server.recording())
+            except (OSError, ValueError, KeyError, TypeError, EOFError) as exc:
+                self.respond(400, dict(error=f"无法加载回放：{exc}"))
+            return
+        if self.path not in ASSETS:
+            self.send_error(404)
+            return
+        name = ASSETS[self.path]
+        self.respond(200, (WEB / name).read_bytes(), TYPES[name.split(".")[-1]])
+
+    def do_POST(self):
+        host = "127.0.0.1:" + str(self.server.server_port)
+        if (
+            self.path != "/api"
+            or self.headers.get("Host") != host
+            or self.headers.get("Origin", "http://" + host) != "http://" + host
+            or self.headers.get_content_type() != "application/json"
+        ):
+            self.send_error(403)
+            return
+        try:
+            size = int(self.headers.get("Content-Length", 0))
+            if not 0 < size <= 2048:
+                raise ValueError("请求大小不合法")
+            payload = json.loads(self.rfile.read(size))
+            result = self.server.sessions.handle(**payload)
+        except Exception as exc:
+            self.respond(400, dict(error=str(exc)))
+            return
+        self.respond(200, result)
+
+
+class LocalServer(HTTPServer):
+    def __init__(self, port, factory, networks, replay=None):
+        self.replay = replay
+        super().__init__(("127.0.0.1", port), LocalHandler)
+        self.sessions = Sessions(factory, tuple(networks))
+        self._data = None
+
+    def recording(self):
+        if self._data is None:
+            data = load_recording(self.replay or WEB / "demo.json.gz")
+            self._data = dict(data, demo=self.replay is None)
+        return self._data
+
+    def service_actions(self):
+        self.sessions.expire()
+
+    def server_close(self):
+        self.sessions.expire(0)
+        super().server_close()

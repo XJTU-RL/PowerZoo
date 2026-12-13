@@ -167,8 +167,8 @@ function leave() {
   manual = null;
   refresh(false);
 }
-$("replay").onclick = async () => {
-  if (busy || manual || !frame) return;
+async function openReplay(offline = false) {
+  if (busy || manual || (!frame && !offline)) return;
   busy = true;
   $("error").hidden = true;
   try {
@@ -185,6 +185,7 @@ $("replay").onclick = async () => {
       pan: scene.pan,
       paused: scene.paused,
     };
+    $("leave").hidden = offline;
     toggleReplay(true);
     scene.home();
     scene.paused = false;
@@ -201,12 +202,12 @@ $("replay").onclick = async () => {
       leave,
     );
   } catch (e) {
-    if (manual) leave();
+    if (manual && !offline) leave();
     error(e.message);
   } finally {
     busy = false;
   }
-};
+}
 function counts() {
   const ids = Object.keys(frame.readings);
   const buses = ids.filter((id) => isBus(id) && alertsFor(frame.readings[id]).length);
@@ -861,4 +862,12 @@ $("case").onchange = $("network").onchange = () => openCase($("case").value);
 window.onkeydown = (e) => {
   if (e.key === "Escape") hide();
 };
-openCase("base");
+$("replay").onclick = () => openReplay();
+async function bootstrap() {
+  const config = await (await fetch("/studio.json")).json();
+  if (config.protocol !== 1) throw Error("Studio 协议不兼容");
+  $("network").replaceChildren(...config.networks.map((n) => new Option(n, n)));
+  if (!config.networks.length) await openReplay(true);
+  else await openCase("base");
+}
+bootstrap().catch((e) => error(e.message));
