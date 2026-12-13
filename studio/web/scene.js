@@ -1,4 +1,5 @@
 import { lightAt, illuminate } from "./lighting.js";
+import { automaticBuses } from "./topology.js";
 import { measure } from "./analysis.js";
 import { painter, landscape } from "./art.js";
 
@@ -111,7 +112,7 @@ const landmarks = {
 };
 
 // 在接入母线附近找空地，优先避开主干、杆塔、既有建筑及水面。
-function placeLot(origin, pos, wires) {
+function placeLot(origin, pos, wires, dense = false) {
   let best,
     score = -Infinity;
   const points = Object.values(pos);
@@ -128,7 +129,9 @@ function placeLot(origin, pos, wires) {
         55,
         ...wires.map(({ path: [a, b, c] }) => Math.min(nearest(center, a, b), nearest(center, b, c))),
       );
-      const outside = Math.hypot(x / 1180, y / 665) > 1 || (x > 75 && x < 540 && y < -236 && y > -445);
+      const outside = dense
+        ? Math.hypot(x / 2010, y / 1130) > 1
+        : Math.hypot(x / 1180, y / 665) > 1 || (x > 75 && x < 540 && y < -236 && y > -445);
       const cost =
         space + wireGap * 0.7 - radius * 0.36 - (outside ? 66 : 0) - Math.max(0, 62 - space) * 3;
       if (cost > score) {
@@ -141,9 +144,10 @@ function placeLot(origin, pos, wires) {
 }
 
 export function layout(devices, network = "13Bus") {
-  const large = network === "34Bus";
+  const large = network === "34Bus",
+    dense = !["13Bus", "34Bus"].includes(network);
   const entries = Object.entries(devices),
-    pos = {},
+    pos = dense ? automaticBuses(entries) : {},
     wires = [],
     leads = [],
     used = {};
@@ -158,6 +162,7 @@ export function layout(devices, network = "13Bus") {
     south = axis(1, [324, 204, 93, -12, -108, -225, -308]);
   const free = (p) => !Object.values(pos).some((q) => distance(p, q) < 54);
   for (const [id, d] of buses) {
+    if (pos[id]) continue;
     if (large && district[id.slice(4)]) {
       pos[id] = district[id.slice(4)];
       continue;
@@ -201,11 +206,17 @@ export function layout(devices, network = "13Bus") {
       const i = used[parent] || 0;
       used[parent] = i + 1;
       const shift = lots[parent.slice(4)]?.[i] || [60 + i * 65, 30];
-      pos[id] = large ? landmarks[id] || placeLot(a, pos, wires) : add(a, shift);
+      pos[id] = dense
+        ? placeLot(a, pos, wires, true)
+        : large
+          ? landmarks[id] || placeLot(a, pos, wires)
+          : lots[parent.slice(4)]?.[i] || free(add(a, shift))
+            ? add(a, shift)
+            : placeLot(a, pos, wires);
       leads.push({ id, path: [add(a, [0, -40]), add(pos[id], [0, -20])] });
     }
   }
-  return { pos, wires, leads, extent: large ? 1.65 : 1 };
+  return { pos, wires, leads, extent: dense ? 3.25 : large ? 1.65 : 1 };
 }
 
 function label(c, [x, y], text, bg, ink = "white", size = 13) {
@@ -365,7 +376,7 @@ export class Scene {
   }
   scale(f, x = this.w / 2, y = this.h / 2) {
     this.adjusted = false;
-    const z = Math.max(0.58, Math.min(5, this.zoom * f));
+    const z = Math.max(0.58, Math.min(Math.max(5, 3.5 * this.extent), this.zoom * f));
     const [a, b] = this.world(x, y);
     this.pan = add(this.pan, [a * (this.zoom - z) * this.fit, b * (this.zoom - z) * this.fit]);
     this.zoom = z;
@@ -458,6 +469,7 @@ export class Scene {
         landscape(
           ctx,
           Object.values(this.pos).map((p) => p.map((v) => v / this.extent)),
+          this.extent > 2,
         );
         this.terrain = el;
       }
@@ -492,7 +504,9 @@ export class Scene {
     for (const { id, path } of this.wires) {
       const row = readings[id],
         state = category(row, this.threshold),
-        width = { over: 10, heavy: 8, normal: 6, unknown: 5 }[state];
+        width =
+          { over: 10, heavy: 8, normal: 6, unknown: 5 }[state] *
+          (this.extent > 2 && this.zoom < 2 ? 1.55 : 1);
       const selected = this.selected === id || this.selected === devices[id].link;
       if (selected) stroke(path, "#ffcf29", width + 10);
       stroke(path, "#fcffe7", width + 3);
@@ -547,12 +561,19 @@ export class Scene {
       const d = devices[id],
         row = readings[id];
       const mark = (at, txt, color, fg, size) => {
-        const k = Math.min(this.extent > 1 ? 1.42 : 1.15, 1.4 / (this.fit * this.zoom));
+        const k = Math.min(
+          this.extent > 2 ? 2.22 : this.extent > 1 ? 1.42 : 1.15,
+          1.4 / (this.fit * this.zoom),
+        );
         const half = (txt.length * 4.1 + 9) * k;
         const overlap = occupied.some(
           ([x, y, w]) => Math.abs(at[0] - x) < w + half && Math.abs(at[1] - y) < 23 * k,
         );
-        if (overlap && id !== this.selected && (d.kind === "Load" || d.kind === "Line" || size === 11))
+        if (
+          overlap &&
+          id !== this.selected &&
+          (this.extent > 2 || d.kind === "Load" || d.kind === "Line" || size === 11)
+        )
           return;
         occupied.push([...at, half]);
         c.save();
@@ -586,7 +607,8 @@ export class Scene {
             : id === "Bus.sourcebus"
               ? [x - 56, y + 17]
               : [x, y + 12];
-        if (this.layers.names)
+        const sparse = this.extent > 2 && this.zoom < 2.5;
+        if (this.layers.names && (!sparse || bad || off || this.selected === id))
           mark(
             where,
             (id.slice(4) === "sourcebus" ? "电源" : id.slice(4).toUpperCase()) +
@@ -660,7 +682,7 @@ export class Scene {
           "#fffcf1",
           "#30475a",
         );
-      if (d.kind === "Line" && !d.switch && this.zoom / this.extent > 1.55) {
+      if (this.metric !== "loss" && d.kind === "Line" && !d.switch && this.zoom / this.extent > 1.55) {
         const mid = this.wires.find((w) => w.id === id).path[1];
         mark(
           add(mid, [0, -21]),
@@ -715,6 +737,7 @@ export class Scene {
           c.save();
           c.translate(x, y);
           c.rotate(a + (kw < 0 ? Math.PI : 0));
+          if (this.extent > 2 && this.zoom < 2) c.scale(1.55, 1.55);
           const arrow = [
             [-5, -4],
             [3, 0],

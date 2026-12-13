@@ -14,6 +14,7 @@ ASSETS = {
     "/": "index.html",
     "/app.js": "app.js",
     "/replay.js": "replay.js",
+    "/topology.js": "topology.js",
     "/analysis.js": "analysis.js",
     "/modeling.js": "modeling.js",
     "/lighting.js": "lighting.js",

@@ -12,6 +12,7 @@ from .modeling import compile_plan, verify_model
 
 NETWORKS = {
     "13Bus": ("vvc_13bus_smoke", "680", "633", 4.16),
+    "123Bus": ("vvc_123bus_smoke", "67", "300", 4.16),
     "34Bus": ("vvc_34bus_smoke", "890", "844", 24.9),
 }
 

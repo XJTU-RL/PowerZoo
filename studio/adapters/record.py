@@ -6,13 +6,14 @@ import json
 
 from ..contracts import PROTOCOL, validate
 from .mapping import catalog, capture_state
+from .powerzoo import NETWORKS
 from .simulation import controls, describe
 
 
 class PairedRecording:
     def __init__(self, network):
-        if network not in ("13Bus", "34Bus"):
-            raise ValueError("沙盘仅支持 13Bus、34Bus")
+        if network not in NETWORKS:
+            raise ValueError("沙盘仅支持已注册网络")
         self.network = network
         self.model = None
         self.frames = {"candidate": [], "hold": []}

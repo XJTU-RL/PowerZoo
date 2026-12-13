@@ -390,12 +390,13 @@ export function painter(c) {
         edge([-10, 0, 20], [10, 0, row.closed ? 20 : 32], row.closed ? teal : gold, 5);
       },
     };
-    draw[desc.kind]();
+    if (draw[desc.kind]) draw[desc.kind]();
+    else box(0, 0, 0, 28, 20, 24, steel);
   }
   return { device, switchgear, battery, stroke, oval, shadow, tree, box };
 }
 
-export function landscape(c, points) {
+export function landscape(c, points, dense = false) {
   const { tree, stroke, oval, box } = painter(c);
   // 圆角台地边界与环形绿道只用于布景。
   function curve(vertices) {
@@ -455,6 +456,11 @@ export function landscape(c, points) {
     const x = rand() * 1500 - 750,
       y = rand() * 900 - 450;
     oval(x, y, 1 + rand() * 3, 1.1, i % 2 ? "#faffb460" : "#5cb57148");
+  }
+  c.save();
+  if (dense) {
+    c.translate(-230, -235);
+    c.scale(0.32, 0.32);
   }
   const pond = curve([
     [24, -233],
@@ -524,6 +530,7 @@ export function landscape(c, points) {
       "#ff9064",
     );
   }
+  c.restore();
   const roads = [
     [
       [-730, 21],

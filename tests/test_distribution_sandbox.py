@@ -21,13 +21,20 @@ def hashes():
     files = [
         ROOT / "configs/systems/13Bus.yaml",
         ROOT / "configs/systems/34Bus.yaml",
+        ROOT / "configs/systems/123Bus.yaml",
+        ROOT / "configs/experiments/vvc_123bus_smoke.yaml",
         ROOT / "configs/experiments/vvc_34bus_smoke.yaml",
         ROOT / "node_systems/34Bus_PV/pv_physics.dss",
         ROOT / "configs/experiments/vvc_13bus_smoke.yaml",
     ]
     return {
         p: sha256(p.read_bytes()).digest()
-        for p in [*files, *MODEL.rglob("*"), *(ROOT / "node_systems/34Bus").rglob("*")]
+        for p in [
+            *files,
+            *MODEL.rglob("*"),
+            *(ROOT / "node_systems/123Bus").rglob("*"),
+            *(ROOT / "node_systems/34Bus").rglob("*"),
+        ]
         if p.is_file()
     }
 
@@ -394,3 +401,49 @@ def test_network_allowlist():
         with pytest.raises(ValueError):
             pool.handle("open", wind=False, **args)
     assert not pool.active
+
+
+def test_123_topology_and_independent_solution(tmp_path):
+    engine = independent(tmp_path, 1, model=ROOT / "node_systems/123Bus")
+    c = engine.ActiveCircuit
+    b = create(network="123Bus")
+    try:
+        original = b.frame
+        assert len(b.devices) == 373
+        assert len(c.AllBusNames) == 132
+        assert set(b.devices) == set(c.AllElementNames) | {
+            "Bus." + n for n in c.AllBusNames
+        }
+        np.testing.assert_allclose(
+            original["losses"], c.Losses / 1000, atol=1e-4, rtol=0
+        )
+        np.testing.assert_allclose(original["grid"], -c.TotalPower, atol=1e-4, rtol=0)
+        for name in c.AllBusNames:
+            c.SetActiveBus(name)
+            volts = original["readings"]["Bus." + name]["voltage"]
+            for n, v in zip(c.ActiveBus.Nodes, c.ActiveBus.puVmagAngle[::2]):
+                assert volts[n] == pytest.approx(v, abs=1e-7)
+        for key in c.AllElementNames:
+            c.SetActiveElement(key)
+            if key.startswith("RegControl."):
+                assert b.devices[key]["link"] in b.devices
+            else:
+                np.testing.assert_allclose(
+                    original["readings"][key]["powers"],
+                    c.ActiveCktElement.TotalPowers.reshape(-1, 2),
+                    atol=1e-4,
+                    rtol=0,
+                )
+        assert preview(b, "Load.*", 0.9)["grid"][0] < original["grid"][0]
+        assert b.run("step")["seconds"] == 3600
+        assert b.run("reset")["readings"] == original["readings"]
+    finally:
+        b.close()
+    hybrid = create(network="123Bus", weather=True)
+    try:
+        assert len(hybrid.devices) == 375
+        assert hybrid.frame["grid"][0] < original["grid"][0]
+        assert hybrid.devices["Generator.wind"]["parents"] == ["Bus.67"]
+        assert hybrid.devices["PVSystem.solar"]["parents"] == ["Bus.300"]
+    finally:
+        hybrid.close()
