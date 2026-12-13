@@ -1,3 +1,4 @@
+import { lightAt, illuminate } from "./lighting.js";
 import { painter, landscape } from "./art.js";
 
 const distance = ([a, b], [x, y]) => Math.hypot(x - a, y - b);
@@ -528,6 +529,15 @@ export class Scene {
       this.targets.push({ id, at: [x, y - 19], r: d.kind === "Bus" ? 18 : 32 });
       if (d.kind === "Generator") this.targets.push({ id, at: [x, y - 78], r: 38 });
     }
+    const light = lightAt(this.frame);
+    if (light.night || light.twilight)
+      illuminate(
+        c,
+        light,
+        sorted
+          .filter(([id]) => devices[id].kind === "Load")
+          .map(([id, [x, y]]) => ({ x, y, d: devices[id], row: readings[id] })),
+      );
     const priority = ([id]) =>
       id === this.selected ? 0 : devices[id].kind === "Line" ? 3 : devices[id].kind === "Load" ? 2 : 1;
     for (const [id, [x, y]] of sorted.sort((a, b) => priority(a) - priority(b))) {

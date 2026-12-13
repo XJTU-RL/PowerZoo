@@ -380,9 +380,10 @@ const weatherIcon =
 function updateSky() {
   const w = frame.weather;
   $("sky").innerHTML =
-    weatherIcon +
+    (w?.settings.cycle && !w.sun ? "☾" : weatherIcon) +
     (w
       ? "<span>" +
+        (w.settings.cycle ? String(w.hour).padStart(2, "0") + ":00 · " : "") +
         num(w.sun, 0) +
         " W/m² · " +
         num(w.ambient, 1) +
@@ -471,11 +472,19 @@ function climate() {
     '<div class="flex"><label for="seed">随机种子</label><input type="number" id="seed" min="0" max="999999" value="' +
     t.seed +
     '"></div>' +
+    '<label class="row">日照随时刻变化<input type="checkbox" id="cycle" ' +
+    (t.cycle ? "checked" : "") +
+    "></label>" +
+    '<label class="row">起始小时 · 当前 ' +
+    w.hour +
+    ' 时<input id="startHour" type="number" min="0" max="23" step="1" value="' +
+    t.start_hour +
+    '"></label>' +
     '<label class="row">启用分时负荷与温度响应<input type="checkbox" id="schedule" ' +
     (t.schedule ? "checked" : "") +
     "></label>" +
     '<button id="applyWeather" class="primary">预览天气</button>' +
-    '<p class="note">人工情景 · 滑块为中心值。波动 100% 时辐照度、气温、风速的扰动上限分别为 ±400 W/m²、±6 °C、±6 m/s。相同种子和时刻复用样本，单步才换样。无自动日照曲线。</p>';
+    '<p class="note">人工情景 · 滑块为中心值。波动 100% 时辐照度、气温、风速的扰动上限分别为 ±400 W/m²、±6 °C、±6 m/s。相同种子和时刻复用样本，单步才换样。开启日照周期后，辐照度滑块为正午基准，6–18 时按正弦曲线缩放，夜间归零。窗灯亮度随实际负荷示意变化。</p>';
   for (const [id] of inputs) $(id).oninput = () => ($(id + "Value").textContent = $(id).value);
   document.querySelectorAll(".presets button").forEach(
     (btn) =>
@@ -491,6 +500,8 @@ function climate() {
       ...Object.fromEntries(inputs.map(([id]) => [id, $(id).valueAsNumber])),
       seed: $("seed").valueAsNumber,
       schedule: $("schedule").checked,
+      cycle: $("cycle").checked,
+      start_hour: $("startHour").valueAsNumber,
     });
 }
 function loads() {
@@ -505,7 +516,7 @@ function loads() {
     num(frame.load, 1) +
     ' kW</strong><p class="note">按馈线内相对铭牌功率假设用途，保留原生负荷模型。类别倍率会覆盖该组的单台倍率。</p>' +
     (frame.weather?.settings.schedule
-      ? "<p>示例时刻 " + ((12 + frame.weather.index) % 24) + " 时 · 已叠加温度与时段系数</p>"
+      ? "<p>示例时刻 " + frame.weather.hour + " 时 · 已叠加温度与时段系数</p>"
       : "") +
     Object.entries(groups)
       .sort((a, b) => total(b[1]) - total(a[1]))

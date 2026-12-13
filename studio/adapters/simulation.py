@@ -234,7 +234,7 @@ class Sandbox:
         elif (
             op == "weather"
             and self.initial.weather
-            and args.keys() == (BOUNDS.keys() | {"schedule"})
+            and args.keys() - {"cycle", "start_hour"} == (BOUNDS.keys() | {"schedule"})
         ):
             history.append(replace(history[-1], weather=Weather(**args)))
         elif op == "group" and args.keys() == {"profile", "value"}:

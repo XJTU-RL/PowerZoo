@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, dataclass
 from random import Random
+from math import pi, sin
 
 WIND = "Generator.wind"
 PV = "PVSystem.solar"
@@ -22,12 +23,20 @@ class Weather:
     spread: float = 0
     seed: int = 34
     schedule: bool = False
+    cycle: bool = False
+    start_hour: int = 12
 
     def __post_init__(self):
         for name, (low, high) in BOUNDS.items():
             value = getattr(self, name)
             if type(value) not in (float, int) or not low <= value <= high:
                 raise ValueError(f"{name} 超出天气范围 {low} 至 {high}")
+        if (
+            type(self.cycle) is not bool
+            or type(self.start_hour) is not int
+            or not 0 <= self.start_hour < 24
+        ):
+            raise ValueError("昼夜开关须为布尔值，起始小时须为 0–23 整数")
         if type(self.seed) is not int or type(self.schedule) is not bool:
             raise ValueError("随机种子应为整数，负荷时段开关应为布尔值")
 
@@ -41,6 +50,9 @@ class Weather:
             return min(high, max(low, center + rng.triangular(-margin, margin, 0)))
 
         sun = draw("sun", 400)
+        hour = (self.start_hour + index) % 24
+        if self.cycle:
+            sun *= sin(pi * (hour - 6) / 12) if 6 < hour < 18 else 0
         ambient = draw("ambient", 6)
         speed = draw("speed", 6)
         return dict(
@@ -50,6 +62,7 @@ class Weather:
             speed=speed,
             panel=ambient + 0.03 * sun,
             index=index,
+            hour=hour,
         )
 
 
@@ -75,7 +88,7 @@ def load_profile(kw, peak_kw):
 def factors(weather):
     if not weather or not weather["settings"]["schedule"]:
         return {}
-    hour = (12 + weather["index"]) % 24
+    hour = weather["hour"]
     period = 0 if hour < 7 or hour >= 22 else 1 if hour < 18 else 2
     return {
         name: base[period] + max(0, weather["ambient"] - 25) * slope
