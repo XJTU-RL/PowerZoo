@@ -58,14 +58,17 @@ IRRADIANCE_W_M2 = (0, 1200)
 
 
 def check_curve_shape(points):
-    """2–16 个有限的 [横坐标, 纵坐标] 数值点，横坐标严格递增。"""
+    """2–16 个有限的 [横坐标, 纵坐标] 数值点，横坐标间距足以按 15 位有效数字区分。"""
     if not (
         isinstance(points, list)
         and 2 <= len(points) <= 16
         and all(numbers(p, 2, -1e9, 1e9) for p in points)
-        and all(b[0] > a[0] for a, b in zip(points, points[1:]))
+        and all(
+            b[0] - a[0] >= 1e-9 * max(1.0, abs(a[0]), abs(b[0]))
+            for a, b in zip(points, points[1:])
+        )
     ):
-        raise ValueError("曲线需 2–16 点，横坐标严格递增且数值有限")
+        raise ValueError("曲线需 2–16 点，横坐标递增且间距不小于相对 1e-9，数值有限")
 
 
 def check_temperature_curve(points):
@@ -105,8 +108,8 @@ def check_efficiency_curve(points, pmpp_kw, kva, max_factor):
     if points[0][0] != 0 or any(p[1] < 0.5 or p[1] > 1 for p in points):
         raise ValueError("效率曲线横坐标须从 0 起，效率在 0.5–1")
     check_efficiency_cover(points, pmpp_kw, kva, max_factor)
-    if any(u * v <= x * y for (x, y), (u, v) in zip(points, points[1:])):
-        raise ValueError("交流出力 = 直流 × 效率，须随直流功率递增")
+    if any(u * v < x * y for (x, y), (u, v) in zip(points, points[1:])):
+        raise ValueError("交流出力 = 直流 × 效率，须随直流功率不递减")
 
 
 def discharge_limit(dc_kw, kva, points):

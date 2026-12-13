@@ -254,9 +254,9 @@ def verify(page, output, port):
     # 光伏曲线：平台效率曲线从 0.1 起，低辐照时工作点落在定义域外；示例曲线从 0 起。
     platform = "0.1 0.86\n0.2 0.9\n1 0.98\n1.2 0.99"
 
-    def low_sun():
+    def low_sun(sun=60):
         click("adjustWeather")
-        page.locator("#sun").evaluate("e => e.value = 60")
+        page.locator("#sun").evaluate("(e, value) => e.value = value", sun)
         frame = change("weather", button="applyWeather")
         find("PVSystem.solar")
         return frame
@@ -287,8 +287,21 @@ def verify(page, output, port):
     assert abs(path["efficiency"] - (0.82 + 0.13 * x / 0.3)) < 1e-6
     panel = page.inner_text("#panel")
     assert "定义域外" not in panel and f'{path["efficiency"] * 100:.1f}%' in panel
+    # 夜间期望出力为 0：显示待机，不报限幅。
+    low_sun(0)
+    panel = page.inner_text("#panel")
+    assert "待机" in panel and "限幅" not in panel
     page.locator("#design > summary").click()
     efficiency.locator("summary").click()
+    # 合法曲线可以超出默认绘图范围：横轴随输入放宽到 1.9，末点落在绘图区右上角。
+    # 横轴写死 0–1.5 时这条线在 x=480 处位于 y≈92，(480, 13) 取不到线色 #098a85。
+    page.locator("#pvEffPoints").fill("0 0.5\n1.9 1")
+    red, green, blue = page.evaluate(
+        "([x, y]) => { const d = document.querySelector('#design details:has(#pvEffPoints) canvas')"
+        ".getContext('2d').getImageData(x, y, 1, 1).data; return [d[0], d[1], d[2]]; }",
+        [480, 13],
+    )
+    assert red < 60 and green > 110 and blue > 90, (red, green, blue)
     page.locator("#pvEffPoints").scroll_into_view_if_needed()
     save("pvcurve")
     change("model", button="baseModel")

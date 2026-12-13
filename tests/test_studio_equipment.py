@@ -181,6 +181,8 @@ def test_accept_pv_curves():
     check_efficiency_curve(EFFICIENCY, 360, 400, 1.3)
     # 覆盖要求随额定量和温度倍率变化：最大直流 = Pmpp × 1.2 kW/m² × 最高倍率。
     check_efficiency_curve([[0, 0.82], [0.6, 0.97]], 200, 400, 1.0)
+    # 只要求出力不递减：0.5 × 0.96 与 0.96 × 0.5 出力相同，也接受。
+    check_efficiency_curve([[0, 0.82], [0.5, 0.96], [0.96, 0.5], [1.45, 0.97]], 360, 400, 1.3)
 
 
 @pytest.mark.parametrize(
@@ -188,6 +190,7 @@ def test_accept_pv_curves():
     [
         [[25, 1.0]],
         [[-50, 1.3], [25, 1.0], [25, 0.9], [110, 0.5]],
+        [[-50, 1.3], [-49.999999999999, 1.2], [25, 1.0], [110, 0.55]],
         [[0, 1.2], [25, 1.0], [100, 0.6]],
         [[-50, 0], [25, 1.0], [110, 0.5]],
         [[-50, 2.5], [25, 1.0], [110, 0.5]],
@@ -207,6 +210,8 @@ def test_reject_invalid_temperature_curve(curve):
         [[0, 0.82], [0.6, 0.95], [0.3, 0.97]],
         [[0, 0.82], [0.3, 0.95]],
         [[0, 0.82], [0.3, 0.95], [1.3, 0.97]],
+        [[0, 0.9], [1e-12, 0.91], [1.45, 0.97]],
+        [[0, True], [1.45, 0.97]],
         [[0, 0.4], [0.9, 0.95]],
         [[0, 0.82], [1.45, 1.01]],
         [[0, 0.82], [1.0, 0.96], [1.45, 0.6]],
@@ -218,6 +223,33 @@ def test_reject_invalid_efficiency_curve(curve):
         check_efficiency_curve(curve, 360, 400, 1.3)
 
 
+def test_engine_extrapolates_pv_curves_beyond_domain():
+    """覆盖校验的前提：引擎在曲线定义域外按端段斜率线性外推，而不是截断。"""
+    engine = dss.DSS.NewContext()
+    engine.AllowForms = False
+    for command in (
+        "New Circuit.probe basekV=4.16 pu=1 phases=3",
+        "New Line.l1 bus1=sourcebus bus2=680 phases=3 length=0.1 units=km r1=0.01 x1=0.01",
+        "New Load.zero bus1=680.1.2.3 kw=0.001 kvar=0",
+        "New XYCurve.pt npts=2 xarray=[0 25] yarray=[1.2 1]",
+        "New XYCurve.eff npts=2 xarray=[0 0.5] yarray=[0.9 0.96]",
+        "New PVSystem.pv bus1=680.1.2.3 phases=3 kV=4.16 conn=wye kVA=400 Pmpp=360 pf=1"
+        " %cutin=0 %cutout=0 P-TCurve=pt EffCurve=eff",
+        "Set voltagebases=[4.16]",
+        "CalcVoltageBases",
+    ):
+        engine.Text.Command = command
+    circuit = engine.ActiveCircuit
+    # 组件 −10 °C 低于曲线起点；直流 360 × 1.28 kW 即 1.152 pu，高于曲线末端 0.5。
+    engine.Text.Command = "Edit PVSystem.pv irradiance=1 temperature=-10"
+    circuit.Solution.SolveSnap()
+    circuit.SetActiveElement("PVSystem.pv")
+    element = circuit.ActiveCktElement
+    state = dict(zip(element.AllVariableNames, element.AllVariableValues))
+    assert float(state["P_TFactor"]) == pytest.approx(1.2 + 0.2 * 10 / 25, abs=1e-9)
+    assert float(state["Efficiency"]) == pytest.approx(0.96 + 0.12 * (1.152 - 0.5), abs=1e-9)
+
+
 def test_read_platform_pv_curves():
     with closing(create(weather=True)) as b:
         params = b.parameters[SOLAR]
@@ -226,7 +258,9 @@ def test_read_platform_pv_curves():
         assert params["efficiency_curve"] == PLATFORM_EFFICIENCY
         # 平台温度曲线最高倍率 1.2：最大直流 1.296 pu 超过其效率曲线末端 1.2，这一段靠外推。
         assert params["max_dc_pu"] == pytest.approx(360 * 1.2 * 1.2 / 400)
-        assert b.description()["parameters"][SOLAR] == params
+        # 曲线点须能原样序列化给浏览器。
+        sent = json.loads(json.dumps(b.description(), allow_nan=False))
+        assert sent["parameters"][SOLAR] == params
 
 
 def test_read_curve_rejects_only_broken_shape():
@@ -357,10 +391,31 @@ def test_reject_pv_curves_in_transaction():
             dict(efficiency_curve=[[0, 0.82], [0.3, 0.95]]),
             dict(efficiency_curve=[[0, 0.82], [1.45, 1.01]]),
             dict(efficiency_curve=[[0, 0.82], [1.0, 0.96], [1.45, 0.6]]),
+            dict(temperature_curve=None),
+            dict(temperature_curve="x"),
+            dict(efficiency_curve=None),
             dict(Pmpp_pct=100),
         ]:
             with pytest.raises(ValueError):
                 create(weather=True, plan=solar(base, **values))
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        (dict(Pmpp=320), dict(efficiency_curve=[[0, 0.82], [1.152, 0.97]])),
+        (
+            dict(temperature_curve=[[-50, 1.0], [25, 1.0], [110, 1.0]]),
+            dict(efficiency_curve=[[0, 0.82], [1.08, 0.97]]),
+        ),
+    ],
+)
+def test_pv_curve_edit_sees_prior_changes(first, second):
+    # 界面每次保存都追加一条修改并整份重编译，曲线校验须按前序修改后的生效值取。
+    with closing(create(weather=True)) as base:
+        changes = [dict(id=SOLAR, values=first), dict(id=SOLAR, values=second)]
+        with closing(create(weather=True, plan=dict(base.plan, changes=changes))) as b:
+            assert b.parameters[SOLAR]["efficiency_curve"] == second["efficiency_curve"]
 
 
 def test_pv_ratings_and_curves_must_cover():

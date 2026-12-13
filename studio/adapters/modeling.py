@@ -235,24 +235,26 @@ def edit_windings(key, initial, values, checks):
 
 
 def edit_pv_curves(key, values, current, checks, number):
-    """校验并生成光伏两条曲线的命令；额定量与温度倍率取本次修改后的生效值。"""
-    pmpp, kva = values.get("Pmpp", current["Pmpp"]), values.get("kVA", current["kVA"])
-    temperature = values.get("temperature_curve", current["temperature_curve"])
-    validators = {
-        "temperature_curve": check_temperature_curve,
-        "efficiency_curve": partial(
-            check_efficiency_curve,
-            pmpp_kw=pmpp,
-            kva=kva,
-            max_factor=peak_factor(temperature),
-        ),
-    }
+    """校验并生成光伏两条曲线的命令；额定量与温度倍率取前序及本条修改后的生效值。"""
+
+    def effective(name):
+        return values.get(name, checks.get((key, name), current[name]))
+
     commands, refs = [], []
+    # PV_CURVES 先列温度曲线：它若在本条修改中，会先经校验，再供效率曲线取峰值。
     for name, (prop, prefix) in PV_CURVES.items():
         if name not in values:
             continue
+        check = check_temperature_curve
+        if name == "efficiency_curve":
+            check = partial(
+                check_efficiency_curve,
+                pmpp_kw=effective("Pmpp"),
+                kva=effective("kVA"),
+                max_factor=peak_factor(effective("temperature_curve")),
+            )
         command, curve = curve_command(
-            values[name], key, number + len(commands), prefix, validators[name]
+            values[name], key, number + len(commands), prefix, check
         )
         commands.append(command)
         refs.append(f"{prop}={curve}")

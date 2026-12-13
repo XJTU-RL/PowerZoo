@@ -56,11 +56,11 @@ export function diagnostics(r, energy, { row, num, percent, gauge }, curves = nu
     }
     const measured = -r.powers?.[0]?.[0];
     // 期望交流是限幅前的值。达到 min(逆变器容量, Pmpp) 属于额定限幅；其余差额来自并网点电压，
-    // 已用抬高电源电压的对照确认与曲线无关。
+    // 已用抬高电源电压的对照确认与曲线无关。夜间期望为 0 时按待机处理，不判限幅。
     const cap = Math.min(curves?.kva, curves?.pmpp);
     const near = (a, b) => Math.abs(a - b) <= 1e-3 * p.desired_kw;
     let limit = "";
-    if (p.desired_kw - measured > 1e-3 * p.desired_kw)
+    if (p.desired_kw > 1e-6 && p.desired_kw - measured > 1e-3 * p.desired_kw)
       limit = row(
         "限幅",
         near(measured, Math.min(p.desired_kw, cap))
@@ -134,6 +134,7 @@ export const CURVE_SPECS = {
     {
       key: "inverter_curve",
       id: "effPoints",
+      label: "逆变器效率点",
       title: "逆变器效率曲线",
       hint: "每行填写直流功率 / 额定 kVA、效率，两列用空格分开。横轴从 0 到 1，效率非递减。留空模板表示无额外损耗。",
       blank: "请使用 0 1 和 1 1 两点设置理想逆变器。",
@@ -181,7 +182,7 @@ export function curveEditor(section, curve, spec, params) {
     '</summary><small></small><textarea id="' +
     spec.id +
     '" rows="5" aria-label="' +
-    spec.title +
+    (spec.label ?? spec.title) +
     '"></textarea><canvas width="500" height="156"></canvas><button type="button">填入示例曲线</button><small></small>';
   const field = block.querySelector("textarea");
   const canvas = block.querySelector("canvas");
@@ -200,24 +201,31 @@ export function curveEditor(section, curve, spec, params) {
   field.value = curve.map((p) => p.join(" ")).join("\n");
   const initial = field.value;
   const [x0, x1, y0, y1] = spec.domain;
-  // 画布 500×156：左侧 62 px 留给刻度，绘图区 425×130。
-  const at = ([x, y]) => [
-    62 + (425 * (x - x0)) / (x1 - x0),
-    12 + (130 * (y1 - y)) / (y1 - y0),
-  ];
   const draw = () => {
-    const points = field.value.trim() ? parse() : [[x0, y1], [x1, y1]];
     const ctx = canvas.getContext("2d");
     ctx.clearRect(0, 0, 500, 156);
+    const points = field.value.trim()
+      ? parse()
+      : [
+          [x0, y1],
+          [x1, y1],
+        ];
+    const valid = !points.some((p) => p.length !== 2 || !p.every(Number.isFinite));
+    // 画布 500×156：左侧 62 px 留给刻度，绘图区 425×130。上限随合法输入放宽，曲线不被裁掉。
+    const top = Math.max(y1, ...(valid ? points : [[x0, y1]]).map((p) => p[1]));
+    const right = Math.max(x1, ...(valid ? points : [[x1, y0]]).map((p) => p[0]));
+    const at = ([x, y]) => [
+      62 + (425 * (x - x0)) / (right - x0),
+      12 + (130 * (top - y)) / (top - y0),
+    ];
     ctx.font = "19px sans-serif";
+    ctx.fillStyle = "#356073";
     for (const y of spec.ticks) {
-      const [, top] = at([x0, y]);
-      ctx.fillStyle = "#356073";
-      ctx.fillText(spec.percent ? y * 100 + "%" : y, 0, top + 7);
-      ctx.fillStyle = "#b4cfda";
-      ctx.fillRect(62, top, 425, 1);
+      const [, level] = at([x0, y]);
+      ctx.fillText(spec.percent ? y * 100 + "%" : y, 0, level + 7);
+      ctx.fillRect(62, level, 425, 1);
     }
-    if (points.some((p) => p.length !== 2 || !p.every(Number.isFinite))) return;
+    if (!valid) return;
     ctx.beginPath();
     ctx.lineWidth = 5;
     ctx.strokeStyle = "#098a85";
