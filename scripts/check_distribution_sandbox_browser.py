@@ -55,7 +55,8 @@ def verify(page, output, port):
     def save(name):
         if output:
             page.mouse.move(65, 40)
-            page.screenshot(path=output / (name + ".jpg"), quality=94)
+            # 显式声明类型：部分 Playwright 版本不再从扩展名推断，png 不支持 quality。
+            page.screenshot(path=output / (name + ".jpg"), type="jpeg", quality=94)
 
     def change(name, value=None, button=None):
         if value is not None:
