@@ -165,3 +165,88 @@ def test_winding_linkage_and_rejection():
 def test_reject_invalid_curve(curve):
     with pytest.raises(ValueError):
         check_curve(curve)
+
+
+@pytest.mark.parametrize("end, phases", [("7", [1, 2, 3]), ("2", [2])])
+def test_123bus_parallel_line_transaction(end, phases):
+    from copy import deepcopy
+    from hashlib import sha256
+
+    from studio.adapters.powerzoo import NETWORKS
+    from studio.backend import Sessions
+
+    def inputs():
+        return {
+            path: sha256(path.read_bytes()).digest()
+            for path in (ROOT / "node_systems/123Bus").rglob("*")
+            if path.is_file()
+        }
+
+    files = inputs()
+    pool = Sessions(create, NETWORKS)
+    original = deepcopy(pool.handle("open", network="123Bus", wind=False))
+    token = original["token"]
+    model = original["model"]
+    key = "Line.studio_link"
+    line = dict(
+        kind="Line",
+        name="studio_link",
+        bus="Bus.1",
+        bus2="Bus." + end,
+        phases=phases,
+        values={"Length": 0.35},
+    )
+
+    def apply(changes, version):
+        plan = dict(model["plan"], changes=changes)
+        return pool.handle("model", token, version, plan=plan)
+
+    version = original["frame"]["version"]
+    try:
+        if end == "7":
+            active = pool.active[token][1]
+            for bad in [
+                dict(bus2="Bus.1"),
+                dict(bus2="Bus.2", phases=[1]),
+                dict(bus="Bus.61s", bus2="Bus.610"),
+                dict(bus2="Bus.7.1"),
+                dict(bus="Bus.1\nclear"),
+                dict(phases=[True]),
+                dict(phases=[1, 2]),
+                dict(values={"Length": 0}),
+                dict(values={"Length": float("inf")}),
+                dict(values={"Length": True}),
+                dict(values={"Length": "1\nclear"}),
+                dict(values={"Length": 1, "LineCode": "custom"}),
+            ]:
+                with pytest.raises(ValueError):
+                    apply([dict(line, **bad)], version)
+                assert pool.active[token][1] is active
+                assert active.frame == original["frame"]
+                assert active.description() == model
+                assert key not in active.devices
+
+        added = apply([line], version)
+        result = added["model"]
+        assert result["sha"] != model["sha"]
+        assert result["devices"].keys() == model["devices"].keys() | {key}
+        device = result["devices"][key]
+        assert device["parents"] == [line["bus"], line["bus2"]]
+        assert device["nodes"] == phases * 2
+        params = result["parameters"][key]
+        assert params["Length"] == pytest.approx(0.35)
+        assert params["units"] == "km"
+        diagonal = [1] if len(phases) == 1 else [1, 0, 1, 0, 0, 1]
+        assert params["Rmatrix"] == pytest.approx([0.4 * x for x in diagonal])
+        assert params["Xmatrix"] == pytest.approx([0.3 * x for x in diagonal])
+        assert params["Cmatrix"] == pytest.approx([0] * len(diagonal))
+        assert added["frame"]["converged"]
+        assert len(added["frame"]["readings"][key]["powers"]) == 2
+
+        restored = apply([], added["frame"]["version"])
+        assert restored["model"]["sha"] == model["sha"]
+        assert restored["model"]["devices"] == model["devices"]
+        assert restored["frame"]["readings"] == original["frame"]["readings"]
+    finally:
+        pool.handle("close", token)
+    assert inputs() == files
