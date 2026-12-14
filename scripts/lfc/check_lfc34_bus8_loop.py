@@ -29,8 +29,10 @@ def import_receiver(repo, version):
             "94b2c407604c289dda622cf60de086b86cda6e4062f1a301ecbea284a22e7867",
         "scripts/check_lfc_123_coupling.py":
             "f52049811a699a38633f7b40b598c8077df7cb0619b1a2c892bfdd8d03307092",
+        # The published adapter now imports DSSSession from grid_common.
+        # A regression test verifies the original digest after undoing just this rename.
         "envs/lfc/native_feeder_123.py":
-            "a8c3a7c93366288e775a1706ba92749088cf78f5ccd93f998a1d58312a79ad0a",
+            "a7f65a6dcc382486fe9068593111ab1dced748e6a56d637c960a4b1c8c110ace",
         "envs/lfc/receiver_123.py":
             "76b3d807759503f5fa23e7a5d01139e4bfd7fe9b402ec67fae3c1d13d2d50636",
         "scenarios/lfc/ieee123-native/coupling_v1.json":
