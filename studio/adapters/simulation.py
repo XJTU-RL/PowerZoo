@@ -10,6 +10,7 @@ from .mapping import capture, catalog, native_properties
 from .matrices import MATRICES
 from .modeling import FIELDS, TEMPLATES, read_fields
 from studio.scenarios import BOUNDS, OPTIONAL, Weather, WeatherSeries, generate
+from studio.weather_csv import parse_weather_csv
 from .weather import PV, WIND, apply_generation, factors, load_profile
 
 ALL = "Load.*"
@@ -314,6 +315,7 @@ class Sandbox:
 
     def run(self, op, **args):
         history = self.history.copy()
+        report = None
         if op == "preview" and args.keys() == {"key", "value"}:
             history.append(change(history[-1], self.specs, **args))
         elif (
@@ -325,6 +327,24 @@ class Sandbox:
             history.append(replace(history[-1], weather=Weather(**args)))
         elif op == "scenario" and self.initial.weather and args.keys() == {"series"}:
             source = WeatherSeries(args["series"], self.session.step_seconds)
+            history.append(replace(history[-1], weather=source))
+        elif (
+            op == "scenario_csv"
+            and self.initial.weather
+            and {"csv_text", "site", "source", "kind"}
+            <= args.keys()
+            <= {
+                "csv_text",
+                "site",
+                "source",
+                "kind",
+                "tz_offset",
+                "missing",
+                "settings",
+            }
+        ):
+            series, report = parse_weather_csv(**args)
+            source = WeatherSeries(series, self.session.step_seconds)
             history.append(replace(history[-1], weather=source))
         elif op == "group" and args.keys() == {"profile", "value"}:
             group = {
@@ -347,4 +367,6 @@ class Sandbox:
         self.history = history[-101:]
         self.version += 1
         self.frame = dict(frame, version=self.version, undo=len(self.history) > 1)
+        if report is not None:
+            return dict(self.frame, import_report=report)
         return self.frame
