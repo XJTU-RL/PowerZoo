@@ -85,9 +85,27 @@ def check_temperature_curve(points):
         raise ValueError("温度曲线须经过倍率 1.0，该温度即 Pmpp 的定义温度")
 
 
+def interpolate(points, x):
+    """按相邻点线性插值；定义域外用端段斜率线性外推，与 OpenDSS 的 XYCurve 一致。"""
+    (a, b), (c, d) = next(
+        ((p, q) for p, q in zip(points, points[1:]) if x <= q[0]), points[-2:]
+    )
+    return b + (d - b) * (x - a) / (c - a)
+
+
 def peak_factor(points):
-    """温度曲线的最高倍率；没有曲线时引擎不修正，记为 1。"""
-    return max((p[1] for p in points), default=1.0)
+    """天气协议允许范围内的最高温度倍率；没有曲线时引擎不修正，记为 1。
+
+    曲线没覆盖到的温度按引擎的做法外推。平台原始曲线从 0 °C 起，在 −50 °C 处为 1.6。
+    """
+    if not points:
+        return 1.0
+    outside = [
+        interpolate(points, t)
+        for t in PANEL_TEMPERATURES
+        if t < points[0][0] or t > points[-1][0]
+    ]
+    return max([p[1] for p in points] + outside)
 
 
 def max_dc_pu(pmpp_kw, kva, max_factor):
@@ -108,8 +126,10 @@ def check_efficiency_curve(points, pmpp_kw, kva, max_factor):
     if points[0][0] != 0 or any(p[1] < 0.5 or p[1] > 1 for p in points):
         raise ValueError("效率曲线横坐标须从 0 起，效率在 0.5–1")
     check_efficiency_cover(points, pmpp_kw, kva, max_factor)
-    if any(u * v < x * y for (x, y), (u, v) in zip(points, points[1:])):
-        raise ValueError("交流出力 = 直流 × 效率，须随直流功率不递减")
+    for (x, y), (u, v) in zip(points, points[1:]):
+        # 引擎线性插值的是效率：效率下降段内 x·η(x) 的斜率在右端最小，为负则出力在区间内回落。
+        if v < y and v * (2 * u - x) < y * u:
+            raise ValueError("效率下降过快会使交流出力在区间内回落，出力须随直流功率不递减")
 
 
 def discharge_limit(dc_kw, kva, points):

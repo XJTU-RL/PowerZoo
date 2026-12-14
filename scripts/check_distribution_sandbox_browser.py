@@ -277,7 +277,8 @@ def verify(page, output, port):
     edited = req.value.json()
     page.wait_for_selector(f'body[data-frame="{edited["frame"]["version"]}"]')
     params = edited["model"]["parameters"]["PVSystem.solar"]
-    assert params["efficiency_curve"] == [[0, 0.82], [0.3, 0.95], [0.9, 0.97], [1.45, 0.97]]
+    # 平台温度曲线外推后的最大直流为 1.728 pu，示例曲线的末点随之上取到 1.8。
+    assert params["efficiency_curve"] == [[0, 0.82], [0.3, 0.95], [0.9, 0.97], [1.8, 0.97]]
     assert params["temperature_curve"] == [[0, 1.2], [25, 1.0], [75, 0.8], [100, 0.6]]
     # 重建模型从零时刻开始，天气回到默认值，需要重新设低辐照。
     path = low_sun()["readings"]["PVSystem.solar"]["pv"]

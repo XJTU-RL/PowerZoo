@@ -165,7 +165,11 @@ export const CURVE_SPECS = {
         p.max_dc_pu.toFixed(3) +
         " pu；效率 0.5–1，出力随直流不递减。范围外引擎按端点斜率外推。",
       blank: "效率曲线不能为空；要放弃修改请恢复原模型。",
-      example: "0 0.82\n0.3 0.95\n0.9 0.97\n1.45 0.97",
+      // 末点随当前最大直流上取到 0.1，示例曲线总能通过服务端的覆盖校验。
+      example: (p) =>
+        "0 0.82\n0.3 0.95\n0.9 0.97\n" +
+        Math.max(1.45, Math.ceil(p.max_dc_pu * 10) / 10) +
+        " 0.97",
       domain: [0, 1.5, 0.5, 1],
       ticks: [0.5, 0.75, 1],
       percent: true,
@@ -234,7 +238,7 @@ export function curveEditor(section, curve, spec, params) {
   };
   field.oninput = draw;
   block.querySelector("button").onclick = () => {
-    field.value = spec.example;
+    field.value = typeof spec.example === "function" ? spec.example(params) : spec.example;
     draw();
   };
   draw();

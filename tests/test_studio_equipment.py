@@ -9,7 +9,12 @@ import dss
 import pytest
 
 from studio.adapters.powerzoo import create
-from studio.device_data import check_curve, check_efficiency_curve, check_temperature_curve
+from studio.device_data import (
+    check_curve,
+    check_efficiency_curve,
+    check_temperature_curve,
+    peak_factor,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 SOLAR = "PVSystem.solar"
@@ -19,6 +24,7 @@ TEMPERATURE = [[-50, 1.3], [25, 1.0], [110, 0.55]]
 # 最大直流 = Pmpp 360 × 1.2 kW/m² × 最高倍率 1.3，相对 400 kVA 为 1.404。
 EFFICIENCY = [[0, 0.82], [0.3, 0.95], [0.9, 0.97], [1.45, 0.97]]
 # 平台 pv_physics.dss 现有的两条曲线：温度只到 0–100 °C，效率从 0.1 起、止于 1.2。
+# 温度曲线在 −50 °C 被外推到 1.6，所以平台光伏的最大直流是 360 × 1.2 × 1.6 / 400 = 1.728 pu。
 PLATFORM_TEMPERATURE = [[0, 1.2], [25, 1.0], [75, 0.8], [100, 0.6]]
 PLATFORM_EFFICIENCY = [[0.1, 0.86], [0.2, 0.9], [1.0, 0.98], [1.2, 0.99]]
 TRANSFORMER = "Transformer.campus"
@@ -181,8 +187,15 @@ def test_accept_pv_curves():
     check_efficiency_curve(EFFICIENCY, 360, 400, 1.3)
     # 覆盖要求随额定量和温度倍率变化：最大直流 = Pmpp × 1.2 kW/m² × 最高倍率。
     check_efficiency_curve([[0, 0.82], [0.6, 0.97]], 200, 400, 1.0)
-    # 只要求出力不递减：0.5 × 0.96 与 0.96 × 0.5 出力相同，也接受。
-    check_efficiency_curve([[0, 0.82], [0.5, 0.96], [0.96, 0.5], [1.45, 0.97]], 360, 400, 1.3)
+    # 效率回落但出力仍不递减的段可以接受。
+    check_efficiency_curve([[0, 0.82], [0.5, 0.96], [0.96, 0.93], [1.45, 0.97]], 360, 400, 1.3)
+
+
+def test_peak_factor_includes_extrapolation():
+    # 平台温度曲线从 0 °C 起，引擎在 −50 °C 按端段斜率外推到 1.6；覆盖全范围的曲线不外推。
+    assert peak_factor(PLATFORM_TEMPERATURE) == pytest.approx(1.6)
+    assert peak_factor(TEMPERATURE) == 1.3
+    assert peak_factor([]) == 1.0
 
 
 @pytest.mark.parametrize(
@@ -216,11 +229,51 @@ def test_reject_invalid_temperature_curve(curve):
         [[0, 0.82], [1.45, 1.01]],
         [[0, 0.82], [1.0, 0.96], [1.45, 0.6]],
         [[0, 0.82], [1.45, float("inf")]],
+        # 两端出力相同，但效率下降段内的出力先升后降。
+        [[0, 0.82], [0.5, 0.96], [0.96, 0.5], [1.45, 0.97]],
     ],
 )
 def test_reject_invalid_efficiency_curve(curve):
     with pytest.raises(ValueError):
         check_efficiency_curve(curve, 360, 400, 1.3)
+
+
+def pv_probe(curves):
+    """独立的小电路：按给定曲线定义一台 400 kVA 光伏，返回引擎与电路。"""
+    engine = dss.DSS.NewContext()
+    engine.AllowForms = False
+    for command in (
+        "New Circuit.probe basekV=4.16 pu=1 phases=3",
+        "New Line.l1 bus1=sourcebus bus2=680 phases=3 length=0.1 units=km r1=0.01 x1=0.01",
+        "New Load.zero bus1=680.1.2.3 kw=0.001 kvar=0",
+        *curves,
+        "New PVSystem.pv bus1=680.1.2.3 phases=3 kV=4.16 conn=wye kVA=400 pf=1"
+        " %cutin=0 %cutout=0 P-TCurve=pt EffCurve=eff",
+        "Set voltagebases=[4.16]",
+        "CalcVoltageBases",
+    ):
+        engine.Text.Command = command
+    return engine, engine.ActiveCircuit
+
+
+def test_engine_interpolates_efficiency_not_power():
+    """出力单调性校验的前提：引擎线性插值效率，效率下降段内交流出力会先升后降。"""
+    engine, c = pv_probe(
+        [
+            "New XYCurve.pt npts=2 xarray=[-50 110] yarray=[1 1]",
+            "New XYCurve.eff npts=4 xarray=[0 0.5 0.96 1.45] yarray=[0.82 0.96 0.5 0.97]",
+        ]
+    )
+    engine.Text.Command = "Edit PVSystem.pv Pmpp=400 temperature=25"
+    output = []
+    for dc_pu in (0.73, 0.96):
+        engine.Text.Command = f"Edit PVSystem.pv irradiance={dc_pu}"
+        c.Solution.SolveSnap()
+        c.SetActiveElement("PVSystem.pv")
+        output.append(-c.ActiveCktElement.TotalPowers[0])
+    assert output[0] == pytest.approx(0.73 * (1.46 - 0.73) * 400, abs=1e-4)
+    assert output[1] == pytest.approx(192, abs=1e-4)
+    assert output[1] < output[0]
 
 
 def test_engine_extrapolates_pv_curves_beyond_domain():
@@ -256,8 +309,8 @@ def test_read_platform_pv_curves():
         # 原样读回 pv_physics.dss 的两条曲线：读取不按写入的范围规则拦截。
         assert params["temperature_curve"] == PLATFORM_TEMPERATURE
         assert params["efficiency_curve"] == PLATFORM_EFFICIENCY
-        # 平台温度曲线最高倍率 1.2：最大直流 1.296 pu 超过其效率曲线末端 1.2，这一段靠外推。
-        assert params["max_dc_pu"] == pytest.approx(360 * 1.2 * 1.2 / 400)
+        # 平台温度曲线最高倍率 1.2，最大直流 1.296 pu 超过其效率曲线末端 1.2，这一段靠外推。
+        assert params["max_dc_pu"] == pytest.approx(360 * 1.2 * 1.6 / 400)
         # 曲线点须能原样序列化给浏览器。
         sent = json.loads(json.dumps(b.description(), allow_nan=False))
         assert sent["parameters"][SOLAR] == params
@@ -388,9 +441,11 @@ def test_reject_pv_curves_in_transaction():
     with closing(create(weather=True)) as base:
         for values in [
             dict(temperature_curve=[[0, 1.2], [25, 1.0], [100, 0.6]]),
-            dict(efficiency_curve=[[0, 0.82], [0.3, 0.95]]),
-            dict(efficiency_curve=[[0, 0.82], [1.45, 1.01]]),
-            dict(efficiency_curve=[[0, 0.82], [1.0, 0.96], [1.45, 0.6]]),
+            # 平台温度曲线外推到 1.6，效率曲线须覆盖到 1.728 pu。
+            dict(efficiency_curve=[[0, 0.82], [1.296, 1]]),
+            dict(efficiency_curve=[[0, 0.82], [1.8, 1.01]]),
+            dict(efficiency_curve=[[0, 0.82], [1.0, 0.96], [1.3, 0.6], [1.8, 0.97]]),
+            dict(efficiency_curve=[[0, 0.82], [0.5, 0.96], [0.96, 0.5], [1.8, 0.97]]),
             dict(temperature_curve=None),
             dict(temperature_curve="x"),
             dict(efficiency_curve=None),
@@ -403,7 +458,8 @@ def test_reject_pv_curves_in_transaction():
 @pytest.mark.parametrize(
     "first, second",
     [
-        (dict(Pmpp=320), dict(efficiency_curve=[[0, 0.82], [1.152, 0.97]])),
+        # 平台温度曲线外推后倍率为 1.6：Pmpp 240 时最大直流为 240 × 1.2 × 1.6 / 400 = 1.152 pu。
+        (dict(Pmpp=240), dict(efficiency_curve=[[0, 0.82], [1.152, 0.97]])),
         (
             dict(temperature_curve=[[-50, 1.0], [25, 1.0], [110, 1.0]]),
             dict(efficiency_curve=[[0, 0.82], [1.08, 0.97]]),
@@ -420,8 +476,10 @@ def test_pv_curve_edit_sees_prior_changes(first, second):
 
 def test_pv_ratings_and_curves_must_cover():
     with closing(create(weather=True)) as base:
-        # 平台效率曲线止于 1.2；最大直流 = Pmpp × 1.2 kW/m² × 最高倍率 / kVA。
+        # 平台效率曲线止于 1.2；平台温度曲线在 −50 °C 外推到 1.6，
+        # 最大直流 = Pmpp × 1.2 kW/m² × 1.6 / kVA，Pmpp 320 时已是 1.536。
         for values in (
+            dict(Pmpp=320),
             dict(Pmpp=500),
             dict(kVA=200),
             dict(temperature_curve=[[-50, 1.5], [25, 1.0], [110, 0.5]]),
@@ -429,8 +487,8 @@ def test_pv_ratings_and_curves_must_cover():
             with pytest.raises(ValueError):
                 create(weather=True, plan=solar(base, **values))
         for values in (
-            dict(Pmpp=320),
-            dict(Pmpp=500, efficiency_curve=[[0, 0.82], [0.3, 0.95], [1.9, 0.97]]),
+            dict(Pmpp=240),
+            dict(Pmpp=500, efficiency_curve=[[0, 0.82], [0.3, 0.95], [2.5, 0.97]]),
             dict(
                 temperature_curve=[[-50, 1.5], [25, 1.0], [110, 0.5]],
                 efficiency_curve=[[0, 0.82], [1.65, 0.97]],
@@ -442,7 +500,7 @@ def test_pv_ratings_and_curves_must_cover():
 
 
 def test_unrelated_model_edit_keeps_legacy_pv_curves():
-    # 平台原始效率曲线止于 1.2，低于最大直流 1.296；不涉及光伏的建模不应因此被拒。
+    # 平台原始效率曲线止于 1.2，低于最大直流 1.728；不涉及光伏的建模不应因此被拒。
     with closing(create(network="34Bus", weather=True)) as base:
         plan = dict(base.plan, changes=[dict(id="Vsource.source", values=dict(pu=1.02))])
         with closing(create(network="34Bus", weather=True, plan=plan)) as b:
