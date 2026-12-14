@@ -14,6 +14,24 @@ SVG_FIELDS = {
     "minkvar": ("无功吸收下限", "kvar", -50000, -0.1),
 }
 SVG_DEFAULTS = {"kVA": 100, "maxkvar": 100, "minkvar": -100}
+DEFAULT_LOAD_CURVE = [
+    0.45, 0.42, 0.40, 0.38, 0.42, 0.55, 0.72, 0.90,
+    1.05, 1.15, 1.20, 1.18, 1.12, 1.10, 1.15, 1.22,
+    1.32, 1.48, 1.62, 1.70, 1.55, 1.25, 0.90, 0.62,
+]
+
+
+def check_load_curve(values):
+    """校验 24 小时逐小时负荷倍率曲线（无量纲倍率，范围 0 至 3.0）。"""
+    if (
+        not isinstance(values, list)
+        or len(values) != 24
+        or any(
+            type(v) not in (int, float) or not isfinite(v) or not 0 <= v <= 3.0
+            for v in values
+        )
+    ):
+        raise ValueError("24 小时负荷曲线需含 24 个 0 至 3.0 的有限倍率数值")
 
 
 def check_svg_limits(kva, max_kvar, min_kvar):
