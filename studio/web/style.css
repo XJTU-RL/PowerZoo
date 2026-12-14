@@ -847,3 +847,17 @@ body.playback :is(#sky, #case, #network, #replay, #manual) {
 #lineLengthRow {
   flex: 1;
 }
+.weatherNotice {
+  margin: 8px 0;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #edf5f8;
+  border: 1px solid #c3dce4;
+  font-size: 12px;
+  color: #214b5d;
+  line-height: 1.55;
+}
+#disableWeather {
+  width: 100%;
+  margin-bottom: 6px;
+}

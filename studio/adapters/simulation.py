@@ -202,13 +202,26 @@ def dispatch(session, point, devices):
     trace = session.apply(requests)
     for key, requested in limited.items():
         trace[key].update(requested=requested, limit_reason="逆变器效率与可用放电能量")
-    if (weather or WIND in values) and "wind" not in session.svgs:
-        # 仅此处允许向独立 overlay 的普通 Generator 写入经过白名单验证的数值。
-        kw = (
-            apply_generation(session, weather, devices[WIND]["kva"])
-            if weather
-            else values[WIND]
+    has_pv = PV in devices and devices[PV].get("enabled", True)
+    has_wind = (
+        WIND in devices
+        and "wind" not in session.svgs
+        and devices[WIND].get("enabled", True)
+    )
+    if weather:
+        kw = apply_generation(
+            session,
+            weather,
+            devices[WIND]["kva"] if has_wind else None,
+            has_pv=has_pv,
+            has_wind=has_wind,
         )
+        if kw is not None:
+            session.command(f"Edit Generator.wind kW={kw:.12g} kvar=0")
+            trace[WIND] = dict(requested=dict(kw=kw), applied=dict(kw=kw))
+    elif WIND in values and has_wind:
+        # 仅此处允许向独立 overlay 的普通 Generator 写入经过白名单验证的数值。
+        kw = values[WIND]
         session.command(f"Edit Generator.wind kW={kw:.12g} kvar=0")
         trace[WIND] = dict(requested=dict(kw=kw), applied=dict(kw=kw))
     return trace, weather, multipliers
@@ -240,6 +253,9 @@ def measured(trace, readings):
 
 
 def describe(session, devices, limits, network, specs):
+    has_wind = WIND in devices and "wind" not in session.svgs
+    has_pv = PV in devices
+    preset = "hybrid" if (has_pv and has_wind) else "wind" if has_wind else "base"
     return dict(
         devices=devices,
         controls=specs,
@@ -247,9 +263,11 @@ def describe(session, devices, limits, network, specs):
         step=session.step_seconds,
         sha=session.model_sha256,
         master=session.master,
-        wind=WIND in devices and "wind" not in session.svgs,
+        wind=has_wind,
+        pv=has_pv,
+        preset=preset,
         network=network,
-        weather_bounds=BOUNDS if PV in devices else None,
+        weather_bounds=BOUNDS,
         overlays=session.overlays,
     )
 
@@ -360,17 +378,17 @@ class Sandbox:
             history.append(change(history[-1], self.specs, **args))
         elif (
             op == "weather"
-            and self.initial.weather
             and args.keys() - {"cycle", "start_hour"} - OPTIONAL.keys()
             == ((BOUNDS.keys() - OPTIONAL.keys()) | {"schedule"})
         ):
             history.append(replace(history[-1], weather=Weather(**args)))
-        elif op == "scenario" and self.initial.weather and args.keys() == {"series"}:
+        elif op == "weather_off" and not args:
+            history.append(replace(history[-1], weather=None))
+        elif op == "scenario" and args.keys() == {"series"}:
             source = WeatherSeries(args["series"], self.session.step_seconds)
             history.append(replace(history[-1], weather=source))
         elif (
             op == "scenario_csv"
-            and self.initial.weather
             and {"csv_text", "site", "source", "kind"}
             <= args.keys()
             <= {
