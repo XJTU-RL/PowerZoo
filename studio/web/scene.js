@@ -18,8 +18,29 @@ export const names = {
   Vsource: "电源",
   Capacitor: "电容器",
   Generator: "示例风机",
+  SVG: "SVG",
   PVSystem: "光伏阵列",
 };
+const SVG_COLOR = "#594597";
+// 只改变画法，保留原生 kind、ID、接线和可编辑能力。
+export function displayKind(id, d) {
+  if (d.device_type === "svg" && ["Generator", "Load"].includes(d.kind)) return "SVG";
+  return d.kind;
+}
+// 端口 1 流入为正；SVG 显示实际无功注入（流出为发出，流入为吸收）。
+export function deviceStatus(kind, d, row) {
+  if (kind !== "SVG") return;
+  if (d.enabled === false || row?.enabled === false) return { text: "停用" };
+  if (row?.closed === false) return { text: "断开" };
+  const input = row?.powers?.[0]?.[1];
+  if (!Number.isFinite(input)) return { text: "未知" };
+  const raw = -input;
+  const value = Math.abs(raw) < 1e-4 ? 0 : raw;
+  if (value === 0) return { value: 0, text: "0 kvar" };
+  const amount = Number(Math.abs(value).toPrecision(4));
+  const direction = value > 0 ? "发出 " : "吸收 ";
+  return { value, text: direction + amount + " kvar" };
+}
 export function category(row, threshold) {
   if (!row.closed || row.loading_pu == null) return "unknown";
   if (row.loading_pu > 1) return "over";
@@ -361,6 +382,12 @@ export class Scene {
       );
     }
     this.frame = frame;
+    this.badges = new Map();
+    for (const [id, d] of Object.entries(model.devices)) {
+      const kind = displayKind(id, d);
+      const status = deviceStatus(kind, d, frame.readings[id]);
+      if (status) this.badges.set(id, { kind, ...status });
+    }
     this.draw();
   }
   resize() {
@@ -570,14 +597,17 @@ export class Scene {
       c.save();
       c.translate(x, y);
       if (!d.enabled && d.kind !== "Bus") c.globalAlpha = 0.5;
+      const badge = this.badges.get(id);
       device(
         d,
         row,
         [...id].reduce((n, ch) => n + ch.charCodeAt(0), 0),
+        badge,
       );
       c.restore();
       this.targets.push({ id, at: [x, y - 19], r: d.kind === "Bus" ? 18 : 32 });
-      if (d.kind === "Generator") this.targets.push({ id, at: [x, y - 78], r: 38 });
+      if (d.kind === "Generator" && badge?.kind !== "SVG")
+        this.targets.push({ id, at: [x, y - 78], r: 38 });
     }
     const light = lightAt(this.frame);
     if (light.night || light.twilight)
@@ -674,6 +704,15 @@ export class Scene {
       }
       if (d.kind === "Vsource")
         mark([x - 20, y + 36], "主网 " + Math.round(this.frame.grid[0]) + " kW", "#285775");
+      const badge = this.badges.get(id);
+      if (badge) {
+        mark(
+          [x, y + 21],
+          names[badge.kind] + " " + badge.text,
+          badge.value == null ? kindColor.unknown : SVG_COLOR,
+        );
+        continue;
+      }
       if (row.enabled === false) {
         mark([x, y + 16], "停用", "#697486");
         continue;
@@ -767,8 +806,9 @@ export class Scene {
         id,
         path: [a, b],
       } of this.leads) {
+        if (this.badges.get(id)?.kind === "SVG") continue;
         if (!["Storage", "Generator", "PVSystem"].includes(this.model.devices[id].kind)) continue;
-        const p = this.frame.readings[id].powers?.[0][0];
+        const p = this.frame.readings[id].powers?.[0]?.[0];
         if (!(Math.abs(p) > 0.01)) continue;
         const t = (this.clock * (0.4 + Math.min(1, Math.abs(p) / 400))) % 1;
         const [x, y] = mix(a, b, p > 0 ? t : 1 - t);
