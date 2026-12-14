@@ -9,6 +9,8 @@ export function editor(el, model, key, apply, presets = [], onOpenLineEditor = n
   section.id = "design";
   section.innerHTML =
     '<summary>设备建模 · 固有属性</summary><p class="note">在副本中重编译。成功后从零时刻开始，清空运行历史。原始文件保持不变。</p>';
+  if (model.parameter_file)
+    section.querySelector("p").textContent += " 成功后自动写入 " + model.parameter_file + "。";
   el.append(section);
   if (current) {
     const fieldSpec = model.device_fields?.[d.device_type] || model.fields[d.kind];
@@ -61,7 +63,7 @@ export function editor(el, model, key, apply, presets = [], onOpenLineEditor = n
       matrices.set(name, cells);
       section.append(group);
     }
-    if (d.kind === "RegControl") section.append("手动模式未启用自动调节，控制器参数仅改变配置。");
+    if (d.kind === "RegControl") section.append("自动调节参数仅在原生自动模式下参与求解。");
     section.append("其余原生属性仅供查阅。");
     const save = document.createElement("button");
     save.id = "editModel";

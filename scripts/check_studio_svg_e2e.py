@@ -80,7 +80,7 @@ def check(page, url, output):
         "console", lambda msg: errors.append(msg.text) if msg.type == "error" else None
     )
     page.add_init_script(LABELS)
-    page.goto(url)
+    page.goto(url + "?control=manual")
     wait_frame(page, 1)
 
     # 通过设备清单打开 Bus.675，新增 SVG 并求解

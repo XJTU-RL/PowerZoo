@@ -12,6 +12,7 @@ WEB = Path(__file__).with_name("web")
 ASSETS = {
     "/logo.svg": "logo.svg",
     "/": "index.html",
+    "/control.js": "control.js",
     "/app.js": "app.js",
     "/replay.js": "replay.js",
     "/topology.js": "topology.js",
@@ -36,7 +37,8 @@ TYPES = {
 
 
 class Sessions:
-    def __init__(self, factory, networks, diagnose=None):
+    def __init__(self, factory, networks, diagnose=None, workspace=None):
+        self.workspace = workspace
         self.diagnose = diagnose
         self.networks = networks
         self.factory = factory
@@ -48,11 +50,42 @@ class Sessions:
                 self.active.pop(token)
                 box.close()
 
+    def _new(self, args, op, old=None):
+        options = args.copy()
+        if old is not None:
+            options["climate"] = old.history[-1].weather
+        if self.workspace:
+            preset = (
+                "hybrid" if args.get("weather") else "wind" if args["wind"] else "base"
+            )
+            path = self.workspace.file(
+                args.get("network", "13Bus"), args.get("edition", "research"), preset
+            )
+            stored, digest = self.workspace.read(path)
+            if op in ("open", "reload"):
+                options["plan"] = stored
+        candidate = self.factory(**options)
+        try:
+            if self.workspace:
+                if op in ("model", "defaults"):
+                    digest = self.workspace.write(path, old.file_digest, candidate.plan)
+                candidate.file_digest = digest
+                candidate.file_name = path.name
+            return candidate
+        except Exception:
+            candidate.close()
+            raise
+
     def handle(self, op, token=None, version=None, **args):
         self.expire()
         if op == "open":
+            carry = args.pop("carry", False)
             if (
-                set(args) - {"wind", "network", "weather"}
+                type(carry) is not bool
+                or set(args) - {"wind", "network", "weather", "edition", "mode"}
+                or args.get("mode", "manual")
+                not in ("manual", "native", "happo", "ppo")
+                or args.get("edition", "research") not in ("research", "reference")
                 or type(args.get("wind")) is not bool
                 or type(args.get("weather", False)) is not bool
                 or not isinstance(args.get("network", "13Bus"), str)
@@ -62,8 +95,15 @@ class Sessions:
                 raise ValueError("不支持的网络或电源模式")
             if len(self.active) >= 16:
                 raise ValueError("本地会话已满，请关闭闲置页面")
+            source = None
+            if carry:
+                if not isinstance(token, str) or token not in self.active:
+                    raise ValueError("原天气会话已过期")
+                source = self.active[token][1]
+                if type(version) is not int or source.version != version:
+                    raise ValueError("天气帧已过期")
             token = token_urlsafe(24)
-            box = self.factory(**args)
+            box = self._new(args, op, source)
             self.active[token] = (monotonic(), box)
             return dict(token=token, model=box.description(), frame=box.frame)
         if not isinstance(token, str) or token not in self.active:
@@ -76,7 +116,9 @@ class Sessions:
             return {}
         if type(version) is not int or box.version != version:
             raise ValueError("帧号过期，请刷新页面")
-        if op == "model" and args.keys() == {"plan"} and isinstance(args["plan"], dict):
+        if (
+            op == "model" and args.keys() == {"plan"} and isinstance(args["plan"], dict)
+        ) or (self.workspace and op in ("reload", "defaults") and not args):
             old = box.description()
             preset = old.get("preset")
             if preset is None:
@@ -85,12 +127,13 @@ class Sessions:
             else:
                 weather = preset == "hybrid"
                 wind = preset == "wind"
-            candidate = self.factory(
-                network=old["network"],
-                weather=weather,
-                wind=wind,
-                plan=args["plan"],
-            )
+            options = dict(network=old["network"], weather=weather, wind=wind, **args)
+            if "edition" in old:
+                mode = box.frame["mode"]
+                if mode not in ("native", "manual"):
+                    raise ValueError("编辑模型前请先退出策略控制")
+                options.update(edition=old["edition"], mode=mode)
+            candidate = self._new(options, op, box if "edition" in old else None)
             candidate.version = candidate.frame["version"] = version + 1
             self.active[token] = (monotonic(), candidate)
             box.close()
@@ -144,6 +187,8 @@ class LocalHandler(BaseHTTPRequestHandler):
             except (OSError, ValueError, KeyError, TypeError, EOFError) as exc:
                 self.respond(400, dict(error=f"无法加载回放：{exc}"))
             return
+        if self.path == "/?control=manual":
+            self.path = "/"
         if self.path not in ASSETS:
             self.send_error(404)
             return
@@ -189,13 +234,14 @@ class LocalServer(HTTPServer):
         compare=None,
         experiment=None,
         diagnose=None,
+        workspace=None,
     ):
         self.assets = None
         self.compare = compare
         self.experiment = experiment
         self.replay = replay
         super().__init__(("127.0.0.1", port), LocalHandler)
-        self.sessions = Sessions(factory, tuple(networks), diagnose)
+        self.sessions = Sessions(factory, tuple(networks), diagnose, workspace)
         self._data = None
 
     def recording(self):

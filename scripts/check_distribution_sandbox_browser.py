@@ -82,7 +82,7 @@ def verify(page, output, port):
         return req.value.json()
 
     with page.expect_response("**/api") as req:
-        page.goto(f"http://127.0.0.1:{port}/")
+        page.goto(f"http://127.0.0.1:{port}/?control=manual")
     data = req.value.json()
     page.wait_for_selector('body[data-frame="1"]')
     first = page.evaluate("performance.getEntriesByName('sandbox-frame')[0].startTime")

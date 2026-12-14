@@ -148,7 +148,8 @@ class CentralizedAdapter(gym.Env):
         obs = self.core.reset(load_profile_idx=index, seed=seed)
         return obs, self.core._info()
 
-    def step(self, action):
+    def device_actions(self, action):
+        """训练和在线推理共用相同的连续到离散映射。"""
         values = np.asarray(action).reshape(-1)
         if len(values) != sum(self._sizes) or not np.isfinite(values).all():
             raise ValueError("集中控制动作形状或数值不符")
@@ -165,7 +166,10 @@ class CentralizedAdapter(gym.Env):
                     )
                 ]
             flat.extend(part)
-        obs, reward, done, info = self.core.step(flat)
+        return flat
+
+    def step(self, action):
+        obs, reward, done, info = self.core.step(self.device_actions(action))
         return obs, reward, done, False, info
 
     def close(self):

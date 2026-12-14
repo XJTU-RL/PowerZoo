@@ -18,10 +18,14 @@
         >PowerZoo Studio
       </div>
       <select id="network" aria-label="配电网络"></select>
-      <select id="case" aria-label="算例底图">
-        <option value="base">原生馈线（无风光）</option>
-        <option value="wind">含示例风电（+风机）</option>
-        <option value="hybrid">含示例风光（+风机与光伏）</option>
+      <select id="edition" aria-label="算例版本">
+        <option value="research">研究版</option>
+        <option value="reference">IEEE13 对照</option>
+      </select>
+      <select id="case" aria-label="电源配置">
+        <option value="base">无风光</option>
+        <option value="wind">风电示例</option>
+        <option value="hybrid">风光示例</option>
       </select>
       <strong id="replayName" hidden></strong><span id="time"></span
       ><span id="status">连接 OpenDSS…</span>
@@ -30,6 +34,8 @@
     <nav>
       <button id="list" data-icon="list">设备清单</button>
       <button id="layers" data-icon="layers">图层</button>
+      <select id="controller" aria-label="控制权"></select>
+      <button id="cockpit">运行校验</button>
       <button id="stats" data-icon="compare" aria-expanded="false">策略对照</button>
       <button id="replay" data-icon="play" class="primary">模型回放</button>
     </nav>
@@ -100,6 +106,7 @@
     </div>
     <footer id="manual">
       <button id="pause" title="仅暂停视觉动画"></button>
+      <button id="continuous" title="连续物理步进">连跑</button>
       <button id="step" class="primary" data-icon="step">单步 1 h</button>
       <button id="addLine" data-icon="plus">新增线路</button>
       <button id="scale" data-icon="tune">全网负荷</button>

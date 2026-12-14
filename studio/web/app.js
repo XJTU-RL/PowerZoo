@@ -1,3 +1,4 @@
+import { cockpit, syncControl } from "./control.js";
 import { weatherPlot } from "./weather.js";
 import { diagnostics, drawLoadCurve } from "./equipment.js";
 import { editor } from "./modeling.js";
@@ -65,7 +66,25 @@ let csvDraft = {
   error: "",
 };
 let csvReport = null;
-let assets, diagnosisPanel;
+let assets, diagnosisPanel, continuous = false, timer;
+const defaultMode = location.search === "?control=manual" ? "manual" : "native";
+function stopRun() {
+  clearTimeout(timer);
+  continuous = false;
+  $("continuous").textContent = "连跑";
+}
+async function advance() {
+  if (!continuous) return;
+  await run("step");
+  if (continuous) timer = setTimeout(advance, 800);
+}
+$("continuous").onclick=()=>{
+  if(continuous) return stopRun();
+  if(busy || manual) return;
+  continuous=true;
+  $("continuous").textContent="停止";
+  advance();
+};
 const scene = new Scene($("city"), $("motion"), hover, select);
 const schematic = new Schematic($("topoCard"), {
   onHover: (id) => scene.setHover(id),
@@ -155,10 +174,11 @@ function error(message) {
 $("error").onclick = () => ($("error").hidden = true);
 async function run(op, args = {}) {
   if (busy || manual) return;
+  if (op!=="step") stopRun();
   busy = true;
   $("status").textContent = "求解中…";
   $("error").hidden = true;
-  $("case").disabled = $("network").disabled = true;
+  $("edition").disabled = $("controller").disabled = $("case").disabled = $("network").disabled = true;
   try {
     const data = await api({ op, token, version: frame?.version, ...args });
     if (op === "open") {
@@ -179,8 +199,8 @@ async function run(op, args = {}) {
       csvReport = null;
       csvDraft.error = "";
     }
-    if (op === "model") {
-      const last = args.plan.changes.at(-1);
+    if (["model","reload","defaults"].includes(op)) {
+      const last = args.plan?.changes.at(-1);
       const addedKind =
         last?.kind === "SVG"
           ? "Generator"
@@ -195,13 +215,15 @@ async function run(op, args = {}) {
       hide();
       scene.home();
       refresh(false);
-      if (model.devices[target]) select(target, true);
+      if (op !== "model") show("cockpit");
+      else if (model.devices[target]) select(target, true);
       return;
     }
     previous = frame;
     frame = data.frame;
     refresh();
   } catch (e) {
+    stopRun();
     $("status").textContent = frame ? "上次有效帧" : "加载失败";
     if (op === "scenario_csv") {
       csvDraft.error = e.message;
@@ -214,6 +236,7 @@ async function run(op, args = {}) {
     error(e.message);
   } finally {
     busy = false;
+    if(model?.modes && frame) syncControl(model,frame);
     $("network").value = model?.network || "13Bus";
     $("network").disabled = false;
     $("case").value = model?.preset || (model?.pv ? "hybrid" : model?.wind ? "wind" : "base");
@@ -261,9 +284,11 @@ function leave() {
   scene.pan = manual.pan;
   scene.paused = manual.paused;
   manual = null;
+  syncControl(model,frame);
   refresh(false);
 }
 async function openReplay(offline = false) {
+  stopRun();
   if (busy || manual || (!frame && !offline)) return;
   busy = true;
   $("error").hidden = true;
@@ -398,6 +423,7 @@ function show(which) {
   const same = page === which;
   page = which;
   const labels = {
+    cockpit: "控制与算例校验",
     list: "设备清单",
     layers: "专业分析与显示设置",
     issues: "告警设备",
@@ -414,6 +440,7 @@ function show(which) {
   panel.hidden = false;
   scene.panelFit(["loads", "sky", "scale", "compare", "line", "diagnosis"].includes(which));
   const views = {
+    cockpit: () => cockpit(content, model, frame, {run,esc,row,num}),
     list: () => list(false),
     issues: () => list(true),
     diagnosis: () =>
@@ -513,7 +540,7 @@ function layers() {
       .join("") +
     '<h3>重载预警 <span id="threshold"></span></h3><input type="range" min="40" max="99" id="warning"><p class="note">仅改变预警显示。条纹表示超过模型额定值，灰色表示断开或无评级。线路 NormalAmps 未核实。母线按相对中性点 ' +
     model.limits.join("–") +
-    ' pu 判断。</p><p class="note">OpenDSS · 手动模式，原生自动控制已停用。箭头为端口 1 的有功，≤ 0.01 kW 停止。</p>';
+    ' pu 判断。</p><p class="note">OpenDSS · '+(manual?'策略回放':esc($("controller").value==="native"?"原生自动调节":"原生自动调节关闭"))+'。箭头为端口 1 的有功，≤ 0.01 kW 停止。</p>';
   if (assets) {
     const palettes = document.createElement("select");
     palettes.id = "palette";
@@ -1011,6 +1038,10 @@ function compare() {
   };
 }
 function edit(id) {
+  if (frame.locked?.includes(id)) {
+    content.insertAdjacentHTML("beforeend",'<p class="note">当前由控制器接管。切至手动可调整。</p>');
+    return;
+  }
   const spec = model.controls[id];
   if (id === all)
     content.innerHTML =
@@ -1188,7 +1219,7 @@ function detail() {
     ref = reference || previous,
     old = ref?.readings[key];
   const kind = displayKind(key, d);
-  const editable = model.controls[key],
+  const editable = model.controls[key] && !frame.locked?.includes(key),
     tr = frame.trace[key];
   let html =
     '<div class="flex"><strong>' +
@@ -1486,8 +1517,14 @@ $("pause").onclick = () => {
   $("pause").innerHTML = icon(scene.paused ? "play" : "pause");
   $("pause").title = scene.paused ? "继续动画" : "仅暂停视觉动画";
 };
+$("controller").onchange=()=>run("controller",{mode:$("controller").value});
+$("cockpit").onclick=()=>page==="cockpit"?hide():show("cockpit");
+$("edition").onchange=()=>openCase($("case").value);
 function openCase(mode) {
   return run("open", {
+    mode: frame?.mode === "manual" ? "manual" : defaultMode,
+    edition: $("network").value==="13Bus" ? $("edition").value : "research",
+    carry: !!frame?.weather && !!token && model?.network!==$("network").value,
     network: $("network").value,
     wind: mode === "wind",
     weather: mode === "hybrid",

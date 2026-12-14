@@ -5,6 +5,7 @@ import math
 import json
 
 from studio.device_data import WINDINGS, balance, discharge_limit
+from .dispatch_control import annotate, decide, owned
 from .equipment import storage_metrics
 from .mapping import capture, catalog, native_properties
 from .matrices import MATRICES
@@ -93,11 +94,15 @@ class Point:
     seconds: float
     soc: dict
     weather: Weather | WeatherSeries | None
+    mode: str = "manual"
+    decision: dict | None = None
 
 
 def change(point, specs, key, value, group=None):
     if not isinstance(key, str) or key not in specs:
         raise ValueError("设备只读或不存在")
+    if key in owned(point.mode, specs):
+        raise ValueError("设备由当前控制器管理，请先切换手动接管")
     spec = specs[key]
     if type(value) not in (float, int) or not spec["min"] <= value <= spec["max"]:
         raise ValueError(f'{key} 只接受 {spec["min"]} 至 {spec["max"]} 的数值')
@@ -278,7 +283,29 @@ def describe(session, devices, limits, network, specs):
 
 
 class Sandbox:
-    def __init__(self, session, limits, network="13Bus"):
+    def __init__(
+        self,
+        session,
+        limits,
+        network="13Bus",
+        *,
+        edition="research",
+        mode="manual",
+        policies=None,
+        climate=None,
+    ):
+        self.edition = edition
+        self.policies = {
+            k: v
+            for k, v in (policies or {}).items()
+            if v.network_sha == session.model_sha256
+            and network == "13Bus"
+            and edition == "research"
+            and not session.overlays
+        }
+        self.modes = ["manual", "native", *self.policies]
+        if mode not in self.modes:
+            raise ValueError("此模型未绑定该控制器")
         self.network = network
         self.session = session
         self.limits = limits
@@ -309,9 +336,11 @@ class Sandbox:
             {k: v["initial"] for k, v in self.specs.items() if k != ALL},
             0,
             {k: d.initial_soc for k, d in session.batteries.items()},
-            Weather() if PV in self.devices else None,
+            climate or (Weather() if PV in self.devices else None),
+            mode,
         )
         self.history = []
+        self.timeline = []
         self.version = 0
         self.valid = False
         self.run("reset")
@@ -324,6 +353,9 @@ class Sandbox:
             describe(self.session, self.devices, self.limits, self.network, self.specs),
             solver=dict(name="OpenDSS", version=self.session.dss.Version),
             plan=self.plan,
+            edition=self.edition,
+            modes=self.modes,
+            parameter_file=getattr(self, "file_name", None),
             parameters=self.parameters,
             fields=FIELDS,
             device_fields=DEVICE_FIELDS,
@@ -368,6 +400,15 @@ class Sandbox:
             )
             self.restore(point)
         frame = self.sample(point, interval)
+        if point.mode != "manual" and point.decision is None:
+            before = frame
+            point = decide(self, point, before)
+            self.restore(point)
+            frame = self.sample(point, interval)
+            if point.mode in self.policies:
+                point.decision["score"] = self.policies[point.mode].score(before, frame)
+        annotate(self, point, frame)
+        json.dumps(frame, allow_nan=False)
         self.valid = True
         return point, frame
 
@@ -415,31 +456,30 @@ class Sandbox:
         report = None
         if op == "preview" and args.keys() == {"key", "value"}:
             history.append(change(history[-1], self.specs, **args))
-        elif (
-            op == "weather"
-            and args.keys() - {"cycle", "start_hour"} - OPTIONAL.keys()
-            == ((BOUNDS.keys() - OPTIONAL.keys()) | {"schedule"})
-        ):
+        elif op == "weather" and args.keys() - {
+            "cycle",
+            "start_hour",
+        } - OPTIONAL.keys() == ((BOUNDS.keys() - OPTIONAL.keys()) | {"schedule"}):
             history.append(replace(history[-1], weather=Weather(**args)))
         elif op == "weather_off" and not args:
             history.append(replace(history[-1], weather=None))
         elif op == "scenario" and args.keys() == {"series"}:
             source = WeatherSeries(args["series"], self.session.step_seconds)
             history.append(replace(history[-1], weather=source))
-        elif (
-            op == "scenario_csv"
-            and {"csv_text", "site", "source", "kind"}
-            <= args.keys()
-            <= {
-                "csv_text",
-                "site",
-                "source",
-                "kind",
-                "tz_offset",
-                "missing",
-                "settings",
-            }
-        ):
+        elif op == "scenario_csv" and {
+            "csv_text",
+            "site",
+            "source",
+            "kind",
+        } <= args.keys() <= {
+            "csv_text",
+            "site",
+            "source",
+            "kind",
+            "tz_offset",
+            "missing",
+            "settings",
+        }:
             series, report = parse_weather_csv(**args)
             source = WeatherSeries(series, self.session.step_seconds)
             history.append(replace(history[-1], weather=source))
@@ -452,15 +492,51 @@ class Sandbox:
             if not group:
                 raise ValueError("未知负荷类别")
             history.append(change(history[-1], self.specs, ALL, args["value"], group))
+        elif (
+            op == "controller"
+            and args.keys() == {"mode"}
+            and args["mode"] in self.modes
+        ):
+            values = history[-1].values.copy()
+            if args["mode"] == "native":
+                for key in values:
+                    if key.startswith("Storage."):
+                        values[key] = 0
+            history.append(replace(history[-1], mode=args["mode"], values=values))
         elif op == "reset" and not args:
-            history = [self.initial]
+            history = [
+                (
+                    replace(self.initial, mode=history[-1].mode)
+                    if history
+                    else self.initial
+                )
+            ]
         elif op == "undo" and len(history) > 1 and not args:
             history.pop()
         elif op == "step" and not args:
             history.append(history[-1])
         else:
             raise ValueError("操作不可用或参数不匹配")
+        if op != "undo":
+            history[-1] = replace(history[-1], decision=None)
         history[-1], frame = self._solve(history[-1], op == "step")
+        timeline = self.timeline.copy()
+        if op == "reset":
+            timeline = []
+        elif op == "undo":
+            timeline = timeline[:-2]
+        timeline.append(
+            dict(
+                seconds=frame["seconds"],
+                mode=frame["mode"],
+                grid_kw=frame["grid"][0],
+                **frame["indicators"],
+                soc=history[-1].soc,
+                operation=op,
+            )
+        )
+        self.timeline = timeline[-101:]
+        frame["timeline"] = self.timeline
         self.history = history[-101:]
         self.version += 1
         self.frame = dict(frame, version=self.version, undo=len(self.history) > 1)

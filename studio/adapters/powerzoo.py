@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from envs.powergrid.session import DSSSession
 from utils.config_pipeline import ConfigLoader
 
+from .reference import reference_input, ratings
 from .simulation import Sandbox
 from .modeling import compile_plan, verify_model
 
@@ -34,8 +35,21 @@ def add_sources(folder, curves, wind_bus, solar_bus, solar_kv, weather):
     return name
 
 
-def create(wind=False, network="13Bus", weather=False, plan=None):
-    base = _build(network, wind, weather, [])
+def create(
+    wind=False,
+    network="13Bus",
+    weather=False,
+    plan=None,
+    *,
+    edition="research",
+    mode="manual",
+    policies=None,
+    climate=None,
+):
+    if edition != "research" and not (edition == "reference" and network == "13Bus"):
+        raise ValueError("该网络没有所选版本")
+    options = dict(edition=edition, mode=mode, policies=policies, climate=climate)
+    base = _build(network, wind, weather, [], **options)
     if plan is None:
         return base
     try:
@@ -46,25 +60,30 @@ def create(wind=False, network="13Bus", weather=False, plan=None):
     if not commands:
         return base
     base.close()
-    candidate = _build(network, wind, weather, commands, svg_elements=svg_elements)
+    candidate = _build(
+        network, wind, weather, commands, svg_elements=svg_elements, **options
+    )
     try:
         verify_model(candidate, checks, ids, svg_elements=svg_elements)
         candidate.plan = plan
+        ratings(candidate.devices, network, plan["changes"])
         return candidate
     except Exception:
         candidate.close()
         raise
 
 
-def _build(network, wind, weather, commands, svg_elements=()):
+def _build(network, wind, weather, commands, *, edition, svg_elements=(), **options):
     experiment, wind_bus, solar_bus, solar_kv = NETWORKS[network]
     loader = ConfigLoader()
     args = loader.load(experiment=f"configs/experiments/{experiment}.yaml").env_args
     folder = loader.base_path / args["dss_folder"]
     overlays = list(args["overlays"])
     with TemporaryDirectory() as temporary:
-        if wind or weather or commands:
+        if wind or weather or commands or edition == "reference":
             folder = Path(shutil.copytree(folder, Path(temporary) / "grid"))
+        if edition == "reference":
+            reference_input(folder / args["dss_file"])
         if wind or weather:
             curves = loader.base_path / "node_systems/34Bus_PV/pv_physics.dss"
             overlays.append(
@@ -81,7 +100,15 @@ def _build(network, wind, weather, commands, svg_elements=()):
             svg_elements=svg_elements,
         )
     try:
-        return Sandbox(session, [args["voltage_min"], args["voltage_max"]], network)
+        box = Sandbox(
+            session,
+            [args["voltage_min"], args["voltage_max"]],
+            network,
+            edition=edition,
+            **options,
+        )
+        ratings(box.devices, network, [])
+        return box
     except Exception:
         session.close()
         raise

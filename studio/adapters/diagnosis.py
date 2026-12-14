@@ -120,6 +120,7 @@ def diagnose(factory, box, *, bus, phase, group):
             weather=preset == "hybrid",
             wind=preset == "wind",
             plan=box.plan,
+            **({"edition": model["edition"]} if model.get("edition") == "reference" else {}),
         )
     ) as copy:
         if (

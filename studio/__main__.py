@@ -1,6 +1,9 @@
 """python -m studio [--offline] [--replay FILE]"""
 
 import argparse
+from contextlib import ExitStack
+from functools import partial
+from .workspace import Workspace
 from importlib.util import find_spec
 from pathlib import Path
 
@@ -19,7 +22,15 @@ def main():
     )
     parser.add_argument("--compare-replay", type=Path, help="第二份同工况检查点录制")
     parser.add_argument("--assets", type=Path, help="本地 PowerZoo Assets 数据包")
+    parser.add_argument("--workspace", type=Path, help="启用参数方案双向同步的本地目录")
+    parser.add_argument("--happo", type=Path, help="受信任的 13Bus HAPPO 检查点目录")
+    parser.add_argument("--ppo", type=Path, help="受信任的 13Bus SB3 PPO zip")
     args = parser.parse_args()
+    with ExitStack() as resources:
+        serve(args, resources)
+
+
+def serve(args, resources):
     experiment = diagnose = None
     factory, networks = None, ()
     if not args.offline and find_spec("studio.adapters") is not None:
@@ -27,7 +38,15 @@ def main():
         from .adapters.experiment import experiment
         from .adapters.powerzoo import NETWORKS, create
 
-        factory, networks = create, NETWORKS
+        policies = {}
+        for mode in ("happo", "ppo"):
+            path = getattr(args, mode)
+            if path:
+                from .adapters.policy import Controller
+
+                policies[mode] = Controller(mode, path.resolve())
+                resources.callback(policies[mode].close)
+        factory, networks = partial(create, policies=policies), NETWORKS
     with LocalServer(
         args.port,
         factory,
@@ -36,6 +55,7 @@ def main():
         args.compare_replay,
         experiment,
         diagnose,
+        Workspace(args.workspace) if args.workspace and factory else None,
     ) as server:
         if args.assets:
             server.assets = read_pack(args.assets)
