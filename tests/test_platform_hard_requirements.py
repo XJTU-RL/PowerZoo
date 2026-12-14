@@ -15,7 +15,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_PACKAGES = (
-    "envs",
+    "powerzoo", "envs",
     "algorithms",
     "runners",
     "utils",

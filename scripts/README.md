@@ -58,6 +58,7 @@ python scripts/check_runtime.py --train
 
 | 环节 | 文件 |
 | --- | --- |
+| 三馈线固定动作迁移对照 | `scripts/lfc/check_multifeeder_api.py`，`--distribution-only` 仅对照 OpenDSS 实交，其余模式还需 MATLAB 和归档输入 |
 | IEEE34 闭环 | `scripts/lfc/check_lfc34_bus8_loop.py` |
 | IEEE123 动态能力与传递 | `scripts/lfc/check_lfc_123_availability_dynamic.py`、`scripts/lfc/check_lfc_123_transfer.py` |
 | IEEE123 反馈与储能 | `scripts/lfc/check_lfc_123_feedback_engineering.py`、`scripts/lfc/check_lfc123_storage_absorption.py`、`scripts/lfc/score_lfc123_storage_absorption.py` |

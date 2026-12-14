@@ -74,7 +74,9 @@ python scripts/train_centralized.py --config configs/experiments/vvc_13bus_smoke
 
 [训练入口说明](docs/training-entrypoints.md) · [平台开发规范与科研解耦指南](docs/platform-development-guide.md) · [科研仓模板](templates/research-study-template/) · [演示数据与复现](docs/showcase/data/README.md) · [脚本索引](scripts/README.md) · [贡献指南](docs/development.md)
 
-### 统一评估与科研扩展（v1.1）
+### 统一评估与科研扩展
+
+[Research API v1](docs/research-api.md) 提供三馈线调频环境、因果时序、配对分支、策略更新与恢复、轨迹回放及论文和案例导出。原生仿真需完整 Git 工作区和外部物理输入，离线回放无需 MATLAB。
 
 - **固定权重独立回放与物理账本**：`python scripts/eval.py --config configs/experiments/vvc_13bus_smoke.yaml --baseline hold --compare-baseline all_high --episodes 1`（或传入 `--checkpoint <path>` 对 On/Off-Policy、QMIX/VDN、SB3 权重做冻结参数回放并输出 JSON/CSV 物理账本）。
 - **外部算法插件接入**：独立科研仓可通过 `python scripts/train.py --config <yaml> --plugin my_study.plugin:register` 在不修改平台主线源码的前提下注册自定义 Runner 与 Wrapper（`envs/grid_common/wrappers/`、`envs/grid_common/parallel_adapter.py`、`envs/grid_common/multi_session.py`）。

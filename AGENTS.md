@@ -1,5 +1,7 @@
 # PowerZoo 开发约定
 
+**科研最高原则**　一个共享平台、一个研究仓库、一条核心算法主线、一个明确的科学问题、一篇目标论文、一个可复现的科研案例。
+
 - 使用中文沟通、提交和撰写 PR。
 - 编写、重构和审查代码必须遵守 [软件设计与代码编写规范](docs/development.md#软件设计与代码编写规范)，提交前完成其中的自检。保持职责单一、参数直达、依赖可替换，优先简单组合，禁止重复业务规则和无实际用途的抽象。
 - 主工作区的 `main` 只读。改动在 `sheldon123z/<topic>` 分支的独立 worktree 中完成，worktree 放在 `.claude/worktrees/` 下；同一任务复用已有 worktree。提交前运行 `python scripts/check_repo_conventions.py`，推送前用 `gh auth status` 确认账号是 `sheldon123z`。
