@@ -1,7 +1,7 @@
 // 固有参数操作创建新模型，运行指令留在原来的手动控制面板。
 import { windingEditor, curveEditor } from "./equipment.js";
 const $ = (id) => document.getElementById(id);
-export function editor(el, model, key, apply, presets = []) {
+export function editor(el, model, key, apply, presets = [], onOpenLineEditor = null) {
   const d = model.devices[key],
     current = model.parameters[key];
   const patch = (change) => apply({ ...model.plan, changes: [...model.plan.changes, change] });
@@ -100,6 +100,7 @@ export function editor(el, model, key, apply, presets = []) {
           kind,
         ),
       );
+    if (onOpenLineEditor) $("addKind").add(new Option("双端线路", "Line"));
     const count = document.createElement("select");
     count.id = "windings";
     count.setAttribute("aria-label", "绕组数");
@@ -123,9 +124,18 @@ export function editor(el, model, key, apply, presets = []) {
     };
     preset.onchange = () => {
       const kind = $("addKind").value;
+      const line = kind === "Line";
       const transformer = kind === "Transformer";
       count.hidden = !transformer;
-      $("addPhase").disabled = transformer;
+      $("addPhase").hidden = line;
+      $("addName").hidden = line;
+      $("addPhase").disabled = transformer || line;
+      $("addDevice").textContent = line ? "打开双端线路编辑" : "接入并求解";
+      if (line) {
+        hints.textContent =
+          "需在沙盘选择起端与终端母线、共同可用相别和长度（km）。点击下方按钮进入双端线路编辑。";
+        return;
+      }
       if (transformer) {
         $("addPhase").value = "123";
         hints.textContent =
@@ -148,6 +158,10 @@ export function editor(el, model, key, apply, presets = []) {
     for (const n of ns) $("addPhase").add(new Option("ABC"[n - 1] + " 相", n));
     $("addKind").onchange();
     $("addDevice").onclick = () => {
+      if ($("addKind").value === "Line" && onOpenLineEditor) {
+        onOpenLineEditor(key);
+        return;
+      }
       const device = {
         kind: $("addKind").value,
         name: $("addName").value.trim(),

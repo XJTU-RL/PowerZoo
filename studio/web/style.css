@@ -817,3 +817,17 @@ body.playback :is(#sky, #case, #network, #replay, #manual) {
 #weatherQuality summary {
   padding: 5px 0;
 }
+#lineError {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fdf0ec;
+  border: 1px solid #eab3a4;
+  font-size: 13px;
+}
+#linePickHint {
+  margin-bottom: 6px;
+}
+#lineLengthRow {
+  flex: 1;
+}

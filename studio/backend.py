@@ -18,6 +18,7 @@ ASSETS = {
     "/analysis.js": "analysis.js",
     "/weather.js": "weather.js",
     "/equipment.js": "equipment.js",
+    "/line_editor.js": "line_editor.js",
     "/modeling.js": "modeling.js",
     "/lighting.js": "lighting.js",
     "/scene.js": "scene.js",
