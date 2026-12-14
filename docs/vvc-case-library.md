@@ -1,7 +1,6 @@
 # VVC 算例库
 
-首批参考案例为 IEEE 34 和 IEEE 123。登记基线是远端 `main` 的
-`97d69b8e19a830ce9ff03aeec3af50eb6997af86`（PR #66）。
+参考场景以 IEEE34 和 IEEE123 为主。
 [算例清单](../scenarios/vvc/cases.yaml)记录公开来源、文件摘要、设备及核验状态。
 
 ## 取得公开原件和生成参考实验
@@ -23,7 +22,7 @@ python -m scripts.cases.vvc_case_library stage ieee123 results/vvc-reference-123
 每次指定新的输出目录。生成的 `model/network.dss` 可单独编译，实验增加
 `model/overlays/storage.dss`。输出同时包含 `experiment.yaml` 和
 `manifest.json`，后者记录已入库的源闭包、派生底板、叠加层和实验配置的 SHA-256。
-训练入口接受生成的 YAML，例如在南洋隔离目录使用
+训练入口接受生成的 YAML，例如使用
 `python scripts/train.py --config results/vvc-reference-34/experiment.yaml --algo mappo`。
 生成配置的模型路径是绝对路径，移动目录后应在目标机器重新生成。
 
@@ -39,8 +38,7 @@ python -m scripts.cases.vvc_case_library stage ieee123 results/vvc-reference-123
 由设备名确定性分组。天气为合成辐照度和组件温度，两个参考场景均无光伏出力。
 合成种子、分组、单位和文件清单沿用 DataConfig／ScenarioDataset。
 `train` 用于拟合，`validation` 用于开发和选择，`test` 保留给最终评估。
-本轮物理验收只写一个独立的合成 validation 记录，未打开封存分片。
-生成的实验和既有 smoke 实验使用的合成器早已随仓库发布。Mac Studio 逐字节核对了 34／123／4／37／69 的 11 个上游原件。公开原件继续从上游获取。
+物理验收只使用独立的合成 validation 记录。34／123／4／37／69 的 11 个上游原件曾做过逐字节核对，复跑须按清单取得原件。
 
 ## 案例状态
 
@@ -51,31 +49,26 @@ python -m scripts.cases.vvc_case_library stage ieee123 results/vvc-reference-123
 | IEEE 4（平衡 Δ–Y） | 外部兼容性。历史试验用 n3／n4 的研究电容，电压出现越限。公开原件保留上游版本。 |
 | IEEE 37（不平衡 Δ） | 外部兼容性。历史试验使用两台原生调压器并记录通用 VVC 电压越限。合规核验需按同一工况和基准计算 AB／BC／CA 线间相量电压。 |
 | Baran–Wu 69（MATPOWER 8.1） | 外部转换兼容性。历史试验用 64／65 的研究电容，电压出现越限。原始及转换后的数据保留在仓库外。 |
-| IEEE 8500 | 规模与潮流诊断。本轮一个额定负荷快照收敛且有越限。此前候选分支有固定设备和原生调压的合成日诊断。 |
+| IEEE 8500 | 规模与潮流诊断。已测的一个额定负荷快照收敛且有越限。 |
 | PNNL 9500 平衡／不平衡 | 规模与潮流诊断。独立复位后 0.85 倍铭牌点收敛且有越限，1.00 倍点两个变体均首步未收敛。 |
 | IEEE 13 | 主线已有 VVC 冒烟案例，见 [既有物理记录](vvc-physics.md)。 |
 
-4／37／69 的 HAPPO、非共享 MAPPO 及集中式 PPO 兼容结论引用只读候选
-`sheldon123z/vvc-compact-policy-validation` 的 `a2c364458a5e92ba704e23922117836be8fc1319`
-及后续物理核查 `f6746ba3cf6bf85883b678a87015ca19f3192a79`。
-历史九个组合各做四步短训、一次更新、恢复与 24 步回放，均出现电压越限。
-本分支登记这批证据及输入指纹。复跑需要各自的外部原件，4／69 还需历史研究叠加层。
+4／37／69 曾用 HAPPO、非共享 MAPPO 及集中式 PPO 做兼容性检查。历史九个组合各做四步短训、一次更新、恢复与 24 步回放，均出现电压越限。
+复跑需要各自的外部原件，4／69 还需历史研究叠加层。
 公开输入、转换方式和静态验收见 [OpenDSS 算例接入记录](https://github.com/XJTU-RL/PowerZoo/blob/a2f0c6a7aded784b5f4ce96761dff15e8011d2ed/docs/opendss-case-intake.md)。
 MATPOWER 8.1 的 BSD 代码许可排除了案例数据。IEEE 4／37 的再分发权限仍待确认。
 [MATPOWER 8.1 许可](https://github.com/MATPOWER/matpower/blob/8.1/LICENSE)
 
 既有 34Bus_PV 属于 DerVVC 控制场景。SMART-DS 和 UK MV-LV 保持各自外部接入与
-验收状态。OEDI 123 是独立外部时序变体。33Bus_CBESS 属于 CBES 任务。
+验收状态。OEDI 123 是独立外部时序变体。33Bus_CBESS 属于 CBESS 任务。
 [SMART-DS](smart-ds-import.md) · [UK MV-LV](uk-mvlv-import.md) ·
-[CBES](training-entrypoints.md) ·
+[CBESS](training-entrypoints.md) ·
 [OEDI 123 时序证据](https://github.com/XJTU-RL/PowerZoo/blob/e1a24eb104b8a32c84504cf5355162941053052c/docs/external-temporal-parity.md)
 
-## 南洋物理读回
+## 物理读回与诊断样本
 
 ```sh
-OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 timeout 120 \
-  "$HOME/miniconda3/envs/HARL/bin/python" \
-  -m scripts.checks.check_vvc_case_library results/vvc-case-library-physics
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -m scripts.checks.check_vvc_case_library results/vvc-case-library-physics
 ```
 
 运行环境为南洋隔离目录，Python 3.10.14、DSS-Python 0.15.7、DSS C-API 0.14.5。
@@ -131,5 +124,4 @@ LineCode 热限，400 A 是软件默认读数，来源明确的过载计数保�
 现有 `34Bus`／`123Bus` 默认入口继续供既有实验使用。独立场景的底板路径、
 文件集合与 overlay 指纹不同。统一评测如采用独立场景，应登记其闭包与物理指纹，
 为新旧指纹各绑定对应的模型工件。旧 checkpoint 继续使用原配置。
-本分支以主线配置契约实现，没有引入候选分支中的策略、回放工具或统一评测改动。
-本轮未训练、未评估算法排名、未读取封存数据。
+当前验收结论限于上述场景与物理检查。

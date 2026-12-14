@@ -5,16 +5,17 @@
 ## [Unreleased]
 
 ### Added
-- 新增[训练与评估平台蓝图](docs/platform-blueprint.md)、IEEE 34/123 合成验证基准、独立电压规则和原生控制对照，以及受信任插件的冻结回放入口。
+- 新增[三馈线 Research API](docs/research-api.md)、[IEEE 34/123 合成验证基准](docs/vvc-benchmark.md)、独立电压规则和原生控制对照，以及受信任插件的冻结回放入口。
 
 ### Changed
-- 五类任务复用同帧电气状态。统一设备与观测映射、分绕组负载率、拓扑和 SMART-DS 输入绑定。精简帧保留未采集标志，越限母线比例使用有量测的母线作分母。
+- 配电网任务复用同帧电气状态。统一设备与观测映射、分绕组负载率、拓扑和 SMART-DS 输入绑定。精简帧保留未采集标志，越限母线比例使用有量测的母线作分母。
 - 物理回放账本升级到 schema 2，增加实际场景、有效分母、失败、逐日配对和任务指标。旧报表按版本分开读取。
 
 ### Fixed
 - 修正线间电压被相电压覆盖、顺序定价读错时刻、集中回放场景索引和模型绑定校验。规模测试遇到错误不再报告零延时或成功退出。
 
 ### Removed
+- 清理旧训练界面、退役任务的操作说明、历史实施清单及旧站资源。当前命令见[脚本索引](scripts/README.md)，文档按任务从[导航](docs/README.md)进入。
 - 继续 #83 的清理，移除退役 QMIX 实现 `algorithms.actors.m_Qmix`、`models.policy_models.{m_qmix_policy,qmix_mlp_policy}` 及其专用的 `utils.{mlp_buffer,popart,segment_tree}`。直接导入这些旧模块的外部实验请固定旧提交，或迁移到 [QMIX/VDN 公共入口](docs/discrete-marl-vvc.md)。现役 Q 网络、混合器和配置保留。
 - 清除没有对应 Git 索引项的五条历史子模块声明。原生 DSS 仍由 Python 依赖提供。
 

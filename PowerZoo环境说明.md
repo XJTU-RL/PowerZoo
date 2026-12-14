@@ -42,7 +42,7 @@ python scripts/train.py --config configs/experiments/vvc_13bus_smoke.yaml
 vvc/der_vvc/dsr/district_dispatch 等配电网任务使用 [`envs/grid_common/`](envs/grid_common/) 的原生 DSS context、设备、可插拔组件与场景组件，
 各自保留任务目标、奖励和交互顺序。模型容量、接线与设备额定值取自 DSS。
 运行时使用模型副本，场景数据按 manifest、单位、时间和摘要校验。
-LFC 为忠实论文内核，使用全局 DSS 引擎并按 worker 进程隔离（见 [LFC 说明](envs/lfc/README.md)）。
+单配网 OHASAC 复现按 worker 隔离 DSS 引擎。三馈线联合调频使用 [Research API](docs/research-api.md)，分别管理 IEEE34、13 和 37 的 OpenDSS 会话。
 
 集中式基线用于与多智能体控制比较，不另写一套物理仿真：
 
@@ -54,15 +54,8 @@ LFC 为忠实论文内核，使用全局 DSS 引擎并按 worker 进程隔离（
 两类同名适配器对应不同任务，不能相互替代。旧权重标定工具因存在占位实现已退役，
 当前不提供自动 P95 奖励标定能力。
 
-## 运行检查与历史材料
+## 运行检查
 
-安装基线验证使用 `python scripts/check_runtime.py --train`；各任务还有
-`check_vvc.py`、`check_der_vvc.py`、`check_district.py` 和 `check_dsr.py`，
-LFC 为 `check_lfc.py`（MATLAB 联合仿真层经 `--matlab` 分层执行）。
-命令参数、验收范围和已知限制以各任务说明和
-[物理实施记录](docs/physics-refactor-progress.md) 为准，短训练不证明策略已收敛。
+使用 `python scripts/check_runtime.py --train` 核验安装、多进程及训练链路。各任务检查命令见[脚本索引](scripts/README.md)。短训练不能证明策略收敛。
 
-旧实现保存在 [`archive/`](archive/)，带 manifest 和内容校验。
-[物理一致性方案](docs/physical-consistency-plan.md) 的原始问题章节、
-[配置审计](docs/configuration-audit.md) 与 `docs/plans/` 中的历史设计保留用于追溯，
-不能作为现行 API 的用法指南。分支、提交与验证约定见 [AGENTS.md](AGENTS.md) 和[参与开发](docs/development.md)。
+- [测试与覆盖率](tests/README.md) · [参与开发](docs/development.md) · [文档导航](docs/README.md)

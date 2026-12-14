@@ -1,4 +1,6 @@
-# IEEE34 / IEEE123 双馈线 LFC 工程平台
+# IEEE34 与 IEEE123 的单馈线调频核验
+
+本页分别核对两种馈线与 Bus8 的交换。研究多站同时支撑主网，请使用 [Research API v1](research-api.md)。
 
 同一工作树运行三机九节点 Bus8 与原生 IEEE34 或 IEEE123 的实测频率、配网调节和实测 PCC 双向返回。IEEE34 工作点、柔性负荷、原闭环收集器来自 `66071605`，IEEE123 原闭环与共用原生接收器来自 `e4417692`。在同一 checkout 验证原 34 馈线树为 `8fbc1a9a3b7a2a5da636224908298a256b4c2b43`，直接使用公共电路。IEEE123 用 `b58012bf` 已实测的四台双向储能物理检查和评分。两台馈线的原始物理回路、断链对照及输入输出计量均可独立执行。工程自检采用 2 kW 有符号继电反馈，只为让两种符号都在真实端口可见。
 
@@ -14,18 +16,18 @@
 
 ## 快速验证和复跑
 
-从 PowerZoo checkout 内执行。以下环境变量应指向南洋已获准使用的私有输入和见证目录。新输出一律独占，避免覆盖。带既有证据的物理与时序评分通常只需数秒。
+在 PowerZoo 根目录激活已安装 MATLAB Engine 的 Python 环境，将 MATLAB 可执行文件加入 PATH。以下环境变量指向有权使用的原始输入和见证目录。新输出一律独占，避免覆盖。带既有证据的物理与时序评分通常只需数秒。
 
 ```sh
 cd "$(git rev-parse --show-toplevel)" || exit
-export PATH="$HOME/matlab_2025b/bin:$PATH" OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
-py="$HOME/miniconda3/envs/HARL/bin/python"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+py="$(command -v python)"
 ref="${LFC34_REFERENCE:?需要已验收的私有 IEEE34 工作点}"
 open="${LFC123_OPEN_REPORT:?需要 IEEE123 开放标定记录}"
 a34="${LFC34_ARCHIVED_LOOP:?需要 IEEE34 原始物理验收记录}"
 a123="${LFC123_ARCHIVED_LOOP:?需要 IEEE123 原始物理验收记录}"
 w="${LFC_ARCHIVED_WITNESSES:?需要已归档的工程自检目录}"
-d=$(mktemp -d "$HOME/exps/lfc-platform-check.XXXXXX") || exit
+d=$(mktemp -d "${TMPDIR:-/tmp}/lfc-platform-check.XXXXXX") || exit
 "$py" -m scripts.lfc.verify_lfc_platform_evidence --archived --loop34 "$a34" --loop123 "$a123" --reference34 "$ref" --open123 "$open" --storage "$w/fresh-storage.jsonl" --out "$d/archive.json" || exit
 "$py" -m scripts.lfc.check_lfc_platform_witness verify "$w/integrated-123-retry.jsonl" || exit
 "$py" -m scripts.lfc.check_lfc_platform_witness verify "$w/integrated-34.jsonl"
@@ -54,7 +56,7 @@ timeout --kill-after=15s 1080s xvfb-run -a "$py" -m scripts.lfc.check_lfc_123_fe
 
 ## 南洋整合验证结果
 
-已有 IEEE34 的 8 臂与 IEEE123 的 3 臂完整反馈记录重新评分后，逐项匹配原归档及原始摘要。切断回传时，两条馈线在 PCC 均有实际调节，但相对无配网控制的 Bus8 频率差低于辨识阈值。恢复回传后，IEEE34 与 IEEE123 分别恢复 3 帧、7 帧连续交付。原始无控制、断链和闭环的指标表仍在本分支的对应文件夹。
+已有 IEEE34 的 8 臂与 IEEE123 的 3 臂完整反馈记录重新评分后，逐项匹配原归档及原始摘要。切断回传时，两条馈线在 PCC 均有实际调节，但相对无配网控制的 Bus8 频率差低于辨识阈值。恢复回传后，IEEE34 与 IEEE123 分别恢复 3 帧、7 帧连续交付。详见[双馈线复核记录](lfc-results/platform-engineering-check.json)。
 
 | 馈线 | 历史首次动作 / 实测 Sensor7 P / 可辨 Bus8 频差 s | 新自检实测 PCC 吸收 / 支援 kW | 新自检 P/Q 回传最大增量残差 kW 或 kvar |
 |---|---|---:|---:|
@@ -62,11 +64,6 @@ timeout --kill-after=15s 1080s xvfb-run -a "$py" -m scripts.lfc.check_lfc_123_fe
 | IEEE123 | 23.033333 / 23.050 / 23.200 | -2.0792 / +2.0790 | 0.08084 |
 
 新自检各在一个独立引擎完成 15 个连续真实交换帧，观察两种方向的实测 PCC 交付；它们用于核实整合后入口可运行。另在该工作树重新完成 34 节点六臂、48 帧 DSS 资源检查，以及 123 节点静置、充放电及撤回六臂检查。
-
-第一次 IEEE123 启动采用了后期接口才有的参考回调，原生接收器在载入引擎前报参数错误。保留了失败指纹。修正为从工程版已有通信边界读回取得静置参考后，使用新文件重新执行并通过；扰动幅值、设备保护和通过界限原样保留。运行提交、完整度和摘要见 `docs/lfc-results/platform-engineering-check.json`。本轮没有重新采集原来的 11 个长对照臂。
-
-可收尾范围为在已授权南洋环境可重跑的工程平台与测量工具。当前工作没有验证脱离南洋私有工作点文件的全新安装。两项控制原型和任何联合算法性能结论都不在此候选内。
-
 
 ## 发布来源与复现范围
 

@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="PowerZoo电力系统强化学习研究框架：探索真实配电网拓扑，回放OpenDSS稳态工况，了解五类控制任务与可复现实验。">
+<meta name="description" content="PowerZoo电力系统强化学习研究框架：探索真实配电网拓扑，回放OpenDSS稳态工况，了解六类控制任务与可复现实验。">
 <meta name="theme-color" content="#16344b"><title>PowerZoo 电力系统智能控制研究平台</title>
 <link rel="stylesheet" href="../showcase/style.css"><script src="../showcase/app.js" defer></script>
 </head>
@@ -32,22 +32,23 @@
 <div class="voltage-profile"><div class="profile-heading"><h3>母线电压剖面</h3><span>0.95–1.05 p.u. 为本页参考带</span></div><svg id="profile" viewBox="0 0 1120 230" role="img" aria-label="所选相别各母线电压条形图"></svg></div>
 <p class="evidence-note">本算例来自仓库静态模型的54次原生求解，用于观察设备设定与稳态电压的关系；不是现场数据、在线控制器或多智能体训练成果。中性点不计入相电压统计。<a href="https://github.com/XJTU-RL/PowerZoo/blob/main/docs/showcase/data/README.md">查看数据来源与复现说明</a></p>
 </section>
-<section class="tasks-section section shell" id="tasks" aria-labelledby="tasks-title"><div class="section-title"><div><p class="section-kicker">从设备调节到协同决策</p><h2 id="tasks-title">五类研究任务，共享物理基础</h2></div><p>任务定义各自的动作、观测与目标。配置和训练入口保持一致，电气约束、状态与计量由原生模型支撑。</p></div>
+<section class="tasks-section section shell" id="tasks" aria-labelledby="tasks-title"><div class="section-title"><div><p class="section-kicker">从设备调节到协同决策</p><h2 id="tasks-title">六类研究任务，共享物理基础</h2></div><p>任务定义各自的动作、观测与目标。按任务选用多智能体、集中控制或联合仿真入口，电气约束、状态与计量由原生模型支撑。</p></div>
 <div class="task-list">
 <article><span class="task-symbol" aria-hidden="true">U</span><div><h3>电压无功控制 <code>VVC</code></h3><p>协调调压器、电容器与分布式设备，研究配电网电压及网损。当前明确验证范围包括13、34、123节点算例。</p></div><a href="https://github.com/XJTU-RL/PowerZoo/blob/main/docs/vvc-physics.md">查看任务说明</a></article>
-<article><span class="task-symbol" aria-hidden="true">P/Q</span><div><h3>模块化电网控制 <code>DerVVC</code></h3><p>将光伏、储能及静态无功设备接入同一物理会话，研究动作执行、能量推进与多智能体协作。</p></div><a href="https://github.com/XJTU-RL/PowerZoo/blob/main/docs/physics-refactor-progress.md">查看实施记录</a></article>
+<article><span class="task-symbol" aria-hidden="true">P/Q</span><div><h3>模块化电网控制 <code>DerVVC</code></h3><p>将光伏、储能及静态无功设备接入同一物理会话，研究动作执行、能量推进与多智能体协作。</p></div><a href="https://github.com/XJTU-RL/PowerZoo/blob/main/docs/der-vvc-data-runtime.md">查看数据与运行说明</a></article>
 <article><span class="task-symbol" aria-hidden="true">Σ</span><div><h3>区域协同调度 <code>District dispatch</code></h3><p>按实际区域设备和端口计量交换功率，结合分时电价、储能与分布式资源开展调度研究。</p></div><a href="https://github.com/XJTU-RL/PowerZoo/blob/main/docs/district-physics.md">查看区域建模</a></article>
 <article><span class="task-symbol" aria-hidden="true">↯</span><div><h3>静态故障恢复 <code>DSR</code></h3><p>在小网络及IEEE13派生算例中，通过真实开关和故障配置研究供电恢复、节点有效性与服务量。</p></div><a href="https://github.com/XJTU-RL/PowerZoo/blob/main/docs/dsr-physics.md">查看恢复模型</a></article>
-<article><span class="task-symbol" aria-hidden="true">¥</span><div><h3>顺序定价博弈 <code>Stackelberg</code></h3><p>先发布价格，再观察负荷响应；使用逐主体收益和结算账本，研究有明确决策顺序的定价任务。</p></div><a href="https://github.com/XJTU-RL/PowerZoo/blob/main/docs/pricing-physics.md">查看博弈设定</a></article>
+<article><span class="task-symbol" aria-hidden="true">Hz</span><div><h3>负荷频率控制 <code>LFC</code></h3><p>连接 IEEE9 主网与三条配网馈线，核对调频指令、设备动作、并网点实交功率和主网频率响应。</p></div><a href="https://github.com/XJTU-RL/PowerZoo/blob/main/docs/research-api.md">查看科研接口</a></article>
+<article><span class="task-symbol" aria-hidden="true">E</span><div><h3>集中式储能协调 <code>CBESS</code></h3><p>在 IEEE33 节点配电网中协调四组储能，评估电压偏差、电压越限和线路过载。</p></div><a href="https://github.com/XJTU-RL/PowerZoo/blob/main/envs/cbess/README.md">查看储能算例</a></article>
 </div></section>
 <section class="architecture-section section" id="architecture" aria-labelledby="architecture-title"><div class="shell"><div class="section-title"><div><p class="section-kicker">模型、任务与学习器之间的连接</p><h2 id="architecture-title">保持动作与物理量测可追溯</h2></div><p>从配置冻结到结果回放，每个环节使用明确的模型、设备和动作定义。</p></div>
 <div class="pipeline" aria-label="研究框架流程"><div><span>配置与输入</span><strong>静态DSS模型<br>场景与实验配置</strong></div><i aria-hidden="true">→</i><div><span>物理与任务</span><strong>原生设备动作<br>相电压与端口功率</strong></div><i aria-hidden="true">→</i><div><span>训练与验证</span><strong>多智能体训练器<br>单智能体接口</strong></div><i aria-hidden="true">→</i><div><span>恢复与回放</span><strong>模型摘要核对<br>物理指标与轨迹</strong></div></div>
 <div class="architecture-notes"><article><h3>物理状态有单位</h3><p>电压保留实际相别，端口功率、网损与能量采用明确单位；成功求解后才推进相应区间。</p></article><article><h3>算法登记与验证分开</h3><p>仓库含多种训练器实现。当前适配、短训练与回放范围以各任务实施记录为准，不将算法列表视为性能排名。</p></article><article><h3>运行验收与策略效果分开</h3><p>短训练和参数恢复验证运行链路；策略是否收敛、是否优于基线，需要独立实验与可追溯评价。</p></article></div>
-<a class="architecture-link" href="https://github.com/XJTU-RL/PowerZoo/blob/main/docs/physics-refactor-progress.md">查看框架实现与验证记录</a></div></section>
+<a class="architecture-link" href="https://github.com/XJTU-RL/PowerZoo/blob/main/docs/platform-development-guide.md">查看平台架构与验证边界</a></div></section>
 <section class="reproduce-section section shell" id="reproduce" aria-labelledby="reproduce-title"><div class="section-title"><div><p class="section-kicker">从展示返回可检查的研究过程</p><h2 id="reproduce-title">查看源码，复现工况</h2></div><p>本页不依赖外部服务。模型、数据生成脚本与研究文档均可在仓库中检查。</p></div>
-<div class="reproduce-grid"><div class="terminal"><p>导出本页稳态算例</p><pre><code>python scripts/export_showcase.py</code></pre><a href="https://github.com/XJTU-RL/PowerZoo/blob/main/scripts/export_showcase.py">阅读导出脚本</a></div><div class="reading-links"><a href="https://github.com/XJTU-RL/PowerZoo/blob/main/docs/showcase/data/README.md"><strong>展示数据说明</strong><span>工况、引擎版本与来源摘要</span></a><a href="https://github.com/XJTU-RL/PowerZoo#readme"><strong>安装与运行</strong><span>依赖、训练入口和平台说明</span></a><a href="https://github.com/XJTU-RL/PowerZoo/blob/main/docs/physics-refactor-progress.md"><strong>验证与支持边界</strong><span>按任务查看已有证据与未支持内容</span></a></div></div>
+<div class="reproduce-grid"><div class="terminal"><p>导出本页稳态算例</p><pre><code>python scripts/export_showcase.py --output results/showcase.json</code></pre><a href="https://github.com/XJTU-RL/PowerZoo/blob/main/scripts/export_showcase.py">阅读导出脚本</a></div><div class="reading-links"><a href="https://github.com/XJTU-RL/PowerZoo/blob/main/docs/showcase/data/README.md"><strong>展示数据说明</strong><span>工况、引擎版本与来源摘要</span></a><a href="https://github.com/XJTU-RL/PowerZoo#readme"><strong>安装与运行</strong><span>依赖、训练入口和平台说明</span></a><a href="https://github.com/XJTU-RL/PowerZoo/blob/main/docs/README.md"><strong>验证与支持边界</strong><span>按任务查看已有证据与未支持内容</span></a></div></div>
 <div class="walkthrough"><video controls preload="none" playsinline poster="../showcase/assets/overview.png" aria-label="PowerZoo网页操作录屏"><source src="../showcase/assets/walkthrough.mp4" type="video/mp4">可<a href="../showcase/assets/walkthrough.mp4">下载操作录屏</a>。</video><div><h3>看一段完整操作</h3><p>网页操作录屏｜预计算稳态回放</p><p>调整负荷、调压器和电容状态，查看真实求解快照中的母线电压与网损。录屏展示本页交互，不代表强化学习策略的训练效果。</p></div></div>
-<p class="scope-note">当前公共物理层面向配电网准静态研究。本页不声称具备频率、暂态或保护协调能力，也不提供电网现场控制建议。</p></section>
+<p class="scope-note">本页交互演示只回放稳态工况。研究动态频率响应请使用联合仿真接口。示例不提供现场控制建议。</p></section>
 </main>
 <footer class="site-footer shell"><a class="brand" href="#">PowerZoo</a><p>开放的研究代码，可检查的物理过程。</p><a href="https://github.com/XJTU-RL/PowerZoo">XJTU-RL / PowerZoo</a></footer>
 </body></html>

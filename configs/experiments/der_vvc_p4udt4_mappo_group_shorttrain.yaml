@@ -1,6 +1,6 @@
 # SMART-DS p4udt4 MAPPO 分组共享冒烟（返工 B1 验证：分组后所有组都更新）。
 # 运行：
-#   python scripts/train.py --config configs/experiments/der_vvc_p4udt4_mappo_group_smoke.yaml \
+#   python scripts/train.py --config configs/experiments/der_vvc_p4udt4_mappo_group_shorttrain.yaml \
 #     --set algo.share_param=group --set train.n_rollout_threads=2 \
 #     --set train.num_env_steps=480 --set train.episode_length=60 \
 #     --set model.use_recurrent_policy=false --set device.cuda=false

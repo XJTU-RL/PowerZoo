@@ -1,7 +1,7 @@
 # SMART-DS rdt1534（12.47kV，472 台 PV）真实逐设备时序短训练。
 # 数百台受控光伏 × 局部观测 × 分组共享（一个 PV 策略网络）× 按天留出。
 # 运行：
-#   python scripts/train.py --config configs/experiments/der_vvc_rdt1534_smartds_smoke.yaml \
+#   python scripts/train.py --config configs/experiments/der_vvc_rdt1534_smartds_shorttrain.yaml \
 #     --set algo.share_param=group --set train.n_rollout_threads=2 \
 #     --set train.num_env_steps=480 --set train.episode_length=60 \
 #     --set model.use_recurrent_policy=false --set device.cuda=false

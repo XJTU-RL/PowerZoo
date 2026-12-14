@@ -1,6 +1,5 @@
 # VVC 接入与验收
 
-本接口基于远端 `main` 的 `97d69b8e19a830ce9ff03aeec3af50eb6997af86`（PR #66）。
 集中控制和 MARL 各用自己的训练器，共用配置解析、设备身份和验收证据格式。
 
 ## 静态预检
@@ -59,12 +58,12 @@ VVC/DSR 以当前包装器的实际物理设备和空间复核后再构造集中
 `failed`、`blocked`、`not_run`、`passed` 的优先级。JSON 使用有限数值，回调可补充
 时间步、物理摘要和运行器指标等字段。脚本返回非零码表示完整运行未通过。
 
-### 南洋代表性运行
+### IEEE13 参考验收
 
-下列命令用于隔离的南洋源码目录，输出路径必须是新目录。
+在仓库根目录执行。输出路径须为新目录。
 
 ```sh
-OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python scripts/checks/check_vvc_acceptance.py /path/to/new-report
+OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python scripts/checks/check_vvc_acceptance.py results/ieee13-acceptance
 ```
 
 参考脚本使用 IEEE13 和 SB3 PPO，复用现有 VVC 工厂、集中控制适配器和物理绑定检查。
@@ -80,11 +79,8 @@ OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python scripts/checks/check_vvc_acceptance.p
 动作不足或超出声明空间时在调用物理环境前失败。离散槽位掩码置于
 `infos[agent]["structural_action_mask"]`，训练器可据需要自行消费。
 该适配器实现 Parallel 协议并可选运行官方 `parallel_api_test`，无需安装 PettingZoo 即可导入。
-顺序定价任务采用各自的阶段采样入口。协议见 [PettingZoo Parallel API](https://pettingzoo.farama.org/api/parallel/)。
+协议见 [PettingZoo Parallel API](https://pettingzoo.farama.org/api/parallel/)。
 
-## 并行接入依赖
+## 算法选择
 
-- 单智能体目录区分 PPO 的量化 Box 和 SAC/TD3 要求的原生连续设备，不将量化动作当作连续调节。
-- MARL 接入在各自分支添加公开配置和采集器后，登记 IPPO、QMIX、VDN、COMA 的实际空间、团队状态及掩码要求。
-  MADDPG/MATD3 需要具有原生连续动作的已绑定设备；IEEE13 默认离散配置会在静态阶段拒绝。
-- 各 lane 可把现有短训、真机物理读回、检查点和独立工况回放包装成验收回调。候选分支在本轮仅作只读对照。
+集中式 PPO 可以通过 Box 量化离散设备，SAC 与 TD3 要求原生连续动作。离散多智能体训练见 [IPPO、QMIX、VDN 与 COMA](discrete-marl-vvc.md)。MADDPG 和 MATD3 需使用[连续储能预设](vvc-continuous-storage.md)。IEEE13 默认离散配置会在预检时拒绝不兼容的连续动作算法。

@@ -1,7 +1,7 @@
 # SMART-DS p4udt4 真实逐设备时序短训练（返工交付：真实数据替代合成场景，
 # 训练 day0-1 / 评估 day2 按天留出）。
 # 运行：
-#   python scripts/train.py --config configs/experiments/der_vvc_p4udt4_smartds_smoke.yaml \
+#   python scripts/train.py --config configs/experiments/der_vvc_p4udt4_smartds_shorttrain.yaml \
 #     --set algo.share_param=group --set train.n_rollout_threads=2 \
 #     --set train.num_env_steps=480 --set train.episode_length=60 \
 #     --set model.use_recurrent_policy=false --set device.cuda=false

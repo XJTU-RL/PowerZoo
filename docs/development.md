@@ -1,7 +1,6 @@
 # 参与开发
 
-日常约定只有一份事实源：根目录的 [AGENTS.md](../AGENTS.md)。分支命名、主工作区状态、提交署名和
-PR 正文章节由 `python scripts/check_repo_conventions.py` 核对，CI 在每个 PR 上运行同一检查。
+开发遵守 [AGENTS.md](../AGENTS.md)。本地执行 `python scripts/check_repo_conventions.py` 核对分支、工作区和提交署名。[仓库规范 CI](../.github/workflows/repo-conventions.yml) 检查提交署名，并在 PR 上核对[正文模板](../.github/PULL_REQUEST_TEMPLATE.md)要求的四个章节。
 
 ## 软件设计与代码编写规范
 
@@ -32,7 +31,7 @@ PR 正文章节由 `python scripts/check_repo_conventions.py` 核对，CI 在每
 
 ## 新建任务
 
-从已验证的 `main` 创建分支和独立 worktree（PowerShell 示例，任务名称应描述实际工作）：
+先运行 `git status -sb` 和 `git worktree list`。同一任务继续使用已有工作树。新任务从已验证的 `main` 建立独立工作树。以下示例假设已安装项目依赖。
 
 ```powershell
 git worktree add -b sheldon123z/config-pipeline .claude/worktrees/sheldon123z-config-pipeline main
@@ -42,7 +41,7 @@ python scripts/check_repo_conventions.py
 ```
 
 `pip install -e .` 会把当前 Python 环境的包路径指向这个 worktree。共用环境时，切换任务后需重新执行该命令；
-同时开发不同依赖组合时，为各 worktree 创建独立环境。Windows 修复尚未合入时，从明确依赖的任务分支创建。
+同时开发不同依赖组合时，为各工作树创建独立环境。Windows 安装和运行检查见[Windows 指南](windows-runtime.md)。
 
 ## 提交与推送
 

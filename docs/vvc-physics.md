@@ -1,10 +1,8 @@
-# VVC物理迁移与经典基准
+# VVC 经典基准与物理量测
 
 新参考场景的来源、配置和南洋单点验收见 [VVC 算例库](vvc-case-library.md)。
 
-本阶段在 `codex/physics-refactor` 实施，基线为SmartGrid阶段 `2bc55ab7`。
-VVC 与 DerVVC 是独立任务，共用 `envs/grid_common/` 的场景、设备执行、动作适配、状态和回放；
-VVC 不继承 DerVVC，不构造 DerVVC 配置，也不经过旧 `to_env_info/to_sys_info` 字典视图。
+VVC 控制原生电容、调压器和储能。主动光伏控制见 [DerVVC](der-vvc-data-runtime.md)。两者共用 `envs/grid_common/` 的场景、设备执行、动作适配、状态和回放。
 
 ## 物理模型与时间
 
@@ -24,11 +22,7 @@ RegControl按原生清单逐个绑定指定Transformer/winding；只设置Tap，
 IEEE13现在是2电容、3个单相调压器、1储能，共6个actor。旧运行记录的5个actor及旧观测/动作顺序
 不能静默用于新环境。34与123分别有10与15个actor，设备数量不在配置中手写。
 
-本次将错误物理表示替换为原生模型，因此它是修正后的经典VVC基准，不宣称无损复现旧论文实验。
-历史DSS输入保留以便比较；旧正式环境、LoadProfile、原始读取器与旧接口测试已归档，清单包含原始SHA256。
-旧Circuits及隔离在envs/legacy_vvc中的LoadProfile暂供已阻断的DSR/Stackelberg代码审查，正式VVC不导入。
-
-## 保留的任务目标
+## 任务目标
 
 ```text
 reward = voltage_reward - power_w * clip(loss_kW / fixed_base_load_kW, 0, 1)
@@ -37,14 +31,14 @@ reward = voltage_reward - power_w * clip(loss_kW / fixed_base_load_kW, 0, 1)
          - terminal_only(soc_w * sum(abs(final_SOC - initial_SOC)))
 ```
 
-voltage_reward保持经典VVC的逐母线最高/最低相电压越限幅度之和。
+默认按每座母线的最高、最低相电压越限幅度计算电压奖励。采用线间电压时需单独绑定口径，见[算例库](vvc-case-library.md)。
 损耗归一化基准固定为原生Load铭牌kW之和，不随当步动作、电压、价格改变。
 机械成本按实际开关与原生档位数计量，终端SOC成本只在自然回合结束时计入。
 DerVVC 继续使用其独立的DER/CMDP目标，不把两类任务合并为一套奖励开关。
 
 VVC控制Capacitor、RegControl和Storage；overlays可加入固定出力PV等设备，但不因此新增PV控制actor。
 需要主动PV/SVG协调时使用 `der_vvc` 任务。所有设备读取和固定PV天气输入仍由同一公共物理层执行。
-当前协作基线共享全状态观测和团队奖励，不宣称是局部观测分布式部署。
+默认协作基线共享全局观测和团队奖励。另有[局部观测](scale-local-obs.md)、[离散 MARL](discrete-marl-vvc.md) 和[连续储能](vvc-continuous-storage.md) 入口。
 
 ## 配置与数据
 
@@ -55,29 +49,20 @@ python scripts/train.py --config configs/experiments/vvc_123bus_smoke.yaml
 python scripts/train_centralized.py --config configs/experiments/vvc_13bus_smoke.yaml --steps 96
 ```
 
-VVCConfig仅保留真实模型选择、时间/数据、动作档位、电压范围和经典奖励权重。
-不再暴露旧env_name、scale、source_bus、load_noise、useS、use_render、record_node、dss_act及显示参数。
-负荷倍率与噪声分别通过data.load_scale、data.noise设置；原生控制只作为单独的物理对照。
-主训练入口的render.use_render仍属于算法运行设置，与已退役的env.use_render不是一回事。
-
-`envs/grid_common/config.py`集中声明DataConfig与公共运行校验；scenario.py是唯一物理时序生成/读取入口。
-`envs/der_vvc/data_process/dataset.py`仅作同一模块的历史导入映射，没有另一份加载实现。
-缓存位于results/grid_common_data，按生成参数寻址并以进程锁保护；训练父进程冻结数据路径及摘要。
-评估worker明确使用validation集合。六种合成场景标签沿用公共数据集；无PV的VVC案例不产生PV能量，
-不能把其high_pv标签解释为实际光伏干预，实际PV数量与kWh在报告中明确为0。
+[VVCConfig](../envs/vvc/vvc/vvc_config.py) 定义设备动作、观测和奖励权重。通过 `env.data.load_scale` 和 `env.data.noise` 配置合成负荷倍率和噪声。训练父进程冻结[场景数据](../envs/grid_common/scenario.py)的路径及摘要，评估进程读取 validation 分片。没有光伏设备的电路不会因合成场景名含 `high_pv` 而产生光伏出力。
 
 恢复模型同时检查task、observation_schema、action_schema、master/overlays、引擎及物理摘要。
 HAPPO与SB3 PPO都已实际恢复并回放。旧检查点缺少清单或包含退役参数时会拒绝；不自动猜测映射。
 
 ## 验收
 
-```powershell
-python -m pip check
-python scripts/check_runtime.py --train --require-cuda
-python scripts/checks/check_vvc.py --train --require-cuda
-python scripts/checks/check_der_vvc.py --train --require-cuda
-python scripts/checks/check_der_vvc.py --config configs/experiments/der_vvc_svg_smoke.yaml --output results/validation/der_vvc_svg --train --require-cuda
+```bash
+python scripts/check_runtime.py --train
+python scripts/checks/check_vvc.py --train
+python -m pytest -o addopts='' -q tests/test_vvc_physics.py tests/test_vvc_ieee34_native_reference.py
 ```
+
+如需验证 CUDA，给检查命令添加 `--require-cuda`。下表为历史短训记录，当前算例的设备数量和观测结构以运行时物理清单为准。
 
 | 案例 | 原生设备：电容/调压器/Storage | 双worker观测形状 | 实际训练及回放 |
 | --- | --- | --- | --- |
@@ -89,35 +74,10 @@ python scripts/checks/check_der_vvc.py --config configs/experiments/der_vvc_svg_
 报告保存网损kWh、主网交换kWh、PV kWh、相电压越限分钟、支路负载率、SOC及有功守恒残差。
 三馈线最大残差小于4e-5kW，不放宽原50W验收限值。
 
-相关回归包括原生档位不变、指定绕组、终端能量、集中/多智能体一致性、与 DerVVC 相同物理动作
-得到相同状态转移、恢复任务/观测绑定、图表P/Q单位和回合统计。最新整组为272项通过、无跳过。
-运行输出位于results/validation/vvc及results/validation/physics_refactor，未提交Git。
+IEEE34 对照最低电压约 0.767 p.u.，IEEE13 和 IEEE123 部分工况的支路负载率超过 1 p.u.。这些准静态仿真未建模设备延迟、寿命动态或暂态过程，短训练不能证明消除越限。报告默认写入 `results/validation/vvc/`。
 
-对照中IEEE34最低电压约0.767pu，13/123部分工况支路负载率超过1pu；这些结果如实保留。
-本任务仍是准静态VVC基准，不能据短训练声称消除了越限、满足全部热约束或获得安全保证。
-机械动作视为区间内完成，不模拟设备延迟、寿命动态或暂态。
-8500节点自2026-11起改用network.dss静态快照主文件（移除Generator.batt占位电池与
-缺失的loadshape/BusCoords依赖），环境可构造并通过短回合冒烟（观测8562维）。
-近期的单点越限与候选分支全天诊断见算例库，8500继续作为规模诊断。
-9500节点（bal/unbal双变体）同期接入。模型文件在编译期用 `direct` 初始化，按导纳处理
-恒功率负荷。当前南洋两个变体的运行期引擎均读回 `NormalSolve` 快照，保留 Model 1
-负荷语义。固定初始档位下，0.85 倍铭牌负荷的诊断点收敛且有越限，1.00 倍铭牌负荷在
-首区间 0 秒达到 100 次迭代后未收敛。该结果给出已测工况的求解边界，物理分岔和阈值仍待定位。
-环境已实现物理失败语义：求解失败→回合终止+divergence_penalty重罚（默认1e4，
-须大于剩余步数最好累计，防止主动制造崩溃逃避损耗惩罚）、观测冻结、
-info标记physical_failure，reset自动恢复；物理运行日志对失败步只计步数与
-奖励不补零指标。历史均匀随机探索下9500约86/87回合因不收敛终止（每回合约3步），
-策略学习能否快速收敛到安全分接区是后续训练课题。
-178个PVSystem建议保持不可控训练（vvc家族默认不控PV；der_vvc
-需显式关闭pv_control）。
-8500×{HAPPO,SHOM}已完成240步CPU冒烟训练并保存checkpoint（smoke只验证
-链路，不声称策略收敛）；9500在失败语义支持下HAPPO/SHOM同样全程跑通
-（不收敛步按终止+重罚处理，checkpoint正常保存）。
-大规模系统观测建议开启关键母线投影（observation_neighborhood，k=1..4）：可控
-设备母线∪电压源母线经拓扑k跳扩展，投影时追加全网电压统计特征；9500实例k=2把
-观测从9943维降至约1500维且奖励逐位不变。默认关闭投影，全母线展开行为不变。
-Gradio页面未做浏览器交互验收；原生快照、图表数据、动作覆盖及训练模型回放有独立验证。
+## 大规模馈线
 
-Plotly图表测试使用5.24.1；现有图表的titleside等属性在6被移除，故先固定已测试版本。
-参考[官方迁移说明](https://plotly.com/python/v6-migration/)。图表测试依赖列在requirements-dev，
-完整浏览器界面的可选依赖仍在requirements-viz，不作为命令行训练前提。
+IEEE8500 与 PNNL 9500 用于[规模诊断](vvc-case-library.md)。9500 的平衡和不平衡变体在固定初始档位下，0.85 倍铭牌负荷的快照收敛且有越限，1.00 倍时首区间达到 100 次迭代仍未收敛。
+
+求解失败时，环境终止回合、冻结观测并设置 `info["physical_failure"]`，使用 `divergence_penalty` 施加惩罚，默认值为 10,000。失败步不补零物理指标。恢复求解需重置环境。大系统可以设置 `observation_neighborhood` 为 1 到 4 跳，在可控设备母线和电源母线周围构造投影，并追加全网电压统计量。

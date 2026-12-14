@@ -4,7 +4,7 @@
 
 PowerZoo 是面向电力系统强化学习的 Python 研究框架。它用 OpenDSS 仿真电网，通过统一的 YAML 配置启动多智能体训练或集中控制基线。
 
-[查看交互演示](https://xjtu-rl.github.io/PowerZoo/) · [配置指南](docs/configuration.md) · [VVC 算例库](docs/vvc-case-library.md)
+[文档导航](docs/README.md) · [查看交互演示](https://xjtu-rl.github.io/PowerZoo/) · [配置指南](docs/configuration.md) · [VVC 算例库](docs/vvc-case-library.md)
 
 ## 快速开始
 
@@ -82,7 +82,7 @@ python scripts/train_centralized.py --config configs/experiments/vvc_13bus_smoke
 - **外部算法插件接入**：独立科研仓可通过 `python scripts/train.py --config <yaml> --plugin my_study.plugin:register` 在不修改平台主线源码的前提下注册自定义 Runner 与 Wrapper（`envs/grid_common/wrappers/`、`envs/grid_common/parallel_adapter.py`、`envs/grid_common/multi_session.py`）。
 - **版本与变更记录**：见 [CHANGELOG.md](CHANGELOG.md)。
 
-用 `python scripts/benchmarks/benchmark_vvc.py --output results/vvc-validation` 在新目录运行 IEEE 34/123 双馈线合成回归。电气环境职责、目录迁移、实测性能与阶段验收见[智能体训练与评估平台蓝图](docs/platform-blueprint.md)。
+用 `python scripts/benchmarks/benchmark_vvc.py --output results/vvc-validation` 在新目录运行 IEEE 34/123 双馈线合成回归。协议、对照方法与结果解读见[双馈线基准](docs/vvc-benchmark.md)。
 
 ## 引用
 

@@ -6,7 +6,6 @@
 python scripts/train.py --config configs/experiments/vvc_13bus_smoke.yaml
 python scripts/train.py --config configs/experiments/der_vvc_synthetic_smoke.yaml
 python scripts/train.py --config configs/experiments/dsr_13bus_smoke.yaml
-python scripts/train.py --config configs/experiments/stackelberg_13bus_smoke.yaml
 python scripts/train.py --config configs/experiments/district_dispatch_smoke.yaml
 ```
 

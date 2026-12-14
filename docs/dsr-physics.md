@@ -1,11 +1,10 @@
 # 有源静态故障恢复
 
-DSR已重建为公共DSSSession上的真实开关/负荷恢复任务。旧随机DG母线、只更新Python的PV动作、
-按Enabled计算恢复率、重复电路/负荷生成器与旧GUI已归档。正式任务不宣称支持黑启动或保护动态。
+DSR 使用共享 DSSSession，在故障隔离后控制原生开关和负荷。当前任务只验证与上级电源相连的静态恢复，不涵盖黑启动、保护和暂态过程。
 
 ## 任务和算例
 
-首版研究已知故障隔离后的源连接静态恢复：上级电压源供电，通过原生开关和负荷投入恢复服务。
+上级电压源供电，智能体通过操作开关和投入负荷恢复服务。
 故障资产在整个episode不可用；开关位置、资产可用、源连接、实际供电与合格服务分别记录。
 
 | 算例 | 物理定义 | 控制组动作数 | 固定观测维数 |
@@ -43,7 +42,7 @@ PV/Storage不会被当作电压参考；失去合格源连接时停用其注入�
 不再接受n_dg/n_pv/n_switch、obs_reserved_dim/default_voltage、假PV容量、随机断线概率等旧字段。
 新增馈线时编写独立`configs/envs_cfgs/dsr_<case>.yaml`，选择模型、故障清单和控制ID即可通过
 `--env dsr_<case>`加载，无需新增工厂或训练器。字典按键合并、列表整体替换；独立算例预设可避免继承旧设备优先级映射。
-未验收的8500恢复预设已归档并从UI注册表移除，不能凭节点规模或旧配置声称可用。
+下列验收只覆盖表中两套配置。
 
 ## 物理执行、时间与可行性
 
@@ -84,14 +83,14 @@ DSR观测按固定编译相顺序输出，并为每相提供in_solution状态位
 ## 验收
 
 ```powershell
-python scripts/checks/check_dsr.py --train --require-cuda
+python scripts/checks/check_dsr.py --train
 python -m pytest -o addopts='' -p no:faulthandler -q tests/test_dsr_physics.py tests/test_grid_common_session.py
 python scripts/train.py --config configs/experiments/dsr_small_smoke.yaml
 python scripts/train.py --config configs/experiments/dsr_13bus_smoke.yaml
 python scripts/train_centralized.py --config configs/experiments/dsr_13bus_smoke.yaml --steps 96
 ```
 
-每个算例都有三个split×四场景×等待/AC贪心两策略×12轮的完整轨迹；
+CUDA 验证需另加 `--require-cuda`。每个算例都有三个split×四场景×等待/AC贪心两策略×12轮的完整轨迹；
 小例穷举32种、IEEE例穷举64种控制状态，筛除故障重合与成环后求静态AC恢复上限。
 它是末状态恢复量上限，不是完整多步奖励的动态最优策略证明。
 测试同时覆盖无源、缺相、容量不足、永久故障、联合成环、原生相节点消失、整网无电压量测与集中/协作物理一致性。
@@ -105,6 +104,3 @@ python scripts/train_centralized.py --config configs/experiments/dsr_13bus_smoke
 负荷变压器故障的上限约88.46%，双区段故障约75.68%，源停运为0。
 AC贪心达到这些末状态上限，但没有把物理不可恢复部分计为算法成功。
 本轮全轨迹最大有功残差，小例约8.72e-7kW、IEEE例约6.10e-5kW，未放宽50W验收阈值。
-
-55个旧源/配置/页面文件按原提交字节保存在archive/physics_refactor_dsr，清单记录SHA256与退役/替换状态。
-正式支持公共训练CLI、原生快照、动作清单和无头回放；旧恢复GUI尚未迁移，未重新启用旧量测兜底。

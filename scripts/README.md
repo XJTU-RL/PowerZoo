@@ -50,7 +50,7 @@ python scripts/check_runtime.py --train
 ## 性能与策略基准 · benchmarks
 
 - `scripts/benchmarks/benchmark_scale.py` 对比不同网络规模下的分段耗时和峰值内存。
-- `scripts/benchmarks/benchmark_vvc.py` 对比 IEEE34、123 合成验证日的控制策略，见[平台蓝图](../docs/platform-blueprint.md)。
+- `scripts/benchmarks/benchmark_vvc.py` 对比 IEEE34、123 合成验证日的控制策略，见[验证协议](../docs/vvc-benchmark.md)。
 
 ## 调频工程核验 · lfc
 
