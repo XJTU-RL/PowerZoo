@@ -96,16 +96,16 @@ def interpolate(points, x):
 def peak_factor(points):
     """天气协议允许范围内的最高温度倍率；没有曲线时引擎不修正，记为 1。
 
-    曲线没覆盖到的温度按引擎的做法外推。平台原始曲线从 0 °C 起，在 −50 °C 处为 1.6。
+    取允许范围内的控制点和两个温度边界上的取值。曲线没覆盖到的温度按引擎的做法外推：
+    平台原始曲线从 0 °C 起，在 −50 °C 处为 1.6。范围外的控制点不可达，不计入。
     """
     if not points:
         return 1.0
-    outside = [
-        interpolate(points, t)
-        for t in PANEL_TEMPERATURES
-        if t < points[0][0] or t > points[-1][0]
-    ]
-    return max([p[1] for p in points] + outside)
+    low, high = PANEL_TEMPERATURES
+    return max(
+        [interpolate(points, low), interpolate(points, high)]
+        + [p[1] for p in points if low <= p[0] <= high]
+    )
 
 
 def max_dc_pu(pmpp_kw, kva, max_factor):

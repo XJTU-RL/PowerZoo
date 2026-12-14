@@ -196,6 +196,10 @@ def test_peak_factor_includes_extrapolation():
     assert peak_factor(PLATFORM_TEMPERATURE) == pytest.approx(1.6)
     assert peak_factor(TEMPERATURE) == 1.3
     assert peak_factor([]) == 1.0
+    # 允许范围之外的控制点不可达，−60 °C 处的倍率 2 不计入。
+    beyond = [[-60, 2], [-50, 1.2], [25, 1], [110, 0.6]]
+    check_temperature_curve(beyond)
+    assert peak_factor(beyond) == pytest.approx(1.2)
 
 
 @pytest.mark.parametrize(
@@ -492,6 +496,11 @@ def test_pv_ratings_and_curves_must_cover():
             dict(
                 temperature_curve=[[-50, 1.5], [25, 1.0], [110, 0.5]],
                 efficiency_curve=[[0, 0.82], [1.65, 0.97]],
+            ),
+            # −60 °C 的控制点不可达，最高倍率仍为 1.2，最大直流 1.296 pu。
+            dict(
+                temperature_curve=[[-60, 2], [-50, 1.2], [25, 1], [110, 0.6]],
+                efficiency_curve=[[0, 0.82], [1.3, 0.97]],
             ),
         ):
             with closing(create(weather=True, plan=solar(base, **values))) as b:
