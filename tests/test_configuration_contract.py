@@ -122,8 +122,8 @@ def test_missing_ref_and_duplicate_yaml(tmp_path):
         read_yaml(path)
 
 
-def test_algorithm_catalog_can_be_read_by_training_ui():
-    """One malformed optional profile must not prevent UI catalog discovery."""
+def test_algorithm_profiles_are_valid_yaml():
+    """所有算法配置均须通过公共 YAML 读取器的严格校验。"""
     profiles = sorted((ROOT / "configs/algos_cfgs").glob("*.yaml"))
     assert profiles
     for path in profiles:
@@ -157,19 +157,19 @@ def test_frozen_snapshot_does_not_reload_system(tmp_path):
     assert replay.env_args["regions"][2]["controls"][0] == "PVSystem.pv_d2_1"
 
 
-def test_ui_preview_and_training_read_identical_values(tmp_path, monkeypatch):
-    from training_ui.core import config_builder
-
-    monkeypatch.setattr(config_builder, "CACHE_DIR", tmp_path)
+def test_python_preview_and_training_read_identical_values(tmp_path):
     overrides = {
         "system_ref": "34Bus",
         "env": {"voltage_min": 0.93},
         "model": {"lr": 0.0002},
     }
-    preview = config_builder.resolve_config("happo", "vvc", "ui", overrides)
-    path, document = config_builder.build_config("happo", "vvc", "ui", overrides)
+    preview = ConfigLoader().load("happo", "vvc", exp_name="preview", values=overrides)
+    path = tmp_path / "preview.yaml"
+    preview.save(path)
+    document = read_yaml(path)
     replay = ConfigLoader().load(experiment=path)
-    assert preview.to_dict() == document == replay.to_dict()
+    assert document == {"config_kind": "resolved", **preview.to_dict()}
+    assert preview.to_dict() == replay.to_dict()
 
 
 def test_legacy_ui_envelope(tmp_path):

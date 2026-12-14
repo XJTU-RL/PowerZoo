@@ -72,7 +72,7 @@ python scripts/train_centralized.py --config configs/experiments/vvc_13bus_smoke
 - [OHASAC 负荷频率控制](docs/lfc-ieee9-reproduction.md)：三机九节点输电网与 IEEE 13 配电网的联合仿真已核对，需要 MATLAB、Simulink 和相应 Python Engine。论文完整训练的验证范围以复现说明为准。
 - [PISTG-LDCPPO](research/pistg_ldcpo/)：IEEE 33 节点配电网中多储能协调的独立复现。[CBESS 快速配置](configs/experiments/cbess_ldcppo_quickstart.yaml)使用集中入口的 `ldcppo` 后端；复现实验与结果见[实验报告](docs/pistg-repro-results.md)及[复现偏离说明](docs/pistg-repro-deviations.md)。
 
-[训练入口说明](docs/training-entrypoints.md) · [平台开发规范与科研解耦指南](docs/platform-development-guide.md) · [科研仓模板](templates/research-study-template/) · [演示数据与复现](docs/showcase/data/README.md) · [论文索引](papers-repro/) · [贡献指南](docs/development.md)
+[训练入口说明](docs/training-entrypoints.md) · [平台开发规范与科研解耦指南](docs/platform-development-guide.md) · [科研仓模板](templates/research-study-template/) · [演示数据与复现](docs/showcase/data/README.md) · [脚本索引](scripts/README.md) · [贡献指南](docs/development.md)
 
 ### 统一评估与科研扩展（v1.1）
 

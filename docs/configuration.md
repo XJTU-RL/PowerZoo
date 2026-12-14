@@ -4,7 +4,7 @@
 > 旧District的价格抵消、储能时钟与虚拟交换已在区域重建中替换，见[区域调度](district-physics.md)。
 > DSR已重建为[有源静态恢复](dsr-physics.md)，定价任务已重建为[顺序响应](pricing-physics.md)。配置解析验收不能代替电气/交互验收。
 
-公共多智能体入口、UI、环境配置类共用一条解析链。不引入 Hydra、插值语言或递归继承。
+训练命令行、Python 接口和环境配置类共用一条解析链。不引入 Hydra、插值语言或递归继承。
 配置预览只需要 Python 3.10 和 PyYAML，不初始化 Torch、OpenDSS、Gradio 或环境。
 
 ```mermaid
@@ -71,7 +71,7 @@ dataclass，不再手工维护第二套类型 schema。`system_ref` / `training_
 4. `configs/envs_cfgs/<环境或预设>.yaml`，可包含该环境推荐的训练参数。
 5. 可选 `training_ref`，只接受实际算法参数节；用于显式选择共享训练设置。
 6. 可选 `--env-config` 环境专用覆盖文件。
-7. `--config` 实验文件；Python / UI 提供的同形状覆盖。
+7. `--config` 实验文件；Python 提供的同形状覆盖。
 8. `--set 完整路径=值`。
 
 引用先从上述文件中确定最终选择，再展开一次；不存在递归继承。
@@ -120,7 +120,7 @@ worker 不再先用 dataclass 的另一个默认种子创建环境。Python 在�
 
 VVC/DerVVC 的设备数量、容量来自 DSS，系统 YAML 不再提供可随意填写的计数或容量副本。
 District 的拓扑、位置、容量用于建立运行对象，必须与 DSS 对应；数量由清单派生并核对。
-更改实际拓扑需要同步更改 DSS。`configs/systems/_registry.yaml` 是界面选择器的说明元数据，
+更改实际拓扑需要同步更改 DSS。`configs/systems/_registry.yaml` 是系统清单的说明元数据，
 不会代替物理模型或覆盖训练参数。
 
 ## 环境侧生效边界
@@ -189,7 +189,7 @@ DerVVC PV 方案使用 `--env der_vvc --env-config configs/envs_cfgs/der_vvc_pv_
 实际 PV 元件由 `node_systems/34Bus_PV/pv_plans/*.dss` 定义。
 
 新增环境字段：在消费方 dataclass 声明类型和默认值，直接在消费方使用它，再在 YAML 写差异。
-公共解析器和 UI 无需新增一套字段映射。legacy 核心若仍需要字典，仅在该环境的边界做一次命名适配；
+公共解析器无需新增一套字段映射。legacy 核心若仍需要字典，仅在该环境的边界做一次命名适配；
 SmartGrid正式奖励直接消费dataclass，District也不再往返转换字典。
 新增环境家族：在 `utils/environment_registry.py` 的 `ENVIRONMENTS` 中登记配置类和包装器，
 并注册对应 logger。包装器统一接收 `(config, rank=None)`。需要特殊系统投影时只修改 `_system_values()`，不要添加第二个加载器。

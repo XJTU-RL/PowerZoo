@@ -4,7 +4,7 @@
 Constraint-Specific Critics for Community Battery Coordination in
 Distribution Network"（IEEE TSG 2026, arXiv:2610.33654）Sec. IV-A。
 复现代码 [`research/pistg_ldcpo/`](../../research/pistg_ldcpo/)，
-论文原文 [`papers-repro/pistg-ldcpo/`](../../papers-repro/)。
+[论文原文（arXiv:2610.33654v1）](https://arxiv.org/abs/2610.33654v1)。
 
 | 文件 | 内容 |
 |---|---|

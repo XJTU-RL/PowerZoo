@@ -220,7 +220,7 @@ def test_tests_readme_only_uses_registered_markers():
 
 TOP_LEVEL = frozenset(
     "configs docs envs scripts tests utils runners algorithms models common node_systems "
-    "scenarios data examples research archive .github .claude training_ui tools "
+    "scenarios data examples research archive .github .claude tools "
     "huggingface_spaces papers-repro constraints".split()
 )
 # 计划、实施与验证记录描述的是当时的文件布局，允许引用后来移除的文件；参考文档不允许。

@@ -423,7 +423,7 @@ class ConfigLoader:
         if experiment_data:
             profiles.append((experiment_data, experiment_source))
         if values:
-            profiles.append((values, "Python / UI overrides"))
+            profiles.append((values, "Python overrides"))
 
         # 先确定最终引用，再展开一次，避免系统切换后残留上一系统的派生字段。
         final_system, final_training = system_ref, None

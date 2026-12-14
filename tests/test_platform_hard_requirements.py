@@ -22,7 +22,6 @@ PUBLIC_PACKAGES = (
     "common",
     "models",
     "scripts",
-    "training_ui",
     "evaluation",
     "benchmarks",
 )

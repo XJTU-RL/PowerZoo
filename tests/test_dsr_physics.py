@@ -219,14 +219,14 @@ def test_switch_requests_validate_whole_frame_before_native_mutation(core):
 
 def test_fault_manifest_is_frozen_and_unsupported_8500_is_not_advertised(tmp_path):
     from envs.dsr.core.scenario import RestorationDataset
-    from training_ui.core.registry import ENV_REGISTRY
+    from utils.environment_registry import ENVIRONMENTS
 
     cfg = configuration()
     dataset = RestorationDataset(cfg.data)
     cfg.data.manifest_sha256 = "0" * 64
     with pytest.raises(ValueError, match="摘要"):
         RestorationDataset(cfg.data)
-    assert dataset.episodes and "dsr_8500node" not in ENV_REGISTRY
+    assert dataset.episodes and "dsr_8500node" not in ENVIRONMENTS
     with pytest.raises(FileNotFoundError):
         ConfigLoader().load("happo", "dsr_8500node")
 

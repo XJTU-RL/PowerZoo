@@ -99,14 +99,22 @@ def test_focused_presets_inline_one_off_training_and_reuse_shared_smoke():
         assert cfg.algo_args["train"]["episode_length"] == 24
 
 
-def test_ui_only_advertises_public_configuration_entries():
-    from training_ui.core.registry import ALGO_REGISTRY, ENV_REGISTRY
+def test_public_configuration_profiles_load_from_disk():
+    from utils.config_pipeline import ALGORITHM_SECTIONS, read_yaml
 
-    assert "vvc_single" not in ENV_REGISTRY
-    assert "happo" in ALGO_REGISTRY and "dan_happo" not in ALGO_REGISTRY
-    for algo in ALGO_REGISTRY:
+    # 校验完整配置的解析能力。具体算法与任务的训练兼容性由预检负责。
+    profiles = set()
+    for path in (ROOT / "configs/algos_cfgs").glob("*.yaml"):
+        config = read_yaml(path)
+        if all(isinstance(config.get(section), dict) for section in ALGORITHM_SECTIONS):
+            profiles.add(path.stem)
+    environments = {p.stem for p in (ROOT / "configs/envs_cfgs").glob("*.yaml")}
+    assert "vvc_single" not in environments
+    assert "happo" in profiles and "dan_happo" not in profiles
+    assert set(ENVIRONMENTS) <= environments
+    for algo in sorted(profiles):
         ConfigLoader().load(algo, "vvc")
-    for env in ENV_REGISTRY:
+    for env in sorted(environments):
         ConfigLoader().load("happo", env)
 
 

@@ -10,8 +10,7 @@ LDCPPO 约束策略优化。
 明说的参数取最接近其语义的默认值，全部记录在
 `docs/pistg-repro-deviations.md`，标定依据可追溯。
 
-**论文原文**：本地 PDF `papers-repro/pistg-ldcpo/arXiv2610.33654v1.pdf`
-（[目录索引](../../papers-repro/README.md)；线上来源 arXiv:2610.33654）。
+[论文原文（arXiv:2610.33654v1）](https://arxiv.org/abs/2610.33654v1)。
 
 ## 论文公式 ↔ 代码映射
 
