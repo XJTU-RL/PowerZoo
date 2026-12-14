@@ -4,6 +4,7 @@ import { editor } from "./modeling.js";
 import { renderLineEditor } from "./line_editor.js";
 import { analysisPanel } from "./analysis.js";
 import { playback } from "./replay.js";
+import { Schematic } from "./schematic.js";
 import { Scene, names, phases, category, displayKind, deviceStatus } from "./scene.js";
 const $ = (id) => document.getElementById(id);
 const icons = {
@@ -66,6 +67,12 @@ let csvDraft = {
 let csvReport = null;
 let assets;
 const scene = new Scene($("city"), $("motion"), hover, select);
+const schematic = new Schematic($("topoCard"), {
+  onHover: (id) => scene.setHover(id),
+  onSelect: (id) => select(id, true),
+  brief: (id) => (frame && model?.devices[id] ? brief(id) : ""),
+  title: (id) => (model?.devices[id] ? title(id) : id),
+});
 const isBus = (id) => model.devices[id].kind === "Bus";
 function title(id) {
   const d = model.devices[id];
@@ -107,6 +114,7 @@ function hover(id, x, y) {
   const el = $("tip");
   el.hidden = !id;
   $("city").style.cursor = id ? "pointer" : "grab";
+  schematic.setHighlight(id, key);
   if (!id) return;
   el.textContent =
     title(id) +
@@ -215,6 +223,7 @@ async function run(op, args = {}) {
 }
 function refresh(animate = true) {
   scene.update(model, frame, animate);
+  schematic.update(model, frame, key, scene.threshold);
   $("status").textContent = manual
     ? (frame.branch ? "单区间试验" : $("arm").selectedOptions[0].text) + " · 已收敛"
     : "已收敛";
@@ -314,6 +323,8 @@ function hide() {
   panel.hidden = true;
   scene.panelFit(false);
   scene.selected = null;
+  scene.setHover(null);
+  schematic.setHighlight(null, null);
   scene.draw();
 }
 function select(id, locate = false) {
@@ -340,6 +351,7 @@ function select(id, locate = false) {
   key = id;
   scene.panelFit(false);
   scene.selected = id;
+  schematic.setHighlight(null, id);
   if (locate || scene.covered(id)) scene.focus(id);
   else scene.draw();
   show("detail");
@@ -503,6 +515,7 @@ function layers() {
     $("threshold").textContent = e.target.value + "%";
     counts();
     scene.draw();
+    schematic.setThreshold(scene.threshold);
   };
   $("warning").dispatchEvent(new Event("input"));
 }

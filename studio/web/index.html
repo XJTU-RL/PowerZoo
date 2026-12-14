@@ -75,6 +75,16 @@
       <button id="leave">返回手动</button>
     </footer>
     <button id="sky" title="打开天气与电源"></button>
+    <section id="topoCard" aria-label="配电网单线电路拓扑图" hidden>
+      <div id="topoHead">
+        <strong id="topoTitle">电路拓扑</strong>
+        <button id="topoToggle" type="button" aria-expanded="true" title="折叠或展开电路拓扑图">
+          收起
+        </button>
+      </div>
+      <svg id="topoSvg" viewBox="0 0 320 214" role="img" aria-label="配电网单线电路拓扑图"></svg>
+      <div id="topoMeta">悬停沙盘或拓扑节点查看联动高亮</div>
+    </section>
     <section id="scaleLegend" hidden></section>
     <section id="legend">
       <strong>线路负载率 <small>模型参考</small></strong>

@@ -426,6 +426,12 @@ export class Scene {
     this.zoom = 1;
     this.draw();
   }
+  setHover(id) {
+    const next = id || null;
+    if (this.hovered === next) return;
+    this.hovered = next;
+    if (this.frame) this.motion();
+  }
   panelFit(active) {
     if (active && this.w > 960 && this.zoom === 1 && this.pan.every((x) => x === 0)) {
       this.zoom = Math.min(1, (this.w - 405) / (this.fit * this.extent * 1530));
@@ -924,6 +930,26 @@ export class Scene {
         if (!pt) continue;
         oval(pt[0], pt[1], 11, 11, "#fffef0");
         oval(pt[0], pt[1], 7, 7, color);
+      }
+    }
+    if (this.hovered && this.model?.devices[this.hovered]) {
+      const hid = this.hovered;
+      const hd = this.model.devices[hid];
+      if (hd.kind === "Line" || hd.kind === "Transformer") {
+        for (const w of this.wires) {
+          if (w.id !== hid) continue;
+          stroke(w.path, "#ffcf29cc", 14);
+          stroke(w.path, "#ff8b00", 5);
+        }
+      } else if (this.pos[hid]) {
+        const [hx, hy] = this.pos[hid];
+        const size = { PVSystem: 58, Vsource: 66, Storage: 42, Load: 35, Bus: 20 }[hd.kind] || 26;
+        oval(hx, hy, size + 10, size * 0.56 + 7, "#fff490a8");
+        c.beginPath();
+        c.ellipse(hx, hy, size + 10, size * 0.56 + 7, 0, 0, Math.PI * 2);
+        c.strokeStyle = "#f58a07";
+        c.lineWidth = 3.2;
+        c.stroke();
       }
     }
   }

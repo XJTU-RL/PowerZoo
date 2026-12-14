@@ -523,10 +523,19 @@ dialog p{margin:.6rem 0}dialog a{color:var(--aqua)}
      "id": "studio-s15d4-pv-curves",
      "date": "2026-12-14",
      "label": "光伏温度与效率曲线",
+     "state": "done",
+     "status": "已合并",
+     "result": "两条曲线可读写并与独立 OpenDSS 对拍；写入时校验覆盖范围，详情显示功率路径并标注外推与限幅。",
+     "url": "https://github.com/XJTU-RL/PowerZoo/pull/100"
+    },
+    {
+     "id": "studio-topology-minimap",
+     "date": "2026-12-14",
+     "label": "单线拓扑图联动",
      "state": "wait",
      "status": "本机候选验收",
-     "result": "两条曲线可读写并与独立 OpenDSS 对拍；写入时校验覆盖范围，详情显示功率路径并标注外推与限幅。",
-     "next": "待 PR 与远端验证。平台原始曲线超出定义域仍靠外推，是否替换由平台线决定。"
+     "result": "右上角新增可折叠单线电路拓扑图（按真实母线坐标渲染），支持沙盘母线/负荷/支路与拓扑节点双向悬停高亮、点击定位及重载预警阈值同步。",
+     "next": "待 PR 合入 sheldon123z/studio。"
     }
    ]
   },
