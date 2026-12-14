@@ -54,6 +54,16 @@ let pauseReplay,
   lineDraft = null,
   alerts = [],
   query = "";
+let csvDraft = {
+  kind: "synthetic",
+  site: "",
+  source: "",
+  tz_offset: "",
+  missing: "reject",
+  open: false,
+  error: "",
+};
+let csvReport = null;
 let assets;
 const scene = new Scene($("city"), $("motion"), hover, select);
 const isBus = (id) => model.devices[id].kind === "Bus";
@@ -137,10 +147,19 @@ async function run(op, args = {}) {
       token = data.token;
       model = data.model;
       frame = previous = reference = null;
+      csvReport = null;
+      csvDraft.error = "";
       query = "";
       hide();
       scene.home();
     } else if (data.token !== token || data.frame.version <= frame.version) return;
+    if (op === "scenario_csv") {
+      csvDraft.error = "";
+      csvReport = data.frame.import_report || null;
+    } else if (["weather", "scenario", "reset"].includes(op)) {
+      csvReport = null;
+      csvDraft.error = "";
+    }
     if (op === "model") {
       const last = args.plan.changes.at(-1);
       const addedKind = last?.kind === "SVG" ? "Generator" : last?.kind;
@@ -160,7 +179,11 @@ async function run(op, args = {}) {
     refresh();
   } catch (e) {
     $("status").textContent = frame ? "上次有效帧" : "加载失败";
-    if (op === "model" && page === "line" && lineDraft) {
+    if (op === "scenario_csv") {
+      csvDraft.error = e.message;
+      csvDraft.open = true;
+      if (page === "sky") show("sky");
+    } else if (op === "model" && page === "line" && lineDraft) {
       lineDraft.serverError = e.message;
       show("line");
     }
@@ -585,7 +608,50 @@ function climate() {
     '<button id="weatherSave">' +
     (w.series ? "导出当前序列" : "导出 24 h 序列") +
     "</button>" +
-    '<button id="weatherOpen">载入序列</button><input type="file" id="weatherFile" hidden accept=".json"></div>' +
+    '<button id="weatherOpen">载入序列</button><input type="file" id="weatherFile" hidden accept=".json">' +
+    (csvReport && w.series?.sha256 === csvReport.sha256
+      ? '<small id="csvReport">CSV 导入摘要 · ' +
+        [
+          Object.keys(csvReport.conversions || {}).length
+            ? "已换算 " + Object.values(csvReport.conversions).join("、")
+            : "标准协议单位",
+          csvReport.imputed_rows?.length
+            ? "第 " + csvReport.imputed_rows.join(",") + " 行线性插补（已标为填补）"
+            : "无自动插补",
+          csvReport.derived_panel ? "组件温度按空气温度+POA估算" : "",
+          csvReport.visual_only_defaults?.length
+            ? csvReport.visual_only_defaults.join("/") + " 使用中性显示默认值（仅影响画面）"
+            : "",
+        ]
+          .filter(Boolean)
+          .map(esc)
+          .join("；") +
+        "</small>"
+      : "") +
+    '<details id="weatherCsvBox"' +
+    (csvDraft.open ? " open" : "") +
+    '><summary>导入本地气象 CSV</summary>' +
+    '<label class="row">来源类型<select id="csvKind" aria-label="来源类型">' +
+    '<option value="synthetic">合成 (synthetic)</option>' +
+    '<option value="forecast">预报 (forecast)</option>' +
+    '<option value="reanalysis">再分析 (reanalysis)</option>' +
+    '<option value="observed">实测 (observed)</option>' +
+    "</select></label>" +
+    '<label class="row">站点名称<input id="csvSite" placeholder="例如 sample_site"></label>' +
+    '<label class="row">来源声明<input id="csvSource" placeholder="合成样例请注明非真实观测"></label>' +
+    '<label class="row">显式时区偏移<input id="csvTz" placeholder="留空需自带偏移，如 +08:00"></label>' +
+    '<label class="row">缺测策略<select id="csvMissing" aria-label="缺测策略">' +
+    '<option value="reject">拒绝缺测（不自动填零）</option>' +
+    '<option value="interpolate">仅内部缺测线性插补并标为填补</option>' +
+    "</select></label>" +
+    '<p class="note">必填列：timestamp（整点 ISO 含偏移或指定时区）、poa_w_m2/poa_kw_m2、air_c/air_k/air_f、wind_m_s/wind_km_h/wind_mph。可选：panel_c/k/f、quality、wind_from_deg、cloud_pct、rain_mm_h（后三项仅影响画面，不改潮流）。</p>' +
+    '<button id="weatherCsvOpen" type="button">选择 CSV 文件并导入</button>' +
+    '<input type="file" id="weatherCsvFile" hidden accept=".csv,text/csv">' +
+    '<div id="csvError" class="alert" role="alert"' +
+    (csvDraft.error ? "" : " hidden") +
+    ">" +
+    esc(csvDraft.error) +
+    "</div></details></div>" +
     (w.series
       ? '<p class="note">当前按导入样本求解。下方为合成器设置，预览将退出序列模式。</p>'
       : "") +
@@ -657,6 +723,50 @@ function climate() {
       error(err.message);
     }
     e.target.value = "";
+  };
+  $("csvKind").value = csvDraft.kind;
+  $("csvSite").value = csvDraft.site;
+  $("csvSource").value = csvDraft.source;
+  $("csvTz").value = csvDraft.tz_offset;
+  $("csvMissing").value = csvDraft.missing;
+  $("weatherCsvBox").ontoggle = () => (csvDraft.open = $("weatherCsvBox").open);
+  $("csvKind").onchange = () => (csvDraft.kind = $("csvKind").value);
+  $("csvSite").oninput = () => (csvDraft.site = $("csvSite").value);
+  $("csvSource").oninput = () => (csvDraft.source = $("csvSource").value);
+  $("csvTz").oninput = () => (csvDraft.tz_offset = $("csvTz").value);
+  $("csvMissing").onchange = () => (csvDraft.missing = $("csvMissing").value);
+  $("weatherCsvOpen").onclick = () => {
+    csvDraft.error = "";
+    $("csvError").hidden = true;
+    if (!csvDraft.site.trim() || !csvDraft.source.trim()) {
+      csvDraft.error = "请先填写站点名称与来源声明（合成样例请注明非真实观测）";
+      $("csvError").textContent = csvDraft.error;
+      $("csvError").hidden = false;
+      return;
+    }
+    $("weatherCsvFile").click();
+  };
+  $("weatherCsvFile").onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      if (file.size > 60000) throw Error("CSV 文件过大，请限制在 60 kB 内");
+      const payload = {
+        csv_text: await file.text(),
+        kind: csvDraft.kind,
+        site: csvDraft.site.trim(),
+        source: csvDraft.source.trim(),
+        missing: csvDraft.missing,
+      };
+      if (csvDraft.tz_offset.trim()) payload.tz_offset = csvDraft.tz_offset.trim();
+      await run("scenario_csv", payload);
+    } catch (err) {
+      csvDraft.error = err.message;
+      $("csvError").textContent = err.message;
+      $("csvError").hidden = false;
+      error(err.message);
+    }
   };
   $("weatherSave").onclick = async () => {
     try {

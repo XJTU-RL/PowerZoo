@@ -817,6 +817,22 @@ body.playback :is(#sky, #case, #network, #replay, #manual) {
 #weatherQuality summary {
   padding: 5px 0;
 }
+#weatherCsvBox input,
+#weatherCsvBox select {
+  max-width: 175px;
+}
+#csvError {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fdf0ec;
+  border: 1px solid #eab3a4;
+  font-size: 12px;
+}
+#csvReport {
+  display: block;
+  margin-top: 6px;
+}
 #lineError {
   margin: 8px 0;
   padding: 10px 12px;
