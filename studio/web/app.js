@@ -1,9 +1,10 @@
 import { weatherPlot } from "./weather.js";
 import { diagnostics } from "./equipment.js";
 import { editor } from "./modeling.js";
+import { renderLineEditor } from "./line_editor.js";
 import { analysisPanel } from "./analysis.js";
 import { playback } from "./replay.js";
-import { Scene, names, phases, category } from "./scene.js";
+import { Scene, names, phases, category, displayKind, deviceStatus } from "./scene.js";
 const $ = (id) => document.getElementById(id);
 const icons = {
   list: "M8 6h13M8 12h13M8 18h13M3 6h.5M3 12h.5M3 18h.5",
@@ -50,6 +51,7 @@ let pauseReplay,
   busy = false,
   page = "",
   key = "",
+  lineDraft = null,
   alerts = [],
   query = "";
 let csvDraft = {
@@ -65,9 +67,13 @@ let csvReport = null;
 let assets;
 const scene = new Scene($("city"), $("motion"), hover, select);
 const isBus = (id) => model.devices[id].kind === "Bus";
-const title = (id) =>
-  model.devices[id].switch ? "开关线" : model.devices[id].profile || names[model.devices[id].kind];
-const firstP = (r) => r.powers?.[0][0];
+function title(id) {
+  const d = model.devices[id];
+  if (d.switch) return "开关线";
+  if (displayKind(id, d) === "SVG") return "SVG 静止无功发生器";
+  return d.profile || names[d.kind];
+}
+const firstP = (r) => r.powers?.[0]?.[0] ?? undefined;
 const peak = (r) => (r.currents_a?.length ? Math.max(...r.currents_a) : null);
 const minV = (r) =>
   Object.values(r.voltage).length ? Math.min(...Object.values(r.voltage)) : null;
@@ -78,6 +84,9 @@ const alertsFor = (r) =>
 const all = "Load.*";
 function brief(id, f = frame) {
   const r = f.readings[id];
+  const d = model.devices[id];
+  const status = deviceStatus(displayKind(id, d), d, r);
+  if (status) return status.text;
   if (r.enabled === false) return "停用";
   if (r.voltage) return num(minV(r), 3) + " pu " + alertsFor(r).join(" ");
   if (r.tap != null) return "Tap " + num(r.tap, 5);
@@ -153,7 +162,8 @@ async function run(op, args = {}) {
     }
     if (op === "model") {
       const last = args.plan.changes.at(-1);
-      const added = last?.kind ? last.kind + "." + last.name : null;
+      const addedKind = last?.kind === "SVG" ? "Generator" : last?.kind;
+      const added = addedKind ? addedKind + "." + last.name : null;
       const target = added || key;
       model = data.model;
       previous = reference = null;
@@ -173,6 +183,9 @@ async function run(op, args = {}) {
       csvDraft.error = e.message;
       csvDraft.open = true;
       if (page === "sky") show("sky");
+    } else if (op === "model" && page === "line" && lineDraft) {
+      lineDraft.serverError = e.message;
+      show("line");
     }
     error(e.message);
   } finally {
@@ -279,12 +292,30 @@ function counts() {
 }
 function hide() {
   page = key = "";
+  lineDraft = null;
+  scene.draftLine = null;
   panel.hidden = true;
   scene.panelFit(false);
   scene.selected = null;
   scene.draw();
 }
 function select(id, locate = false) {
+  if (page === "line" && lineDraft?.picking) {
+    if (!id) return;
+    if (model.devices[id]?.kind === "Bus") {
+      const slot = lineDraft.picking;
+      lineDraft[slot] = id;
+      lineDraft.serverError = "";
+      lineDraft.pickNote = "";
+      if (slot === "bus1" && !lineDraft.bus2) lineDraft.picking = "bus2";
+      else lineDraft.picking = null;
+      show("line");
+    } else {
+      lineDraft.pickNote = "请点击母线对象（" + id + " 不是母线）。";
+      show("line");
+    }
+    return;
+  }
   if (!id) {
     hide();
     return;
@@ -295,6 +326,34 @@ function select(id, locate = false) {
   if (locate || scene.covered(id)) scene.focus(id);
   else scene.draw();
   show("detail");
+}
+function openLineEditor(initialBus1 = "") {
+  if (!model?.plan || manual) return;
+  lineDraft = {
+    bus1: initialBus1,
+    bus2: "",
+    phases: "",
+    name: "",
+    length: "0.25",
+    unit: "km",
+    normAmps: "",
+    picking: initialBus1 ? "bus2" : "bus1",
+    serverError: "",
+    pickNote: "",
+    attempted: false,
+  };
+  show("line");
+}
+function linePanel() {
+  if (!lineDraft) return hide();
+  renderLineEditor(content, model, lineDraft, {
+    onDraftChange: (draftState) => {
+      scene.draftLine = draftState;
+      scene.motion();
+    },
+    onSubmit: (change) => run("model", { plan: { ...model.plan, changes: [...model.plan.changes, change] } }),
+    onCancel: hide,
+  });
 }
 function show(which) {
   if (!frame) return;
@@ -310,11 +369,12 @@ function show(which) {
     detail: key,
     sky: "风光与天气",
     loads: "负荷分类",
+    line: "新增双端线路",
   };
   $("panelHead").querySelector("strong").textContent = labels[page];
   const scroll = same ? panel.scrollTop : 0;
   panel.hidden = false;
-  scene.panelFit(["loads", "sky", "scale", "compare"].includes(which));
+  scene.panelFit(["loads", "sky", "scale", "compare", "line"].includes(which));
   const views = {
     list: () => list(false),
     issues: () => list(true),
@@ -324,6 +384,7 @@ function show(which) {
     compare,
     scale: () => edit(all),
     detail,
+    line: linePanel,
   };
   views[page]();
   panel.scrollTop = scroll;
@@ -333,7 +394,7 @@ function item(id) {
     '<button class="item" data-id="' +
     esc(id) +
     '"><span>' +
-    title(id) +
+    esc(title(id)) +
     " · " +
     esc(id.split(".")[1]) +
     "</span><small>" +
@@ -1014,11 +1075,12 @@ function detail() {
     r = frame.readings[key],
     ref = reference || previous,
     old = ref?.readings[key];
+  const kind = displayKind(key, d);
   const editable = model.controls[key],
     tr = frame.trace[key];
   let html =
     '<div class="flex"><strong>' +
-    title(key) +
+    esc(title(key)) +
     " · " +
     esc(brief(key)) +
     '</strong><button id="locate">定位</button></div>' +
@@ -1027,7 +1089,7 @@ function detail() {
     " 帧 · " +
     (editable
       ? "手动控制"
-      : frame.weather && [pv, turbine].includes(key)
+      : frame.weather && (key === pv || (key === turbine && kind !== "SVG"))
         ? "天气驱动"
         : !manual && model.parameters?.[key]
           ? "可编辑固有属性"
@@ -1053,11 +1115,28 @@ function detail() {
       row("高于保留线的电量", num(Math.max(0, r.soc - d.reserve) * d.max_kwh) + " kWh") +
       row("实测功率 · 放正充负", num(-firstP(r)) + " kW");
   }
+  if (kind === "SVG") {
+    const qActual = r.powers?.[0] ? -r.powers[0][1] : null;
+    const oldQ = old?.powers?.[0] ? -old.powers[0][1] : undefined;
+    html +=
+      metric("实测无功注入 kvar", qActual, oldQ) +
+      row("无功口径", "流出为发出(+)，流入为吸收(−)") +
+      row(
+        "容量 / 额定电流",
+        "−" +
+          num(d.kvar_max_abs, 1) +
+          " ~ +" +
+          num(d.kvar_max, 1) +
+          " kvar / " +
+          num(d.rated_current_a, 2) +
+          " A",
+      );
+  }
   if (r.state != null)
     html +=
       metric("无功注入 kvar", -r.powers[0][1], old && -old.powers[0][1]) +
       row("开关状态", r.state ? "投入" : "切除");
-  if ([pv, turbine].includes(key)) {
+  if (key === pv || (key === turbine && kind !== "SVG")) {
     html += metric("实际发出 kW", output(key), output(key, ref)) + gauge(output(key), d.kva);
     if (frame.weather) {
       const w = frame.weather;
@@ -1073,14 +1152,39 @@ function detail() {
     }
   }
   if (r.enabled === false) html += row("状态", "停用，量测不可用");
-  if (r.powers)
+  if (d.kind === "Line") {
+    const lp = model.parameters?.[key];
+    const lineNodes = d.nodes?.slice(0, d.conductors || d.phases || Math.floor(d.nodes.length / 2));
+    const phaseText = lineNodes?.length ? lineNodes.map((n) => phases[n] || "?").join("") : "不可用";
+    const endpointText =
+      d.buses?.length >= 2
+        ? d.buses.join(" → ")
+        : d.parents?.length >= 2
+          ? d.parents.join(" → ")
+          : "不可用";
+    const lenText = Number.isFinite(lp?.Length)
+      ? num(lp.Length, 4) + " " + (lp?.units || "不可用")
+      : "不可用";
+    const p2 = r.powers?.[1];
+    html +=
+      row("线路端点", endpointText) +
+      row("接入相别", phaseText) +
+      row("长度与单位", lenText) +
+      row("端口 2 流入 kW / kvar", p2 ? num(p2[0], 3) + " / " + num(p2[1], 3) : "不可用");
+  }
+  if (r.powers?.[0])
     html +=
       metric("端口 1 流入 kW", firstP(r), old && firstP(old)) +
-      metric("端口 1 kvar", r.powers[0][1], old?.powers?.[0][1]) +
+      metric("端口 1 kvar", r.powers[0][1], old?.powers?.[0]?.[1]) +
       metric("最大电流 A", peak(r), old && peak(old));
+  else if (d.kind === "Line" && r.enabled !== false)
+    html += row("端口 1 流入 kW / kvar", "不可用") + row("最大电流 A", "不可用");
   if (r.losses)
     html +=
-      metric("有功损耗 kW", r.losses[0], old?.losses[0], 4) + row("负载率", percent(r.loading_pu));
+      metric("有功损耗 kW", r.losses[0], old?.losses[0], 4) +
+      row("负载率", r.loading_pu == null ? "不可用（未评级）" : percent(r.loading_pu));
+  else if (d.kind === "Line" && r.enabled !== false)
+    html += row("有功损耗 kW", "不可用") + row("负载率", "不可用");
   if (d.rating_source) html += '<p class="note">' + d.normal_a + " A · " + d.rating_source + "</p>";
   if (r.closed != null) html += row("导通", r.closed ? "闭合" : "存在断开导体");
   if (d.link) html += item(d.link);
@@ -1099,7 +1203,7 @@ function detail() {
       (manual
         ? row("负荷来源", "回放场景")
         : row("时段与温度系数", num(frame.multipliers[d.profile] ?? 1, 3)));
-  if (d.kind === "Generator")
+  if (d.kind === "Generator" && kind !== "SVG")
     html +=
       '<p class="note">' +
       esc(d.buses[0]) +
@@ -1110,7 +1214,7 @@ function detail() {
   edit(key);
   if (manual?.experiment && model.interventions?.[key]) trial(key);
   if (!manual && model.plan)
-    editor(content, model, key, (plan) => run("model", { plan }), assets?.presets);
+    editor(content, model, key, (plan) => run("model", { plan }), assets?.presets, openLineEditor);
   html = tr ? trace(tr) : "";
   if (frame.interval?.[key])
     html +=
@@ -1162,6 +1266,7 @@ function detail() {
 $("panelHead").querySelector("button").onclick = hide;
 for (const id of ["list", "layers", "issues", "compare", "scale", "loads", "sky"])
   $(id).onclick = () => (page === id ? hide() : show(id));
+$("addLine").onclick = () => (page === "line" ? hide() : openLineEditor());
 for (const op of ["undo", "reset", "step"]) $(op).onclick = () => run(op);
 $("fit").onclick = () => {
   hide();

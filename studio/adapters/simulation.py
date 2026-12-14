@@ -8,7 +8,7 @@ from studio.device_data import WINDINGS, balance, discharge_limit
 from .equipment import storage_metrics
 from .mapping import capture, catalog, native_properties
 from .matrices import MATRICES
-from .modeling import FIELDS, TEMPLATES, read_fields
+from .modeling import DEVICE_FIELDS, FIELDS, TEMPLATES, read_fields
 from studio.scenarios import BOUNDS, OPTIONAL, Weather, WeatherSeries, generate
 from studio.weather_csv import parse_weather_csv
 from .weather import PV, WIND, apply_generation, factors, load_profile
@@ -18,6 +18,16 @@ ALL = "Load.*"
 
 def control(low, high, step, value, label):
     return dict(min=low, max=high, step=step, initial=value, label=label)
+
+
+def _svg_step(low_abs, high):
+    for step in (1, 0.1, 0.01, 0.001):
+        if all(
+            math.isclose(v / step, round(v / step), rel_tol=0, abs_tol=1e-7)
+            for v in (low_abs, high)
+        ):
+            return step
+    return 0.001
 
 
 def controls(session, devices):
@@ -52,7 +62,17 @@ def controls(session, devices):
         result[key] = control(
             -battery.max_kw, battery.max_kw, step, 0, "充 − / 放 + · kW"
         )
-    if WIND in devices:
+    for name, svg in session.svgs.items():
+        key = "Generator." + name
+        step = _svg_step(svg.kvar_max_abs, svg.kvar_max)
+        result[key] = control(
+            -svg.kvar_max_abs,
+            svg.kvar_max,
+            step,
+            0,
+            "吸收 − / 发出 + · kvar",
+        )
+    if WIND in devices and "wind" not in session.svgs:
         kva = float(session.read_property(WIND, "kVA"))
         devices[WIND]["kva"] = kva
         if PV in devices:
@@ -107,6 +127,8 @@ def device_request(session, key, value):
         return dict(state=value)
     if kind == "Storage":
         return dict(kw=value)
+    if kind == "Generator" and name in session.svgs:
+        return dict(kvar=value)
     raise ValueError("设备不支持独立调节")
 
 
@@ -170,7 +192,9 @@ def dispatch(session, point, devices):
             load = session.loads[name]
             scale = value * multipliers.get(devices[key]["profile"], 1)
             requests[key] = dict(kw=scale * load.kw, kvar=scale * load.kvar)
-        elif kind in {"RegControl", "Capacitor", "Storage"}:
+        elif kind in {"RegControl", "Capacitor", "Storage"} or (
+            kind == "Generator" and name in session.svgs
+        ):
             requests[key] = device_request(session, key, value)
     limited = limit_discharge(
         session.batteries, session.step_seconds, devices, requests
@@ -178,7 +202,7 @@ def dispatch(session, point, devices):
     trace = session.apply(requests)
     for key, requested in limited.items():
         trace[key].update(requested=requested, limit_reason="逆变器效率与可用放电能量")
-    if weather or WIND in values:
+    if (weather or WIND in values) and "wind" not in session.svgs:
         # 仅此处允许向独立 overlay 的普通 Generator 写入经过白名单验证的数值。
         kw = (
             apply_generation(session, weather, devices[WIND]["kva"])
@@ -190,17 +214,29 @@ def dispatch(session, point, devices):
     return trace, weather, multipliers
 
 
+LIMIT_REASONS = {"phase_current": "SVG 额定相电流限幅"}
+
+
 def measured(trace, readings):
     for key, entry in trace.items():
         data = readings[key]
-        if "powers" in data and "kw" in entry["requested"]:
+        if "powers" in data and (
+            "kw" in entry["requested"] or "kvar" in entry["requested"]
+        ):
             sign = 1 if key.startswith("Load.") else -1
             p, q = data["powers"][0]
             entry["measured"] = dict(kw=sign * p, kvar=sign * q)
         else:
             entry["measured"] = {k: data[k] for k in entry["requested"]}
-        if entry["requested"] != entry["applied"]:
-            entry.setdefault("limit_reason", "储能 SOC 与区间能量限制")
+        if entry.get("limit_reason") in LIMIT_REASONS:
+            entry["limit_reason"] = LIMIT_REASONS[entry["limit_reason"]]
+        elif entry["requested"] != entry["applied"]:
+            default = (
+                "SVG 无功容量限幅"
+                if key.startswith("Generator.") and "kvar" in entry["requested"]
+                else "储能 SOC 与区间能量限制"
+            )
+            entry.setdefault("limit_reason", default)
 
 
 def describe(session, devices, limits, network, specs):
@@ -211,7 +247,7 @@ def describe(session, devices, limits, network, specs):
         step=session.step_seconds,
         sha=session.model_sha256,
         master=session.master,
-        wind=WIND in devices,
+        wind=WIND in devices and "wind" not in session.svgs,
         network=network,
         weather_bounds=BOUNDS if PV in devices else None,
         overlays=session.overlays,
@@ -253,6 +289,7 @@ class Sandbox:
             plan=self.plan,
             parameters=self.parameters,
             fields=FIELDS,
+            device_fields=DEVICE_FIELDS,
             matrices=MATRICES,
             winding_fields=WINDINGS,
             templates=TEMPLATES,
@@ -286,6 +323,9 @@ class Sandbox:
             if WIND in interval:
                 interval[WIND]["measured"] = dict(zip(("kw", "kvar"), -s.powers(WIND)))
             settle_energy(s, self.devices, point.soc, interval)
+            for entry in interval.values():
+                if entry.get("limit_reason") in LIMIT_REASONS:
+                    entry["limit_reason"] = LIMIT_REASONS[entry["limit_reason"]]
             point = replace(
                 point, seconds=s.time_s, soc={k: d.soc for k, d in s.batteries.items()}
             )

@@ -18,8 +18,29 @@ export const names = {
   Vsource: "电源",
   Capacitor: "电容器",
   Generator: "示例风机",
+  SVG: "SVG",
   PVSystem: "光伏阵列",
 };
+const SVG_COLOR = "#594597";
+// 只改变画法，保留原生 kind、ID、接线和可编辑能力。
+export function displayKind(id, d) {
+  if (d.device_type === "svg" && ["Generator", "Load"].includes(d.kind)) return "SVG";
+  return d.kind;
+}
+// 端口 1 流入为正；SVG 显示实际无功注入（流出为发出，流入为吸收）。
+export function deviceStatus(kind, d, row) {
+  if (kind !== "SVG") return;
+  if (d.enabled === false || row?.enabled === false) return { text: "停用" };
+  if (row?.closed === false) return { text: "断开" };
+  const input = row?.powers?.[0]?.[1];
+  if (!Number.isFinite(input)) return { text: "未知" };
+  const raw = -input;
+  const value = Math.abs(raw) < 1e-4 ? 0 : raw;
+  if (value === 0) return { value: 0, text: "0 kvar" };
+  const amount = Number(Math.abs(value).toPrecision(4));
+  const direction = value > 0 ? "发出 " : "吸收 ";
+  return { value, text: direction + amount + " kvar" };
+}
 export function category(row, threshold) {
   if (!row.closed || row.loading_pu == null) return "unknown";
   if (row.loading_pu > 1) return "over";
@@ -192,6 +213,7 @@ export function layout(devices, network = "13Bus") {
       if (free(p)) pos[id] = p;
     }
   }
+  const pairSeen = {};
   const branches = ([k, d]) =>
     Number(d.kind === "Transformer" || d.kind === "Line") * 2 + Number(large && !!landmarks[k]);
   for (const [id, d] of entries.sort((a, b) => branches(b) - branches(a))) {
@@ -201,7 +223,22 @@ export function layout(devices, network = "13Bus") {
       b = pos[other];
     if (d.kind === "Transformer" || d.kind === "Line") {
       const offset = d.link ? (d.nodes[0] - 2) * 42 : 0;
-      const mid = add(mix(a, b, 0.5), [offset + (d.link ? 21 : 0), 0]);
+      let shift = [offset + (d.link ? 21 : 0), 0];
+      if (d.kind === "Line" && !d.link && d.parents.length === 2) {
+        const pairKey = [parent, other].sort().join("|");
+        const slot = pairSeen[pairKey] || 0;
+        pairSeen[pairKey] = slot + 1;
+        if (slot > 0) {
+          const dx = b[0] - a[0],
+            dy = b[1] - a[1],
+            len = Math.hypot(dx, dy);
+          const nx = len > 1e-6 ? -dy / len : 0,
+            ny = len > 1e-6 ? dx / len : 1;
+          const mag = (slot % 2 === 1 ? 1 : -1) * Math.ceil(slot / 2) * 28;
+          shift = [nx * mag, ny * mag];
+        }
+      }
+      const mid = add(mix(a, b, 0.5), shift);
       pos[id] = mid;
       const path = [
         add(a, [0, -42]),
@@ -334,6 +371,7 @@ export class Scene {
     this.paused = false;
     this.zoom = 1;
     this.pan = [0, 0];
+    this.draftLine = null;
     this.gestures(hover, select);
     new ResizeObserver(() => this.resize()).observe(canvas);
     let last = performance.now();
@@ -361,6 +399,12 @@ export class Scene {
       );
     }
     this.frame = frame;
+    this.badges = new Map();
+    for (const [id, d] of Object.entries(model.devices)) {
+      const kind = displayKind(id, d);
+      const status = deviceStatus(kind, d, frame.readings[id]);
+      if (status) this.badges.set(id, { kind, ...status });
+    }
     this.draw();
   }
   resize() {
@@ -421,9 +465,13 @@ export class Scene {
       .filter((t) => distance(t.at, p) < t.r)
       .sort((a, b) => distance(a.at, p) - distance(b.at, p));
     if (found.length) return found[0].id;
-    return this.wires.find(
-      ({ path: [a, b, c] }) => Math.min(nearest(p, a, b), nearest(p, b, c)) < 12,
-    )?.id;
+    return this.wires
+      .map((w) => ({
+        id: w.id,
+        d: Math.min(nearest(p, w.path[0], w.path[1]), nearest(p, w.path[1], w.path[2])),
+      }))
+      .filter((w) => w.d < 12)
+      .sort((a, b) => a.d - b.d)[0]?.id;
   }
   gestures(hover, select) {
     const el = this.canvas,
@@ -570,14 +618,17 @@ export class Scene {
       c.save();
       c.translate(x, y);
       if (!d.enabled && d.kind !== "Bus") c.globalAlpha = 0.5;
+      const badge = this.badges.get(id);
       device(
         d,
         row,
         [...id].reduce((n, ch) => n + ch.charCodeAt(0), 0),
+        badge,
       );
       c.restore();
       this.targets.push({ id, at: [x, y - 19], r: d.kind === "Bus" ? 18 : 32 });
-      if (d.kind === "Generator") this.targets.push({ id, at: [x, y - 78], r: 38 });
+      if (d.kind === "Generator" && badge?.kind !== "SVG")
+        this.targets.push({ id, at: [x, y - 78], r: 38 });
     }
     const light = lightAt(this.frame);
     if (light.night || light.twilight)
@@ -674,6 +725,15 @@ export class Scene {
       }
       if (d.kind === "Vsource")
         mark([x - 20, y + 36], "主网 " + Math.round(this.frame.grid[0]) + " kW", "#285775");
+      const badge = this.badges.get(id);
+      if (badge) {
+        mark(
+          [x, y + 21],
+          names[badge.kind] + " " + badge.text,
+          badge.value == null ? kindColor.unknown : SVG_COLOR,
+        );
+        continue;
+      }
       if (row.enabled === false) {
         mark([x, y + 16], "停用", "#697486");
         continue;
@@ -767,8 +827,9 @@ export class Scene {
         id,
         path: [a, b],
       } of this.leads) {
+        if (this.badges.get(id)?.kind === "SVG") continue;
         if (!["Storage", "Generator", "PVSystem"].includes(this.model.devices[id].kind)) continue;
-        const p = this.frame.readings[id].powers?.[0][0];
+        const p = this.frame.readings[id].powers?.[0]?.[0];
         if (!(Math.abs(p) > 0.01)) continue;
         const t = (this.clock * (0.4 + Math.min(1, Math.abs(p) / 400))) % 1;
         const [x, y] = mix(a, b, p > 0 ? t : 1 - t);
@@ -838,6 +899,21 @@ export class Scene {
       }
       oval(0, 0, 6, 6, "#448aa2");
       c.restore();
+    }
+    if (this.draftLine) {
+      const { bus1, bus2, valid } = this.draftLine;
+      const p1 = bus1 && this.pos[bus1] ? add(this.pos[bus1], [0, -42]) : null;
+      const p2 = bus2 && this.pos[bus2] ? add(this.pos[bus2], [0, -42]) : null;
+      const color = valid ? "#08857d" : "#d95b26";
+      if (p1 && p2 && bus1 !== bus2) {
+        stroke([p1, p2], "#ffffff", 6, [8, 6]);
+        stroke([p1, p2], color, 3.2, [8, 6]);
+      }
+      for (const pt of [p1, p2]) {
+        if (!pt) continue;
+        oval(pt[0], pt[1], 11, 11, "#fffef0");
+        oval(pt[0], pt[1], 7, 7, color);
+      }
     }
   }
 }

@@ -372,9 +372,33 @@ export function painter(c, palette) {
     box(-16, 17, 3, 7, 6, 5, teal);
     box(13, 17, 3, 7, 6, 5, gold);
   }
-  function device(desc, row, index) {
+  function plate(x, y, text, color) {
+    c.font = "bold 14px sans-serif";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillStyle = color;
+    c.fillText(text, x, y);
+  }
+  function converter(q) {
+    // 双柜、顶置散热器和 Q 方向牌，与带闸刀的电容柜分开。
+    box(0, 0, 0, 45, 25, 4, dark);
+    for (const x of [-10, 10]) {
+      box(x, 0, 4, 19, 21, 32, "#a6a1cf");
+      box(x, 0, 36, 19, 21, 3, "#514675");
+      cylinder(x, 0, 39, 7, 2, dark);
+      for (let i = -4; i <= 4; i += 4) edge([x + i, -4, 42], [x + i, 4, 42], cream, 1);
+    }
+    c.fillStyle = "#382f62";
+    c.beginPath();
+    c.roundRect(-12, -24, 36, 19, 4);
+    c.fill();
+    const symbol = q == null ? "?" : q === 0 ? "0" : q > 0 ? "↑" : "↓";
+    plate(6, -14, "Q " + symbol, cream);
+  }
+  function device(desc, row, index, badge) {
     const draw = {
       Load: () => ({ 工厂: workshop, 办公楼: office, 商铺: shop, 住宅: house })[desc.profile](index),
+      SVG: () => converter(badge?.value),
       PVSystem: () => solar(-row.powers[0][0]),
       Bus: () => pole(desc.nodes),
       Vsource: substation,
@@ -392,7 +416,8 @@ export function painter(c, palette) {
         edge([-10, 0, 20], [10, 0, row.closed ? 20 : 32], row.closed ? teal : gold, 5);
       },
     };
-    if (draw[desc.kind]) draw[desc.kind]();
+    const kind = badge?.kind || desc.kind;
+    if (draw[kind]) draw[kind]();
     else box(0, 0, 0, 28, 20, 24, steel);
   }
   return { device, switchgear, battery, stroke, oval, shadow, tree, box };
