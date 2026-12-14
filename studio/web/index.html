@@ -18,10 +18,10 @@
         >PowerZoo Studio
       </div>
       <select id="network" aria-label="配电网络"></select>
-      <select id="case" aria-label="电源工况">
-        <option value="base">原生馈线</option>
-        <option value="wind">风电 · 手动设定</option>
-        <option value="hybrid">风光 · 天气驱动</option>
+      <select id="case" aria-label="算例底图">
+        <option value="base">原生馈线（无风光）</option>
+        <option value="wind">含示例风电（+风机）</option>
+        <option value="hybrid">含示例风光（+风机与光伏）</option>
       </select>
       <strong id="replayName" hidden></strong><span id="time"></span
       ><span id="status">连接 OpenDSS…</span>

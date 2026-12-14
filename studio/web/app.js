@@ -119,11 +119,16 @@ function hover(id, x, y) {
   el.style.top = Math.max(0, Math.min(y + 16, innerHeight - el.offsetHeight - 8)) + "px";
 }
 async function api(data, endpoint = "/api") {
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+  } catch {
+    throw Error("无法连接本地 Studio 服务，请确认后端服务仍在运行后刷新页面");
+  }
   const result = await response.json();
   if (!response.ok) throw Error(result.error || "请求被拒绝");
   return result;
@@ -163,7 +168,7 @@ async function run(op, args = {}) {
     if (op === "scenario_csv") {
       csvDraft.error = "";
       csvReport = data.frame.import_report || null;
-    } else if (["weather", "scenario", "reset"].includes(op)) {
+    } else if (["weather", "weather_off", "scenario", "reset"].includes(op)) {
       csvReport = null;
       csvDraft.error = "";
     }
@@ -204,7 +209,7 @@ async function run(op, args = {}) {
     busy = false;
     $("network").value = model?.network || "13Bus";
     $("network").disabled = false;
-    $("case").value = model?.weather_bounds ? "hybrid" : model?.wind ? "wind" : "base";
+    $("case").value = model?.preset || (model?.pv ? "hybrid" : model?.wind ? "wind" : "base");
     $("case").disabled = false;
   }
 }
@@ -522,11 +527,25 @@ function extreme(f, kind) {
 }
 const pv = "PVSystem.solar",
   turbine = "Generator.wind";
+const hasPv = () => Boolean(model?.devices?.[pv]);
+const hasWind = () =>
+  Boolean(model?.devices?.[turbine] && displayKind(turbine, model.devices[turbine]) !== "SVG");
 const output = (id, f = frame) => (f?.readings[id] ? -firstP(f.readings[id]) : null);
 const weatherIcon =
   '<svg width="36" height="34" viewBox="0 0 42 37"><circle cx="16" cy="15" r="10" fill="#ffb439"/><path d="M16 0v3M1 15h3M5 4l3 3m19-3-3 3M1 25l5-3" stroke="#efa02f" stroke-width="2.6" stroke-linecap="round"/><path d="M14 32a7 7 0 0 1-1-14 10 10 0 0 1 19 1 6.5 6.5 0 0 1 1 13Z" fill="#a9dff3" stroke="#589cbc" stroke-width="1.4"/></svg>';
 function updateSky() {
   const w = frame.weather;
+  const pvPresent = hasPv(),
+    windPresent = hasWind();
+  const powerLine =
+    pvPresent || windPresent
+      ? [
+          pvPresent ? "光伏 " + num(output(pv), 1) + " kW" : "",
+          windPresent ? "风电 " + num(output(turbine), 1) + " kW" : "",
+        ]
+          .filter(Boolean)
+          .join("　")
+      : "无光伏/风机 · 仅昼夜/分时负荷与画面";
   $("sky").innerHTML =
     (w?.rain > 0
       ? "☂"
@@ -541,12 +560,12 @@ function updateSky() {
         num(w.ambient, 1) +
         " °C · " +
         num(w.speed, 1) +
-        " m/s<small>光伏 " +
-        num(output(pv), 1) +
-        " kW　风电 " +
-        num(output(turbine), 1) +
-        " kW</small></span>"
-      : "<span>天气与电源<small>切换到风光工况</small></span>");
+        " m/s<small>" +
+        powerLine +
+        "</small></span>"
+      : "<span>天气与环境<small>" +
+        (pvPresent || windPresent ? "当前未开启天气" : "点击开启（不重置拓扑）") +
+        "</small></span>");
 }
 function gauge(amount, max) {
   return (
@@ -559,12 +578,43 @@ function energy(id) {
 }
 function climate() {
   const w = frame.weather;
+  const pvPresent = hasPv(),
+    windPresent = hasWind();
   if (!w) {
+    const scopeNote =
+      !pvPresent && !windPresent
+        ? "当前算例为原生馈线（不含光伏与风机）。开启后可保留当前全部建模设备，用于昼夜光照、导入气象 CSV 以及勾选「分时负荷与温度响应」时的气温调荷；辐照与风速不会凭空产生发电。"
+        : windPresent && !pvPresent
+          ? "当前算例仅含示例风机、不含光伏。开启后风速将驱动风电出力，且保留当前拓扑。"
+          : "当前算例已含示例风机与光伏，可直接重新开启天气驱动。";
     content.innerHTML =
-      "<p>当前工况未启用天气。切换后将在 " +
-      model.network +
-      ' 的独立副本中加入光伏和风机，重新从初始工况开始。</p><button class="primary" id="hybrid">开启风光与天气</button>';
-    $("hybrid").onclick = () => openCase("hybrid");
+      "<p>当前未启用天气与环境层。</p>" +
+      '<p class="note">' +
+      scopeNote +
+      "</p>" +
+      '<button class="primary" id="enableWeather">在当前馈线开启天气与环境</button>' +
+      (!pvPresent || !windPresent
+        ? '<p class="note">如需体验预设风光发电，可切换含示例风光的底图（会重置当前建模方案）：</p>' +
+          '<button id="hybrid">切换至含示例风光算例</button>'
+        : "");
+    $("enableWeather").onclick = () =>
+      run("weather", {
+        sun: 800,
+        ambient: 24,
+        speed: 9,
+        spread: 0,
+        seed: 34,
+        schedule: false,
+        cycle: false,
+        start_hour: 12,
+        direction: 270,
+        cloud: 0,
+        rain: 0,
+        persistence: 0,
+        sunrise: 6,
+        sunset: 18,
+      });
+    if ($("hybrid")) $("hybrid").onclick = () => openCase("hybrid");
     return;
   }
   const t = w.settings;
@@ -587,11 +637,18 @@ function climate() {
     夜间: [0, 16, 4, 0, 10, 0, 270, 0, 6, 18],
     阵雨: [820, 22, 11, 45, 92, 36, 235, 70, 5.5, 19],
   };
+  const prodCards = [pvPresent ? energy(pv) : "", windPresent ? energy(turbine) : ""]
+    .filter(Boolean)
+    .join("");
+  const notice =
+    !pvPresent && !windPresent
+      ? '<div class="weatherNotice">当前馈线未接入光伏与风机：辐照度（POA）与风速不会改变发电出力；仅在开启「分时负荷与温度响应」时由气温调整负荷，云量/雨强/风向仅影响画面。</div>'
+      : windPresent && !pvPresent
+        ? '<div class="weatherNotice">当前馈线仅含示例风机、未接入光伏：风速驱动风电出力，辐照度（POA）暂不改变发电。</div>'
+        : "";
   content.innerHTML =
-    '<div class="production">' +
-    energy(pv) +
-    energy(turbine) +
-    "</div>" +
+    (prodCards ? '<div class="production">' + prodCards + "</div>" : "") +
+    notice +
     '<p class="note">组件平面辐照（POA） ' +
     num(w.sun, 0) +
     " W/m² · 组件 " +
@@ -599,6 +656,7 @@ function climate() {
     " °C · 风速 " +
     num(w.speed, 1) +
     " m/s</p>" +
+    '<button id="disableWeather" type="button">关闭当前天气（保留拓扑）</button>' +
     '<div class="instrument" id="weatherSeries"><strong>' +
     (w.series ? "载入天气 · " + esc(w.index + "/" + w.series.intervals) + " h" : "人工天气 · 虚拟站点") +
     "</strong>" +
@@ -724,6 +782,7 @@ function climate() {
     .catch((err) => {
       if (canvas.isConnected) error(err.message);
     });
+  $("disableWeather").onclick = () => run("weather_off");
   $("weatherOpen").onclick = () => $("weatherFile").click();
   $("weatherFile").onchange = async (e) => {
     try {

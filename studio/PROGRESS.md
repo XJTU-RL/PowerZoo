@@ -43,6 +43,10 @@ Mac Studio 在基线 `d99750b9` 实现天气来源、逐小时质量和场景/�
 
 SheldonPC 在 `#96` 面板与 `powerzoo.weather/1` 协议上实现本地气象 CSV 导入（`studio/weather_csv.py`、`studio/examples/weather_sample.csv`、`Sandbox.run("scenario_csv")` 与天气面板 `#weatherCsvBox`）。覆盖单位显式换算、时区显式校验、重复/非法时间/不支持单位拒绝、缺测默认拒绝与显式内部线性插补标记 `imputed`、纯视觉列不改潮流解及 `#96` 面板来源/质量/终点预览核对；仅使用合成测试样例，未接外部实测 API 或改动潮流算法。
 
+## 算例底图、拓扑与天气三层解耦 · 2026-12-14
+
+SheldonPC 捋顺顶栏算例底图（`preset`）、拓扑建模与环境天气层的边界：后端 `describe` 显式区分 `preset`/`pv`/`wind` 并常驻 `weather_bounds`，`op="weather"`/`scenario`/`scenario_csv`/`weather_off` 可在任意馈线直接开关而不重置已建拓扑；前端明确标示底图预设设备、在无光伏/风机馈线清晰说明天气影响范围并避免显示“缺测 kW”，同时为本地服务断连增加明确中文提示。全部 9 组 `网络 × 底图` 及解耦回归测试通过。
+
 ## S15e 后端切片 · 2026-12-13
 
 SheldonPC 在现有事务接入双端线路教学模板。真实 IEEE123Bus 单相和三相两个用例通过，覆盖非法拒绝、端点/相序/单位回读与撤回；另外 7 项已有设备测试通过。无新增界面和通用孤岛诊断，未做全量验收。
