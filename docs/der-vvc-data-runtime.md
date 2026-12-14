@@ -2,7 +2,7 @@
 
 本内核首先在 `codex/der-vvc-data-runtime` 完成，从配置重构提交 `01926ba2` 创建。
 后续入口整理继承于 `codex/training-entrypoints`，见[入口说明](training-entrypoints.md)。
-当前物理重构工作目录为 `D:\Exps\PowerZoo-worktrees\physics-refactor`，分支 `codex/physics-refactor`。
+物理重构在历史分支 `codex/physics-refactor` 上完成。
 公共物理层、原生储能、SVG、回放及本轮证据见[物理实施记录](physics-refactor-progress.md)。
 正式基线为 IEEE34 + aggressive PV；验证结果说明运行与更新有效，不代表策略收敛。
 
@@ -25,7 +25,7 @@ SB3 PPO 集中基线96步、CPU策略在 validation 上的12个回合，并检�
 ## 一条数据链与一套仿真
 
 P2以后物理时序实现在 `envs/grid_common/scenario.py`，缓存使用 `results/grid_common_data`；
-SmartGrid旧导入路径映射到同一模块。设备执行及适配器也与VVC共用，SmartGrid保留独立CMDP任务奖励。
+`envs/der_vvc/data_process/dataset.py` 指向同一模块。DerVVC 与 VVC 共用设备执行及适配器，保留独立 CMDP 奖励。
 
 ```mermaid
 flowchart LR
@@ -156,7 +156,7 @@ time_s,load_residential,load_commercial,load_industrial,irradiance,temperature
 MARL目前让各设备看到全状态，属于共享观测的协作基准，未宣称已实现局部观测分布式执行。
 
 ```powershell
-python examples/single_agent/scripts/train_der_vvc.py --steps 240
+python scripts/train_centralized.py --backend sb3_ppo --config configs/experiments/der_vvc_synthetic_smoke.yaml --steps 240
 ```
 
 集中控制默认使用Box动作，离散设备在适配器内等距量化；全离散环境也可直接使用MultiDiscrete，

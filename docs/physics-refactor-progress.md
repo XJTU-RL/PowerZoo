@@ -11,7 +11,7 @@
 - [x] P2：VVC迁移与两种任务基准，见[VVC迁移记录](vvc-physics.md)。
 - [x] P3：区域协同调度重建，见[区域调度记录](district-physics.md)。
 - [x] P4：静态故障恢复重建，见[恢复记录](dsr-physics.md)。
-- [x] P5：顺序定价博弈重建，见[定价说明](pricing-physics.md)。
+- [x] P5：顺序定价博弈重建，见[定价说明](https://github.com/XJTU-RL/PowerZoo/blob/6736e8d2c8b631e8fbda58cb1b1cca52c7d9f034/docs/pricing-physics.md)。
 
 ## SmartGrid验收
 

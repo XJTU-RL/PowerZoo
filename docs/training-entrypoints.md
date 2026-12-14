@@ -1,25 +1,20 @@
 # 训练入口与参数流整理
 
-> 本页保留入口整理阶段的历史验收。物理重构后VVC、DerVVC、District和DSR使用同步团队训练；
-> Stackelberg使用同一CLI分派的sequential_ppo阶段采样与独立收益训练。当前工作分支为codex/physics-refactor，完成范围见[实施记录](physics-refactor-progress.md)。
+## 当前入口
 
-入口整理从 `3f47f9f4` 建立 `codex/training-entrypoints`。后续配置精简在
-`codex/config-simplicity`（基于 `1c0f050e`），当前目录为
-`D:\Exps\PowerZoo-worktrees\config-simplicity`。不修改主工作区，不合并或推送。
+[环境注册表](../utils/environment_registry.py)包含六个环境家族。按任务和算法选择入口。
 
-## 当前结构
+- 同步多智能体训练通过 `scripts/train.py` 调用 `utils/train_cli.py`，支持 `vvc`、`der_vvc`、
+  `dsr`、`district_dispatch` 和 `lfc`。兼容路径 `examples/multi_agent/scripts/train.py` 复用同一函数。
+- 集中控制通过 `scripts/train_centralized.py` 选择后端。支持 VVC、DerVVC、DSR、District 和 CBESS。
+  后端与环境的组合由 `utils/single_agent/backends.py` 校验。LDCPPO 仅用于 CBESS，复跑前请按
+  [集中控制说明](../utils/single_agent/README.md)准备数据。
+- LFC 使用 `configs/experiments/lfc_13bus_ohasac_quickstart.yaml` 和 `configs/training/lfc_smoke.yaml`。
+  MATLAB 联合仿真依赖与 OHASAC 的运行边界见 [LFC 说明](../envs/lfc/README.md)。
 
-五类电力环境共用 `scripts/train.py`，实际实现只有 `utils/train_cli.py` 一份。
-`examples/multi_agent/scripts/train.py` 保留为兼容路径，也调用同一函数。
-SmartGrid集中控制PPO使用SB3后端，共用配置解析、启动准备和仿真；不混用MARL训练循环。
-2026-11 起集中控制入口升级为可插拔后端（`utils/single_agent/backends.py`：`sb3_ppo | ldcppo | …`），
-算法本体在 `algorithms/centralized/`（CENTRALIZED_ALGOS，与 MARL 的 algorithms/actors 并列）；
-`cbess` 家族（PISTG-LDCPPO 论文场景）经 `envs/cbess/` 注册表接入，约束成本走 `info["costs"]` 通道，
-示例：`python scripts/train_centralized.py --backend ldcppo --config configs/experiments/cbess_ldcppo_quickstart.yaml`。
-2026-11 起 LFC（OHASAC 论文算例）作为第六个环境家族接入同一入口：实验见
-`configs/experiments/lfc_13bus_ohasac_quickstart.yaml`，短训练设置为
-`configs/training/lfc_smoke.yaml`；MATLAB 联合仿真依赖与算法 `ohasac` 的运行边界见
-[LFC 说明](../envs/lfc/README.md)。
+旧 Stackelberg 定价环境与 `sequential_ppo` 已退役。其历史验收记录不代表现行入口支持这些配置。
+
+下图展示同步训练的配置流转。
 
 ```mermaid
 flowchart TD
@@ -40,15 +35,13 @@ flowchart TD
 | `configs/algos_cfgs/` | 算法默认值及其字段/类型依据 |
 | `configs/systems/` | 系统路径、设备说明、拓扑及系统级配置 |
 | `configs/envs_cfgs/` | 聚焦某环境的参数、推荐训练节与系统选择 |
-| `configs/training/smoke.yaml` | 五类环境真正共用的短训练参数 |
+| `configs/training/smoke.yaml` | VVC、DerVVC、District 和 DSR 的公共短训练参数 |
 | `configs/experiments/` | 某次实验的选择与差异 |
 | 环境dataclass | 该环境允许的字段、类型及约束 |
 | DSS模型 | 实际电气设备、额定值、接线与原生物理参数 |
 
-DSR三个预设和District的推荐训练节放回对应环境文件，保持一处修改；
-只引用一次的 `configs/training/*_default.yaml` 已删除。五个smoke实验均通过
-`training_ref: smoke` 共用一份CPU HAPPO训练设置，不再复制网络、采样和优化器参数。
-这是一层明确引用，没有递归继承、插值或新的配置框架。
+DSR 和 District 的推荐训练参数保存在环境文件。通用短训练实验通过 `training_ref: smoke`
+引用同一套 CPU HAPPO 训练设置。每个实验可以覆盖环境时长和算法采样步数。
 
 ## 删除了哪些冗余流转
 
@@ -58,7 +51,7 @@ DSR三个预设和District的推荐训练节放回对应环境文件，保持一
 | MARL与SB3分别绑定数据路径/摘要和来源 | 共用prepare_run，同一清单绑定与幂等来源记录 |
 | 随机种子到Runner时才再次选择 | 入口选择一次并冻结，数据种子独立，实际值进入来源记录 |
 | District：字典→dataclass→asdict→再规范化和构造dataclass | 工厂直接把typed对象交给包装器和核心 |
-| DerVVC：dataclass→大份旧info字典→奖励旧别名映射 | 正式奖励直接读取SmartGridConfig |
+| DerVVC：dataclass→大份旧info字典→奖励旧别名映射 | 正式奖励直接读取 DerVVCConfig |
 | 环境配置类清单与工厂if/elif各维护一份环境列表 | 一个EnvironmentSpec注册表同时声明配置类、包装器和进程策略 |
 | VVC复制公共log_train/log_env实现 | 删除重复实现，继承公共日志行为 |
 | 单指标add_scalars反复生成目录，Windows评估阶段路径超长 | 公共ScalarWriter把标签写入同一个事件文件，同时保留summary.json |
@@ -68,26 +61,22 @@ DSR三个预设和District的推荐训练节放回对应环境文件，保持一
 
 1. 最终字典负责进程传输、快照和来源；worker内的dataclass负责消费方类型契约。
    解析时和worker构造时的校验作用不同，不再缓存一个可能与字典不同步的第二份配置对象。
-2. VVC和Stackelberg的旧物理核心仍需要明确的字典视图。其环境边界保留一次适配，
-   不让核心重新读取YAML。后续可以迁移核心，但本次不把不同物理问题强塞进一个通用Env基类。
+2. 同步 MARL 的环境包装器负责智能体空间、动作和观测，集中控制入口负责对接相应后端。
+   两种训练方式共用物理内核，但回合边界与输入输出约定分开核验。
 
-## 五类环境的统一与差异
+## 六个环境家族
 
-公共注册表为 `utils/environment_registry.py`，包装器统一接收 `(config, rank=None)`。
-公共MARL契约仍是reset返回3项、step返回6项，以及每智能体空间、seed、close。
-物理语义、动作、观测和奖励保留在各环境中。
+注册的包装器接收 `(config, rank=None)`。同步 MARL 的 reset 返回 3 项，step 返回 6 项。
+即使只有一个 worker，训练与评估也使用隔离的子进程。CBESS 使用集中控制接口。
 
-| 家族 | 专用配置 | 包装器后的消费方式 |
+| 家族 | 配置类 | 执行边界 |
 | --- | --- | --- |
-| VVC | VVCConfig | typed配置→旧核心一次info适配 |
-| DerVVC | DerVVCConfig / DataConfig | typed配置→共享内核、数据入口、奖励；DSS只读工作副本 |
-| DSR | DSRConfig | typed配置→恢复核心；故障、负荷聚合为专用配置 |
-| Stackelberg | StackelbergConfig | typed配置→旧博弈核心一次字典适配 |
-| District | DistrictDispatchConfig及设备/拓扑dataclass | typed配置直接交给核心，不再往返解析 |
-
-五类公共MARL环境统一使用spawn，包括单worker。多个旧核心使用进程级DSS引擎，
-训练和评估环境不能放在同进程互相覆盖；这也避免构造本地worker时重新播种改变主进程模型初始化。
-SmartGrid低层直接构造仍可使用独立DSS context；SB3的单环境也使用该内核。
+| VVC | VVCConfig | 经典电压无功控制，直接消费类型化配置 |
+| DerVVC | DerVVCConfig | 光伏、储能等设备协同控制，复用公共场景与物理内核 |
+| DSR | DSRConfig | 故障场景与恢复动作约束 |
+| District | DistrictDispatchConfig | 设备与分区拓扑按配置映射到网络 |
+| LFC | LFCConfig | OpenDSS 与 MATLAB/Simulink 联合仿真 |
+| CBESS | CBESSConfig | 集中控制，约束成本通过 `info["costs"]` 传递 |
 
 ## 旧脚本清点与归档
 
@@ -96,7 +85,7 @@ SmartGrid低层直接构造仍可使用独立DSS context；SB3的单环境也使
 [归档清单](../archive/legacy-training/manifest.json)。
 
 - 3个旧单智能体训练脚本，以及仅服务这些入口的2套配置类、Logger、2个工具模块、8个算法YAML。
-- 旧VVC单智能体环境YAML；UI不再提供这个没有正式运行消费者的环境。
+- 旧 VVC 单智能体环境 YAML 已归档。
 - DAN旧独立训练器和argparse配置；其命名空间/字典混用不符合公共runner契约。
 - 3个仅设置环境默认名的Python启动器；改用公共入口和实验YAML。
 - 7个维护独立参数默认值或调用失效CLI的Shell启动器。
@@ -105,7 +94,6 @@ SmartGrid低层直接构造仍可使用独立DSS context；SB3的单环境也使
 仍在注册使用的算法/网络/研究runner没有因为旧启动器失效被删除。
 数据预处理、渲染、部署、监控和绘图脚本有独立用途，未当作“没有训练引用”而删除。
 兼容加载器和通用CLI路径有现存调用，也保留为薄层。
-UI展示元信息服从公共配置契约：过滤重复键或缺少标准节的研究算法文件；不会再提供已归档的旧环境。
 
 ## 启动与扩展
 
@@ -124,9 +112,13 @@ python scripts/checks/check_training.py
 增加环境字段：在该环境dataclass声明并由组件直接消费，不新增另一套字段表。
 增加环境家族：登记EnvironmentSpec、提供同契约包装器、环境预设和logger；
 需要系统拓扑投影时扩展公共解析器的系统投影方法。无需新增训练脚本。
-特殊数据准备目前只有SmartGrid需要，集中在prepare_run的一个明确分支；没有设计动态插件或多层回调。
+VVC、DerVVC、District 和 DSR 的共享数据准备见 `utils/training_setup.py`。外部算法可使用 `--plugin` 加载。
 
-## 实际验收及边界
+## 历史验收及边界
+
+以下结果来自 `codex/training-entrypoints`（基于 `3f47f9f4`）和 `codex/config-simplicity`
+（基于 `1c0f050e`）阶段。文中的五环境、旧 UI 和当时的测试路径按原有版本理解。
+后续物理重构见[实施记录](physics-refactor-progress.md)。
 
 2026-10-28，配置精简后重新验收，本机Windows/Python3.10/Torch2.6.0+cu124/RTX3080：
 
@@ -162,7 +154,8 @@ District差异训练日志另外汇总于`results/validation/config_simplicity/`
 
 ## 多任务统一预检与独立回放契约（v1.1 对齐）
 
-五类纯 OpenDSS 原生任务（`vvc`、`der_vvc`、`dsr`、`district_dispatch`、`stackelberg`）现已统一接入：
+以下四类任务可用 `scripts/eval.py` 导出物理账本。训练入口的 `--validate-config` 检查配置，
+额外的能力预检仅对已声明的 VVC 多智能体训练组合启用。
 
 - **配置预检**：`python scripts/train.py --config <experiment.yaml> --validate-config`
 - **固定权重/基线独立回放与物理账本导出**：`python scripts/eval.py --config <experiment.yaml> --baseline hold --compare-baseline all_high --episodes 1 --output <dir>`（或 `--checkpoint <path>`）
@@ -173,4 +166,5 @@ District差异训练日志另外汇总于`results/validation/config_simplicity/`
 | `der_vvc` | 同步 MARL / 集中式 | 无 | 已验 | 已验（基线 + 物理指标） | 含 PV/储能/SVG 与可选 Lagrangian 奖励 |
 | `dsr` | 同步 MARL（带故障掩码） | 已验（严格过滤 `available_actions`） | 已验 | 已验（含失电节点真实 0 p.u. 计量） | 故障恢复失电节点不伪造非零电压 |
 | `district_dispatch` | 同步 MARL | 无 | 已验 | 已验（分区潮流/损耗/奖励） | 需保持与拓扑一致的分区映射 |
-| `stackelberg` | 顺序主从博弈 (`sequential_ppo`) | 无 | 已验 | 已验（基线 + 顺序独立 PPO 冻结权重回放） | 逐主体元收益，不混用同步 MARL worker |
+
+历史版本还验收过 Stackelberg 的顺序独立 PPO 冻结权重回放，使用逐主体收益。当前账本入口已移除该任务。

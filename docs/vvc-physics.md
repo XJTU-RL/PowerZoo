@@ -3,8 +3,8 @@
 新参考场景的来源、配置和南洋单点验收见 [VVC 算例库](vvc-case-library.md)。
 
 本阶段在 `codex/physics-refactor` 实施，基线为SmartGrid阶段 `2bc55ab7`。
-VVC与SmartGrid是独立任务，共用 `envs/grid_common/` 的场景、设备执行、动作适配、状态和回放；
-VVC不继承SmartGrid，不构造SmartGrid配置，也不经过旧 `to_env_info/to_sys_info` 字典视图。
+VVC 与 DerVVC 是独立任务，共用 `envs/grid_common/` 的场景、设备执行、动作适配、状态和回放；
+VVC 不继承 DerVVC，不构造 DerVVC 配置，也不经过旧 `to_env_info/to_sys_info` 字典视图。
 
 ## 物理模型与时间
 
@@ -40,10 +40,10 @@ reward = voltage_reward - power_w * clip(loss_kW / fixed_base_load_kW, 0, 1)
 voltage_reward保持经典VVC的逐母线最高/最低相电压越限幅度之和。
 损耗归一化基准固定为原生Load铭牌kW之和，不随当步动作、电压、价格改变。
 机械成本按实际开关与原生档位数计量，终端SOC成本只在自然回合结束时计入。
-SmartGrid继续使用其独立的DER/CMDP目标，不把两类任务合并为一套奖励开关。
+DerVVC 继续使用其独立的DER/CMDP目标，不把两类任务合并为一套奖励开关。
 
 VVC控制Capacitor、RegControl和Storage；overlays可加入固定出力PV等设备，但不因此新增PV控制actor。
-需要主动PV/SVG协调时使用SmartGrid任务。所有设备读取和固定PV天气输入仍由同一公共物理层执行。
+需要主动PV/SVG协调时使用 `der_vvc` 任务。所有设备读取和固定PV天气输入仍由同一公共物理层执行。
 当前协作基线共享全状态观测和团队奖励，不宣称是局部观测分布式部署。
 
 ## 配置与数据
@@ -61,7 +61,7 @@ VVCConfig仅保留真实模型选择、时间/数据、动作档位、电压范�
 主训练入口的render.use_render仍属于算法运行设置，与已退役的env.use_render不是一回事。
 
 `envs/grid_common/config.py`集中声明DataConfig与公共运行校验；scenario.py是唯一物理时序生成/读取入口。
-旧SmartGrid数据模块仅作同一模块的历史导入映射，没有另一份加载实现。
+`envs/der_vvc/data_process/dataset.py`仅作同一模块的历史导入映射，没有另一份加载实现。
 缓存位于results/grid_common_data，按生成参数寻址并以进程锁保护；训练父进程冻结数据路径及摘要。
 评估worker明确使用validation集合。六种合成场景标签沿用公共数据集；无PV的VVC案例不产生PV能量，
 不能把其high_pv标签解释为实际光伏干预，实际PV数量与kWh在报告中明确为0。
@@ -89,7 +89,7 @@ python scripts/checks/check_der_vvc.py --config configs/experiments/der_vvc_svg_
 报告保存网损kWh、主网交换kWh、PV kWh、相电压越限分钟、支路负载率、SOC及有功守恒残差。
 三馈线最大残差小于4e-5kW，不放宽原50W验收限值。
 
-相关回归包括原生档位不变、指定绕组、终端能量、集中/多智能体一致性、与SmartGrid相同物理动作
+相关回归包括原生档位不变、指定绕组、终端能量、集中/多智能体一致性、与 DerVVC 相同物理动作
 得到相同状态转移、恢复任务/观测绑定、图表P/Q单位和回合统计。最新整组为272项通过、无跳过。
 运行输出位于results/validation/vvc及results/validation/physics_refactor，未提交Git。
 

@@ -2,7 +2,7 @@
 
 > 后续物理与任务审查发现：参数到达Python消费者并不保证其影响电气状态或最终优化目标。
 > 旧District的价格抵消、储能时钟与虚拟交换已在区域重建中替换，见[区域调度](district-physics.md)。
-> DSR已重建为[有源静态恢复](dsr-physics.md)，定价任务已重建为[顺序响应](pricing-physics.md)。配置解析验收不能代替电气/交互验收。
+> DSR已重建为[有源静态恢复](dsr-physics.md)。配置解析验收不能代替电气/交互验收。
 
 训练命令行、Python 接口和环境配置类共用一条解析链。不引入 Hydra、插值语言或递归继承。
 配置预览只需要 Python 3.10 和 PyYAML，不初始化 Torch、OpenDSS、Gradio 或环境。
@@ -104,15 +104,11 @@ worker 只接收最终字段。新 Python 代码优先调用 `ConfigLoader.load(
 | `seed.seed` | 唯一全局基础种子，0 有效 |
 | `env.seed` | 从基础种子派生的只读值，不应单独覆盖 |
 | `render.use_render` | runner 进入渲染而非训练的模式选择 |
-| `env.use_render` | 仅 VVC 保留的环境侧绘图；其他环境不开放无消费者的开关 |
 | `env.dss_folder` | DSS 模型目录，可写绝对路径（例如临时模型副本） |
 | `env.dss_file` | 该目录中的主 DSS 文件名 |
 
-上表的采样长度独立性适用于同步MARL。`sequential_ppo`首版要求采样长度等于完整有限回合长度，
-只支持单采样进程，并使用自己的精简算法字段表；不能把HAPPO的RNN/共享参数字段复制过去。
-
-同步MARL路径对VVC、DerVVC、District、DSR统一使用spawn，即使只有一个worker，也隔离训练/评估的DSS与随机状态。
-定价通过同一入口分派到`sequential_ppo`，首版单采样进程、独立训练/验证context，禁止伪装同步worker。
+上表的采样长度适用于同步 MARL。VVC、DerVVC、District、DSR 和 LFC 通过独立进程运行。
+即使只有一个 worker，训练和评估也分别使用自己的仿真会话。CBESS 走集中控制入口。
 worker seed 在构造环境之前设定；训练 `(seed + rank*1000) % 2**32`，评估
 `(seed*50000 + rank*10000) % 2**32`，渲染 `(seed*60000) % 2**32`。
 worker 不再先用 dataclass 的另一个默认种子创建环境。Python 在启动时已经确定哈希种子，
@@ -125,9 +121,9 @@ District 的拓扑、位置、容量用于建立运行对象，必须与 DSS 对
 
 ## 环境侧生效边界
 
-- **VVC**：`voltage_min/max` 进入电压奖励；动作离散数、连续电池、奖励系数进入
-  `to_env_info()`；路径与关闭时清理都使用同一个配置。底层尚无有效 PV 控制实现，
-  已移除无效的 PV 参数，正式入口拒绝这些字段；PV 实验请选 DerVVC。
+- **VVC** 支持通过 `voltage_min`、`voltage_max` 配置电压范围，用 `voltage_basis` 选择
+  相电压或线间电压。调压器与储能的动作分辨率分别由 `reg_act_num` 和 `bat_act_num` 控制。
+  设备容量和相别由 DSS 模型决定。主动光伏控制请选 DerVVC。
 - **DerVVC**：`reward_weights` 真正进入 CMDP 奖励。`power_loss/control/pv` 是主奖励
   三个系数；`capacitor/regulator/battery_soc/battery_discharge/pv_control` 是控制成本内部系数；
   `action_smoothing` 是平滑系数。过去这些 CRBP 权重被解析却未使用，接通后旧实验结果
@@ -137,18 +133,16 @@ District 的拓扑、位置、容量用于建立运行对象，必须与 DSS 对
   设备动作直接使用 `reg_act_num/bat_act_num/pv_act_num/pv_control_enabled`，
   与 VVC 使用同样的动作数量词汇；电容器固定为二状态。旧 `regulator/battery/pv` 嵌套输入
   只在入口迁移一次。连续调压器、关闭 CRB 控制、非二值电容尚未实现，正式入口拒绝这些组合。
-  配置、DataConfig、RewardWeights 都定义在 `envs/der_vvc/base_env/env_config.py`；
-  数据读写与生成留在 dataset.py，配置预览不再导入 NumPy/Pandas/DSS。
+  `DerVVCConfig` 与 `RewardWeights` 见 `envs/der_vvc/base_env/env_config.py`。
+  通用数据配置见 `envs/grid_common/config.py`，场景加载和生成见 `envs/grid_common/scenario.py`。
 - **DSR**：`data`指定故障JSON、split、SHA256与工程区间秒数；`control_groups`绑定真实
   Switch Line/Load，`priorities`按真实Load ID定义服务权重，额定值和相别只从DSS读取。
   电压/热约束、操作成本与非法动作成本均进入实际服务评价和奖励，实际交付电量与合格服务量分别报告。
   默认小网络和IEEE13派生算例已验收，旧8500预设已退役；详见[恢复任务说明](dsr-physics.md)。
   新算例使用独立`configs/envs_cfgs/dsr_<case>.yaml`，以`--env dsr_<case>`选择，避免覆盖现有算例
   时意外继承设备归属。映射逐键合并（空映射不会清除父值），列表整体替换。
-- **Stackelberg**：消费者绑定真实Load清单，`load_fractions`与`retail_prices_yuan_per_kwh`直接定义实际离散动作。
-  `wholesale_prices_yuan_per_kwh`按原生当前小时结算；不适参数、网络代理成本与电压约束实际进入逐主体元收益。
-  不再接收ESS、消费者计数、异步噪声、伪Nash监测或旧分档价格配置。算法使用独立的精简
-  `sequential_ppo.yaml`，只消费其声明的字段；见[阶段与账本说明](pricing-physics.md)。
+- **CBESS** 使用 `scripts/train_centralized.py` 选择后端，`env.data_dir` 指向负荷与光伏剖面目录。
+  训练和评估需核对 `env.split` 和数据摘要，详见[集中控制说明](../utils/single_agent/README.md)。
 - **District**：`regions`绑定真实母线和PV/Storage/SVG；容量、效率、SOC只从DSS读取。
   `market`与`costs`分别计算有单位的TOU金额和代理代价，固定尺度归一化，不抵消电价。
   `use_neighbor_obs`控制一跳邻区信息，不存在普通交流联络线P/Q动作。
@@ -184,20 +178,17 @@ python scripts/train.py --config <结果目录>/config.resolved.yaml --set train
 
 同一环境换系统/奖励/训练组合：新增 `configs/experiments/<名称>.yaml`，只写差异。
 同一环境维护常用预设：新增 `configs/envs_cfgs/<family>_<preset>.yaml`，使用
-`--env-config` 选择；DSR / Stackelberg 已有直接选择的预设示例。
+`--env-config` 选择。DSR 的 IEEE13 预设可直接使用 `--env dsr_13bus`。
 DerVVC PV 方案使用 `--env der_vvc --env-config configs/envs_cfgs/der_vvc_pv_plans/der_vvc_aggressive.yaml`。
 实际 PV 元件由 `node_systems/34Bus_PV/pv_plans/*.dss` 定义。
 
 新增环境字段：在消费方 dataclass 声明类型和默认值，直接在消费方使用它，再在 YAML 写差异。
 公共解析器无需新增一套字段映射。legacy 核心若仍需要字典，仅在该环境的边界做一次命名适配；
-SmartGrid正式奖励直接消费dataclass，District也不再往返转换字典。
+DerVVC 正式奖励直接消费 dataclass，District也不再往返转换字典。
 新增环境家族：在 `utils/environment_registry.py` 的 `ENVIRONMENTS` 中登记配置类和包装器，
 并注册对应 logger。包装器统一接收 `(config, rank=None)`。需要特殊系统投影时只修改 `_system_values()`，不要添加第二个加载器。
 
-DerVVC、DSR、District 的嵌套 dataclass 同样检查未知字段。Stackelberg 为兼容旧核心保留
-少量字典子配置，但允许的实际键在 StackelbergConfig.validate() 限定；拼写错误也会报错。
-聚合专属参数只在对应方法中使用，例如 `priority_weights` 用于 priority，
-`spectral_clusters/consider_power_flow` 用于 graph，不能把条件分支的配置理解成所有模式都生效。
+DerVVC、DSR、District 的嵌套 dataclass 同样检查未知字段。
 公共 CLI 可以替换完整列表，不支持 `list.0.field` 逐项索引；例如可直接覆盖
 `--set env.market.base_price_yuan_kwh=0.7`。设备容量应修改DSS，不存在第二份district_devices容量表。
 
@@ -206,17 +197,17 @@ DerVVC、DSR、District 的嵌套 dataclass 同样检查未知字段。Stackelbe
 公共 MARL 入口要求算法默认文件提供标准八节字典。离散 VVC 的 QMIX 和 VDN 使用
 `ValueDecompositionRunner`，支持范围与复跑方式见[离散 MARL 基线](discrete-marl-vvc.md)。
 仅在注册表中出现的算法仍需核验配置和训练器契约。
-DerVVC 已提供共用内核的 SB3 PPO 入口 `examples/single_agent/scripts/train_der_vvc.py`；
-旧研究脚本不再作为支持入口。数据配置、单位、动作及验证见 [DerVVC 说明](der-vvc-data-runtime.md)。
+DerVVC 的 SB3 PPO 训练使用 `scripts/train_centralized.py --backend sb3_ppo`，传入对应的 `--config`。
+数据配置、单位、动作及验证见 [DerVVC 说明](der-vvc-data-runtime.md)。
 完整代码定位、遗留路径和验证结果见 [参数流审计](configuration-audit.md)。
 
 DSR 和 District 各自推荐的训练节与环境设置放在同一个环境文件，便于一起修改；
 不再为了只引用一次而拆成 `configs/training/*_default.yaml`。通用短训练设置仍在
-`configs/training/smoke.yaml`，五类实验通过 `training_ref: smoke` 共用；
+`configs/training/smoke.yaml`，VVC、DerVVC、DSR 和 District 的短训练示例通过 `training_ref: smoke` 共用；
 只有真正重复使用的配置才抽取引用，不需要复制训练循环或整套默认参数。
 详见[入口整理说明](training-entrypoints.md)。
 
-LFC（OHASAC 论文算例）于 2026-11 按同一入口接入，是第六个环境家族；其短训练设置为
+LFC（OHASAC 论文算例）使用独立的短训练设置
 `configs/training/lfc_smoke.yaml`，算法 `ohasac` 与 MATLAB 联合仿真的运行边界见
 [LFC 说明](../envs/lfc/README.md)。
 
@@ -258,10 +249,10 @@ VVC 的旧 `_ENV_INFO/_SYS_INFO` 默认表已删除，字符串工厂也调用�
 平滑权重不会控制关闭平滑的奖励。文件来源的非默认生成设置会被拒绝。
 
 
-## VVC与SmartGrid共享物理入口
+## VVC 与 DerVVC 共享物理入口
 
 正式VVC不再构造to_env_info/to_sys_info视图，worker中的同一配置对象直接传给任务。
-VVC、DerVVC、District共享powergrid的DataConfig/ScenarioDataset、唯一运行场景换算及DSSSession，任务目标各自定义。
-VVC的data.step_seconds默认3600，SmartGrid默认60；环境时长与算法采样长度仍分别设置。
+VVC、DerVVC、District 共享 `envs/grid_common/` 的数据配置、场景加载与 DSS 会话，任务目标各自定义。
+VVC的data.step_seconds默认3600，DerVVC 默认 60；环境时长与算法采样长度仍分别设置。
 旧VVC的scale/load_noise/显示/灵敏度标志已退役，使用实际data.load_scale/data.noise，详见[VVC记录](vvc-physics.md)。
 系统文件只定义模型路径、动作分辨率、约束和基准权重；不再接受无消费者的display/source_bus设置。
