@@ -1,13 +1,13 @@
 import { lightAt, illuminate } from "./lighting.js";
 import { automaticBuses } from "./topology.js";
-import { measure } from "./analysis.js";
+import { busAlert, measure, phases } from "./analysis.js";
 import { painter, landscape } from "./art.js";
 
 const distance = ([a, b], [x, y]) => Math.hypot(x - a, y - b);
 const add = ([x, y], [u, v]) => [x + u, y + v];
 const mix = ([x, y], [u, v], t) => [x + (u - x) * t, y + (v - y) * t];
 const kindColor = { normal: "#007e87", heavy: "#dc8300", over: "#dc4441", unknown: "#687589" };
-export const phases = ["N", "A", "B", "C"];
+export { phases };
 export const names = {
   Bus: "母线",
   Load: "负荷",
@@ -366,7 +366,14 @@ export class Scene {
   constructor(canvas, overlay, hover, select) {
     this.canvas = canvas;
     this.overlay = overlay;
-    this.layers = { names: true, flow: true, green: true, phase: false, demand: false };
+    this.layers = {
+      names: true,
+      reasons: true,
+      flow: true,
+      green: true,
+      phase: false,
+      demand: false,
+    };
     this.metric = "loading";
     this.threshold = 0.8;
     this.clock = 0;
@@ -406,6 +413,12 @@ export class Scene {
       const kind = displayKind(id, d);
       const status = deviceStatus(kind, d, frame.readings[id]);
       if (status) this.badges.set(id, { kind, ...status });
+    }
+    this.busAlerts = new Map();
+    for (const [id, row] of Object.entries(frame.readings)) {
+      if (!row.voltage) continue;
+      const alarm = busAlert(row, model.limits);
+      if (alarm) this.busAlerts.set(id, alarm);
     }
     this.draw();
   }
@@ -473,13 +486,17 @@ export class Scene {
       .filter((t) => distance(t.at, p) < t.r)
       .sort((a, b) => distance(a.at, p) - distance(b.at, p));
     if (found.length) return found[0].id;
+    const badge = this.targets.find(
+      (t) => t.half && Math.abs(t.at[0] - p[0]) < t.half && Math.abs(t.at[1] - p[1]) < t.height,
+    );
+    // 扩展的文字热区不得抢占支路的点选位置。
     return this.wires
       .map((w) => ({
         id: w.id,
         d: Math.min(nearest(p, w.path[0], w.path[1]), nearest(p, w.path[1], w.path[2])),
       }))
       .filter((w) => w.d < 12)
-      .sort((a, b) => a.d - b.d)[0]?.id;
+      .sort((a, b) => a.d - b.d)[0]?.id ?? badge?.id;
   }
   gestures(hover, select) {
     const el = this.canvas,
@@ -663,7 +680,8 @@ export class Scene {
           this.extent > 2 ? 2.22 : this.extent > 1 ? 1.42 : 1.15,
           1.4 / (this.fit * this.zoom),
         );
-        const half = (txt.length * 4.1 + 9) * k;
+        c.font = "bold " + (size ?? 13) + "px 'Segoe UI','Microsoft YaHei',sans-serif";
+        const half = ((c.measureText(txt).width + 15) * k) / 2;
         const overlap = occupied.some(
           ([x, y, w]) => Math.abs(at[0] - x) < w + half && Math.abs(at[1] - y) < 23 * k,
         );
@@ -686,14 +704,18 @@ export class Scene {
           size,
         );
         c.restore();
-        this.targets.push({ id, at, r: 18 * k });
+        this.targets.push({ id, at, r: 18 * k, half, height: 11 * k });
       };
       if (d.kind === "Bus") {
-        const states = Object.values(row.status);
-        const bad = states.some((s) => s === "低压" || s === "高压");
-        const off = states.find((s) => ["缺测", "断开", "失电"].includes(s));
+        const alarm = this.busAlerts.get(id);
+        const explain = alarm && this.layers.reasons;
         const m = measure(this.metric, row);
-        const color = m?.color || (off ? "#737e91" : bad ? "#bc4331" : "#244863");
+        const color = m?.color || alarm?.color || "#244863";
+        if (explain && !m) {
+          const radius = Math.max(7, Math.min(16, 5 / (this.fit * this.zoom)));
+          oval(x, y - 42, radius + 2, radius + 2, "#fff8ec");
+          oval(x, y - 42, radius, radius, alarm.color);
+        }
         if (m) {
           oval(x, y - 42, 15, 15, "#fffeeb");
           oval(x, y - 42, 12, 12, color);
@@ -706,14 +728,16 @@ export class Scene {
               ? [x - 56, y + 17]
               : [x, y + 12];
         const sparse = this.extent > 2 && this.zoom < 2.5;
-        if (this.layers.names && (!sparse || bad || off || this.selected === id))
-          mark(
-            where,
-            (id.slice(4) === "sourcebus" ? "电源" : id.slice(4).toUpperCase()) +
-              (off || "") +
-              (m && (this.zoom / this.extent > 1.2 || id === this.selected) ? " " + m.text : ""),
-            color,
-          );
+        const close = this.zoom / this.extent > 1.2 || this.selected === id;
+        if (explain || (this.layers.names && (!sparse || alarm || close))) {
+          const name = id === "Bus.sourcebus" ? "电源" : id.slice(4).toUpperCase();
+          const compact = !close && (this.extent > 1 || this.w < 900);
+          const reason = explain ? " " + (compact ? alarm.compact : alarm.name) : "";
+          const worst = explain && this.selected === id && alarm.worst;
+          const value =
+            m && close ? " " + m.text : worst ? ` · ${worst.phase} ${worst.actual} pu` : "";
+          mark(where, name + reason + value, explain ? alarm.color : color);
+        }
         if (this.layers.phase || this.zoom / this.extent > 2) {
           const txt = [...d.nodes]
             .sort()
@@ -853,7 +877,7 @@ export class Scene {
         oval(x, y, 5, 5, "#137369");
         oval(x, y, 3, 3, "#fff7a1");
       }
-    if (this.layers.flow)
+    if (this.layers.flow && !this.impact)
       for (const { id, path, port } of this.wires) {
         const row = this.frame.readings[id],
           kw = row.powers?.[port ?? 0][0];
@@ -952,5 +976,6 @@ export class Scene {
         c.stroke();
       }
     }
+    this.impact?.(c, this.clock, this.fit * this.zoom);
   }
 }

@@ -1,6 +1,7 @@
 """可选浏览器验收。先启动本机沙盘，需要 Playwright Python 和 Chrome。"""
 
 import argparse
+import json
 from pathlib import Path
 from statistics import median
 
@@ -49,7 +50,7 @@ def verify(page, output, port):
     def find(key):
         click("list")
         page.fill("#find", key)
-        page.locator(f'[data-id="{key}"]').click()
+        page.locator(f'#results [data-id="{key}"]').click()
         assert page.inner_text("#panelHead").strip() == key
 
     def save(name):
@@ -85,6 +86,10 @@ def verify(page, output, port):
     data = req.value.json()
     page.wait_for_selector('body[data-frame="1"]')
     first = page.evaluate("performance.getEntriesByName('sandbox-frame')[0].startTime")
+    # 单线图展开时覆盖部分沙盘坐标，先核实有拓扑，再用公开控件收起。
+    page.wait_for_selector("#topoSvg .topo-bus")
+    click("topoToggle")
+    assert not page.is_visible("#topoSvg")
     save("overview")
 
     def hit_test(case):
@@ -101,6 +106,74 @@ def verify(page, output, port):
 
     print(f"首帧 {first:.1f} ms")
     hit_test(data)
+    # 图上标签、悬停、告警清单和来电侧追踪均使用同一解。
+    bus = data["frame"]["readings"]["Bus.675"]
+    x, y = page.evaluate(ANCHORS, data["model"])["Bus.675"]
+    page.mouse.move(x, y)
+    tip = page.inner_text("#tip")
+    assert "A 相低压" in tip and "C 相低压" in tip and "B 相低压" not in tip
+    assert f'{bus["voltage"]["3"]:.4f}' in tip
+    click("issues")
+    page.fill("#find", "低压")
+    page.locator('#results [data-id="Bus.675"]').click()
+    reason = page.inner_text(".busReason")
+    assert "Bus.692" in reason and "Line.692675" in reason
+    upstream = data["frame"]["readings"]["Bus.692"]["voltage"]["3"]
+    assert f'{bus["voltage"]["3"] - upstream:.5f}' in reason
+    save("bus-reason")
+    page.locator('.busReason [data-id="Bus.692"]').click()
+    assert page.inner_text("#panelHead").strip() == "Bus.692"
+    click("fit")
+    find("Bus.675")
+    click("diagnose")
+    page.wait_for_selector(".trialItem")
+    assert page.input_value("#testPhase") == "3"
+    assert "加剧" in page.inner_text("#trialResult")
+    page.locator(".trialItem").filter(has_text="16 → 17").filter(
+        has_text="reg3"
+    ).click()
+    assert "缓解" in page.inner_text("#trialResult")
+    assert "reg3" in page.inner_text(".diagFinding") and "仍越限" in page.inner_text(
+        ".diagFinding"
+    )
+    save("diagnosis")
+    click("cycleTrials")
+    page.locator(".trialItem[aria-pressed=true]").filter(
+        has_text="Storage.batt1"
+    ).wait_for()
+    click("cycleTrials")
+    with page.expect_response(
+        lambda r: r.url.endswith("/api")
+        and '"op":"diagnose"' in (r.request.post_data or "")
+    ) as scan:
+        page.select_option("#testGroup", "loads")
+    report = scan.value.json()["report"]
+    page.wait_for_selector(".trialItem")
+    assert report["group"] == "loads" and report["results"][0]["device"] == "Load.675c"
+    assert "Load.675c" in page.inner_text("#trialResult")
+    with page.expect_download() as download:
+        click("saveTrials")
+    assert json.loads(download.value.path().read_text(encoding="utf-8")) == report
+    assert page.get_attribute("body", "data-frame") == str(data["frame"]["version"])
+    click("fit")
+    click("layers")
+    page.uncheck("#reasons")
+    page.check("#reasons")
+    click("fit")
+    # 受控显示夹具，检查非默认相、缺测与同一母线同时高低压，不作为物理结果。
+    diagnostics = page.evaluate(
+        """async () => {
+      const {busAlert, minimumVoltage} = await import('/analysis.js');
+      const row = {status:{1:'低压',2:'高压',3:'缺测'},voltage:{1:0.93,2:1.11,3:null}};
+      const off = {status:{1:'失电',2:'断开'},voltage:{1:0,2:0}};
+      return [busAlert(row,[0.94,1.06]), minimumVoltage(row),
+              busAlert(off,[0.94,1.06]),busAlert({status:{1:'正常'},voltage:{1:1}},[0.94,1.06])];
+    }"""
+    )
+    mixed, minimum, off, normal = diagnostics
+    assert mixed["worst"]["phase"] == "B" and "1.06" in mixed["details"][1]
+    assert "缺测" in mixed["name"] and minimum == 0.93
+    assert "失电" in off["name"] and "断开" in off["name"] and normal is None
     page.mouse.move(700, 460)
     page.mouse.wheel(0, -540)
     page.mouse.down()
@@ -270,7 +343,8 @@ def verify(page, output, port):
     efficiency.locator("summary").click()
     efficiency.get_by_text("填入示例曲线").click()
     with page.expect_response(
-        lambda r: r.url.endswith("/api") and '"op":"model"' in (r.request.post_data or "")
+        lambda r: r.url.endswith("/api")
+        and '"op":"model"' in (r.request.post_data or "")
     ) as req:
         click("editModel")
     assert req.value.ok, req.value.text()
@@ -278,7 +352,12 @@ def verify(page, output, port):
     page.wait_for_selector(f'body[data-frame="{edited["frame"]["version"]}"]')
     params = edited["model"]["parameters"]["PVSystem.solar"]
     # 平台温度曲线外推后的最大直流为 1.728 pu，示例曲线的末点随之上取到 1.8。
-    assert params["efficiency_curve"] == [[0, 0.82], [0.3, 0.95], [0.9, 0.97], [1.8, 0.97]]
+    assert params["efficiency_curve"] == [
+        [0, 0.82],
+        [0.3, 0.95],
+        [0.9, 0.97],
+        [1.8, 0.97],
+    ]
     assert params["temperature_curve"] == [[0, 1.2], [25, 1.0], [75, 0.8], [100, 0.6]]
     # 重建模型从零时刻开始，天气回到默认值，需要重新设低辐照。
     path = low_sun()["readings"]["PVSystem.solar"]["pv"]
@@ -401,14 +480,14 @@ def verify(page, output, port):
     positions = page.evaluate(ANCHORS, request.value.json()["model"])
     x, y = positions["Load.studio_test"]
     assert 0 < x < page.viewport_size["width"] and 0 < y < page.viewport_size["height"]
-    page.locator("#design summary").click()
+    page.locator("#design>summary").click()
     page.locator('[data-field="kW"]').fill("70")
     save("model")
     with page.expect_response("**/api") as request:
         click("editModel")
     assert request.value.json()["model"]["devices"]["Load.studio_test"]["kw"] == 70
     page.wait_for_selector('[data-frame="3"]')
-    page.locator("#design summary").click()
+    page.locator("#design>summary").click()
     with page.expect_response("**/api") as request:
         click("baseModel")
     assert request.value.json()["model"]["sha"] == data["model"]["sha"]

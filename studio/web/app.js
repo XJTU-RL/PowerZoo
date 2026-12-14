@@ -2,7 +2,7 @@ import { weatherPlot } from "./weather.js";
 import { diagnostics, drawLoadCurve } from "./equipment.js";
 import { editor } from "./modeling.js";
 import { renderLineEditor } from "./line_editor.js";
-import { analysisPanel } from "./analysis.js";
+import { analysisPanel, incomingVoltage, minimumVoltage as minV } from "./analysis.js";
 import { playback } from "./replay.js";
 import { Schematic } from "./schematic.js";
 import { Scene, names, phases, category, displayKind, deviceStatus } from "./scene.js";
@@ -65,7 +65,7 @@ let csvDraft = {
   error: "",
 };
 let csvReport = null;
-let assets;
+let assets, diagnosisPanel;
 const scene = new Scene($("city"), $("motion"), hover, select);
 const schematic = new Schematic($("topoCard"), {
   onHover: (id) => scene.setHover(id),
@@ -83,12 +83,6 @@ function title(id) {
 }
 const firstP = (r) => r.powers?.[0]?.[0] ?? undefined;
 const peak = (r) => (r.currents_a?.length ? Math.max(...r.currents_a) : null);
-const minV = (r) =>
-  Object.values(r.voltage).length ? Math.min(...Object.values(r.voltage)) : null;
-const alertsFor = (r) =>
-  Object.entries(r.status)
-    .filter(([, v]) => v !== "正常")
-    .map(([n, v]) => phases[n] + v);
 const all = "Load.*";
 function brief(id, f = frame) {
   const r = f.readings[id];
@@ -102,7 +96,12 @@ function brief(id, f = frame) {
     if (!Number.isFinite(firstP(r)) || !Number.isFinite(r.powers?.[0]?.[1])) return "读数缺失";
     return num(firstP(r), 1) + " kW / " + num(r.powers[0][1], 1) + " kvar";
   }
-  if (r.voltage) return num(minV(r), 3) + " pu " + alertsFor(r).join(" ");
+  if (r.voltage) {
+    const alarm = scene.busAlerts.get(id);
+    if (!alarm) return "最低 " + num(minV(r), 3) + " pu";
+    const w = alarm.worst;
+    return alarm.name + (w ? ` · ${w.phase} ${w.actual} pu` : "");
+  }
   if (r.tap != null) return "Tap " + num(r.tap, 5);
   if (r.state != null) return r.state ? "已投入" : "已切除";
   if (r.soc != null) return percent(r.soc) + " · " + num(-firstP(r), 1) + " kW";
@@ -121,7 +120,7 @@ function hover(id, x, y) {
     " · " +
     id +
     "\n" +
-    brief(id) +
+    (scene.busAlerts.get(id)?.details.join("\n") || brief(id)) +
     (id.startsWith("Line.") ? "\n模型额定值未核实" : "");
   el.style.left = Math.max(0, Math.min(x + 14, innerWidth - el.offsetWidth - 8)) + "px";
   el.style.top = Math.max(0, Math.min(y + 16, innerHeight - el.offsetHeight - 8)) + "px";
@@ -222,6 +221,8 @@ async function run(op, args = {}) {
   }
 }
 function refresh(animate = true) {
+  if (page === "diagnosis") hide();
+  hover();
   scene.update(model, frame, animate);
   schematic.update(model, frame, key, scene.threshold);
   $("status").textContent = manual
@@ -306,17 +307,20 @@ async function openReplay(offline = false) {
 }
 function counts() {
   const ids = Object.keys(frame.readings);
-  const buses = ids.filter((id) => isBus(id) && alertsFor(frame.readings[id]).length);
+  const buses = [...scene.busAlerts.keys()];
   const over = ids.filter((id) => category(frame.readings[id], scene.threshold) === "over");
   const heavy = ids.filter((id) => category(frame.readings[id], scene.threshold) === "heavy");
   alerts = [...buses, ...over, ...heavy];
   $("issues").textContent =
     buses.length + " 母线异常  ·  " + heavy.length + " 重载 / " + over.length + " 超模型值";
   const t = Math.round(100 * scene.threshold);
+  $("busLimits").textContent = "相电压 " + model.limits.join("–") + " pu";
   $("normal").textContent = "<" + t + "%";
   $("heavy").textContent = t + "–100%";
 }
 function hide() {
+  if (page === "diagnosis") content.replaceChildren();
+  scene.impact = null;
   page = key = "";
   lineDraft = null;
   scene.draftLine = null;
@@ -387,12 +391,17 @@ function linePanel() {
 function show(which) {
   if (!frame) return;
   hover();
+  if (scene.impact) {
+    scene.impact = null;
+    scene.draw();
+  }
   const same = page === which;
   page = which;
   const labels = {
     list: "设备清单",
     layers: "专业分析与显示设置",
     issues: "告警设备",
+    diagnosis: key + " · 反事实诊断",
     compare: "工况对比",
     scale: "全网负荷",
     detail: key,
@@ -403,10 +412,21 @@ function show(which) {
   $("panelHead").querySelector("strong").textContent = labels[page];
   const scroll = same ? panel.scrollTop : 0;
   panel.hidden = false;
-  scene.panelFit(["loads", "sky", "scale", "compare", "line"].includes(which));
+  scene.panelFit(["loads", "sky", "scale", "compare", "line", "diagnosis"].includes(which));
   const views = {
     list: () => list(false),
     issues: () => list(true),
+    diagnosis: () =>
+      diagnosisPanel(content, scene, {
+        bus: key,
+        phase: scene.busAlerts.get(key)?.worst?.node ?? Object.keys(frame.readings[key].status)[0],
+        readings: frame.readings,
+        token,
+        version: frame.version,
+        sha: model.sha,
+        api,
+        esc,
+      }),
     layers,
     sky: climate,
     loads,
@@ -438,11 +458,18 @@ content.onclick = (e) => {
 function list(issues) {
   const ids = issues ? alerts : Object.keys(model.devices);
   content.innerHTML =
-    '<input id="find" type="search" placeholder="名称、类型、母线或设备 ID"><div id="results"></div>';
+    (issues ? '<p class="note">按母线计数，同一母线可有多相异常。点击查看逐相判据。</p>' : "") +
+    '<input id="find" type="search" placeholder="名称、设备 ID 或异常类型"><div id="results"></div>';
   const search = $("find");
   function filter() {
     const results = ids.filter((id) =>
-      [id, title(id), names[model.devices[id].kind], ...(model.devices[id].parents || [])]
+      [
+        id,
+        title(id),
+        names[model.devices[id].kind],
+        scene.busAlerts.get(id)?.name,
+        ...(model.devices[id].parents || []),
+      ]
         .join(" ")
         .toLowerCase()
         .includes(search.value.trim().toLowerCase()),
@@ -467,6 +494,7 @@ function layers() {
   content.innerHTML =
     Object.entries({
       names: "名称与运行状态",
+      reasons: "异常母线 · 相别与原因",
       flow: "有功流向",
       green: "街区与景观",
       phase: "分相电压 · pu",
@@ -1186,6 +1214,48 @@ function detail() {
         ? " · Δ 相对第 " + ref.version + " 帧"
         : "") +
     "</div>";
+  const alarm = scene.busAlerts.get(key);
+  if (alarm) {
+    html +=
+      '<section class="busReason"><strong>异常判据 · 相对中性点</strong>' +
+      alarm.details.map((reason) => "<p>" + esc(reason) + "</p>").join("");
+    if (alarm.worst) {
+      const { node, phase } = alarm.worst;
+      const incoming = incomingVoltage(key, node, model.devices, frame.readings);
+      if (incoming.length) {
+        html += "<strong>" + esc(phase) + " 相 · 来电侧对照</strong>";
+        for (const { other, line, value, status, delta } of incoming) {
+          html +=
+            '<button class="item" data-id="' +
+            esc(other) +
+            '"><span>' +
+            esc(other) +
+            " ↗</span><small>" +
+            num(value, 5) +
+            " pu · " +
+            esc(status) +
+            '</small></button><button class="item" data-id="' +
+            esc(line) +
+            '"><span>' +
+            esc(line) +
+            " ↗</span><small>本端 " +
+            (delta > 0 ? "+" : "") +
+            num(delta, 5) +
+            " pu</small></button>";
+        }
+        html +=
+          "<small>差值为本端减来电侧。仅比较同相、同基准的线路端点，不能据此判定故障根因。</small>";
+      }
+    }
+    html += "</section>";
+  }
+  if (
+    r.voltage &&
+    diagnosisPanel &&
+    !manual &&
+    Object.values(r.status).some((s) => ["低压", "高压", "正常"].includes(s))
+  )
+    html += '<button class="primary" id="diagnose">逐台试算 · 查看影响路径</button>';
   if (r.voltage)
     html +=
       voltages(r, old) +
@@ -1384,6 +1454,11 @@ function detail() {
     drawLoadCurve($("vloadCurveCanvas"), d.load_curve, r.variable_load?.hour ?? null);
   }
   $("locate").onclick = () => scene.focus(key);
+  if ($("diagnose"))
+    $("diagnose").onclick = () => {
+      scene.home();
+      show("diagnosis");
+    };
   if ($("adjustWeather")) $("adjustWeather").onclick = () => show("sky");
   if ($("native"))
     $("native").ontoggle = (e) => {
@@ -1427,6 +1502,7 @@ async function bootstrap() {
   const config = await (await fetch("/studio.json")).json();
   if (config.protocol !== 1) throw Error("Studio 协议不兼容");
   assets = config.assets;
+  if (config.diagnosis) diagnosisPanel = (await import("./diagnosis.js")).panel;
   $("network").replaceChildren(...config.networks.map((n) => new Option(n, n)));
   if (!config.networks.length) await openReplay(true);
   else await openCase("base");
