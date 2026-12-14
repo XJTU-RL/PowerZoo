@@ -215,7 +215,7 @@ def normalize_env(values, family):
     }
     if family == "vvc":
         aliases.update(pv_control="pv_control_enabled", pv="pv_control_enabled")
-    elif family == "smartgrid":
+    elif family == "der_vvc":
         aliases.update(pv_control="pv_control_enabled")
     if family in ("dsr", "district_dispatch"):
         aliases.update(v_min="voltage_min", v_max="voltage_max")
@@ -254,7 +254,7 @@ def normalize_env(values, family):
     if family == "vvc":
         for key, value in weights.items():
             result.setdefault(REWARD_ALIASES.get(key, key), value)
-    elif family == "smartgrid":
+    elif family == "der_vvc":
         result["reward_weights"] = deep_merge(weights, result.get("reward_weights", {}))
         for name, short in REWARD_ALIASES.items():
             if short in result:
@@ -292,13 +292,13 @@ def normalize_env(values, family):
             else device.get("action_num")
         )
         if family == "vvc" and group == "pv_systems":
-            raise ConfigError("VVC没有PV控制实现，请选择smartgrid")
-        if family in ("vvc", "smartgrid"):
+            raise ConfigError("VVC没有PV控制实现，请选择der_vvc")
+        if family in ("vvc", "der_vvc"):
             if short and action_num is not None:
                 result.setdefault(short, action_num)
             if group == "pv_systems" and "control_enabled" in device:
                 result.setdefault("pv_control_enabled", device["control_enabled"])
-    if family == "smartgrid":
+    if family == "der_vvc":
         # 仅在输入边界迁移旧嵌套设备格式，运行期只有四个真实动作字段。
         for name, target in (
             ("regulator", "reg_act_num"),
@@ -328,7 +328,7 @@ def normalize_env(values, family):
             elif device.get("control_enabled") is False or (
                 name == "capacitor" and device.get("action_num", 2) != 2
             ):
-                raise ConfigError("SmartGrid未实现关闭CRB或非二状态电容器")
+                raise ConfigError("DerVVC未实现关闭CRB或非二状态电容器")
     for key, value in (result.pop("constraint_overrides", None) or {}).items():
         result[aliases.get(key, key)] = value
     return result
@@ -338,9 +338,8 @@ def legacy_env_config(cls, values):
     """旧名称可迁移，未知字段和非法null同样报错，不再静默吞掉配置。"""
     families = {
         "VVCConfig": "vvc",
-        "SmartGridConfig": "smartgrid",
+        "DerVVCConfig": "der_vvc",
         "DSRConfig": "dsr",
-        "StackelbergConfig": "stackelberg",
         "DistrictDispatchConfig": "district_dispatch",
         "LFCConfig": "lfc",
 }

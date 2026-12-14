@@ -13,18 +13,16 @@ def test_package_registry_is_the_single_spec_mapping():
     assert ENV_REGISTRY is ENVIRONMENTS
     assert set(ENV_REGISTRY) == {
         "vvc",
-        "smartgrid",
+        "der_vvc",
         "dsr",
         "district_dispatch",
-        "stackelberg",
         "lfc",
         "cbess",
     }
-    assert ENV_REGISTRY["stackelberg"].interaction == "sequential"
 
 
 @pytest.mark.parametrize(
-    "case", ["vvc", "smartgrid", "dsr", "dsr_13bus", "district_dispatch"]
+    "case", ["vvc", "der_vvc", "dsr", "dsr_13bus", "district_dispatch"]
 )
 def test_actual_synchronous_environment_reset_and_native_transition(case):
     cfg = ConfigLoader().load("happo", case)
@@ -48,21 +46,5 @@ def test_actual_synchronous_environment_reset_and_native_transition(case):
         assert env.env.circuit.time_s == pytest.approx(
             start + env.env.config.data.step_seconds
         )
-    finally:
-        env.close()
-
-
-@pytest.mark.parametrize("case", ["stackelberg", "stackelberg_13bus"])
-def test_actual_sequential_reset_and_transition(case):
-    from envs.stackelberg.pricing_env import SequentialPricingEnv
-
-    env = SequentialPricingEnv(ConfigLoader().load("sequential_ppo", case).env_args)
-    try:
-        obs = env.reset(load_profile_idx=0)
-        followers = env.publish_price(0)
-        assert len(followers) == 2 and np.isfinite(obs).all()
-        _, utilities, done, info = env.respond([1, 2])
-        assert len(utilities) == 3 and np.isfinite(utilities).all()
-        assert not done and info["dss_converged"]
     finally:
         env.close()

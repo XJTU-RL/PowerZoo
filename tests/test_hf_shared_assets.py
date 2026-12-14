@@ -24,7 +24,7 @@ class SharedSpaceAssetsTests(unittest.TestCase):
         (demo / "requirements.txt").write_bytes(b"demo-requirements\n")
 
     def test_check_does_not_write_and_refresh_keeps_independent_copies(self):
-        self.assertEqual(len(synchronize(self.root)), 12)
+        self.assertEqual(len(synchronize(self.root)), 10)
         self.assertFalse((self.spaces / "powerzoo-zh").exists())
         synchronize(self.root, check=False)
         self.assertEqual(synchronize(self.root), [])

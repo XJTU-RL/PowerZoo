@@ -37,7 +37,7 @@ def replay_config(load, *, config_path, algo, env_name, overrides, split, baseli
         overrides=parsed,
     )
     family = loaded.main_args["env"]
-    if family not in ("vvc", "smartgrid", "district_dispatch", "dsr", "stackelberg"):
+    if family not in ("vvc", "der_vvc", "district_dispatch", "dsr"):
         raise ValueError(f"任务 {family} 尚未接入统一物理账本")
     if family != "vvc" and any(name in VVC_REFERENCES for name in baselines):
         raise ValueError("native 与 voltage_rule 仅适用于离散 VVC")

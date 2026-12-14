@@ -90,12 +90,12 @@ def test_divergence_penalty_validation():
         )
 
 
-def test_smartgrid_divergence_settles_lagrangian_multiplier():
+def test_der_vvc_divergence_settles_lagrangian_multiplier():
     """发散提前终止也要结算 CMDP 乘子：崩溃步 cost=1.0 计入均值更新。"""
-    from envs.smartgrid.base_env.env_config import SmartGridConfig
+    from envs.der_vvc.base_env.env_config import DerVVCConfig
 
-    cfg = ConfigLoader().load("happo", "smartgrid")
-    env = make_power_env("smartgrid", cfg.env_args, 0, 0)
+    cfg = ConfigLoader().load("happo", "der_vvc")
+    env = make_power_env("der_vvc", cfg.env_args, 0, 0)
     try:
         core = env.env
         assert core.lagrangian_updater is not None
@@ -111,7 +111,7 @@ def test_smartgrid_divergence_settles_lagrangian_multiplier():
 
 def test_episode_runner_marks_failed_snapshot_without_physics_read():
     """回放快照在物理失败步返回显式失败标记，不触碰失败会话的物理读取。"""
-    from envs.powergrid.episode_runner import DeviceEpisodeRunner
+    from envs.grid_common.episode_runner import DeviceEpisodeRunner
 
     class _Minimal(DeviceEpisodeRunner):
         def _make_core(self):  # pragma: no cover - 不触达

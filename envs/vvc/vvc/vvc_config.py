@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from typing import Optional
 import math
-from envs.powergrid.config import DataConfig, validate_operation
+from envs.grid_common.config import DataConfig, validate_operation
 
 
 @dataclass

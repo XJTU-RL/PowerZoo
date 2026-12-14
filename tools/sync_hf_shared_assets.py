@@ -11,7 +11,7 @@ from pathlib import Path
 
 DEMO_SPACES = tuple(
     f"powerzoo-{family}{suffix}"
-    for family in ("vvc", "smartgrid", "dsr", "stackelberg", "district-dispatch")
+    for family in ("vvc", "der-vvc", "dsr", "district-dispatch")
     for suffix in ("", "-zh")
 )
 

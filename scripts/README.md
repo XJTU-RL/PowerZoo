@@ -6,7 +6,7 @@
 
 | 脚本 | 用途 | 典型示例 |
 | :--- | :--- | :--- |
-| `train.py` | 公共 MARL 训练入口（覆盖六类电力环境，带能力预检与配置校验） | `python scripts/train.py --config configs/experiments/vvc_13bus_smoke.yaml --validate-config` |
+| `train.py` | 公共 MARL 训练入口（覆盖已注册的同步电力环境，带能力预检与配置校验） | `python scripts/train.py --config configs/experiments/vvc_13bus_smoke.yaml --validate-config` |
 | `train_centralized.py` | 集中式单智能体训练与重载入口（SB3 PPO/SAC/TD3、LDCPPO、CBESS） | `python scripts/train_centralized.py --config configs/experiments/cbess_ldcppo_quickstart.yaml` |
 | `eval.py` | 统一独立进程策略/基线回放与标准物理账本 CLI（导出 JSON/CSV，VVC 单回合检查点配对 hold 可加 `--sandbox` 导出沙盘回放） | `python scripts/eval.py --config configs/experiments/vvc_13bus_smoke.yaml --baseline hold --output <dir>` |
 | `vvc_case_library.py` | VVC 算例清单查询、上游原件核验与参考场景目录生成（IEEE 34/123） | `python scripts/vvc_case_library.py list` |
@@ -17,11 +17,11 @@
 | :--- | :--- |
 | `check_distribution_sandbox_browser.py` | 启动 `python -m envs.distribution_sandbox` 后，用 Playwright 与 Chrome 核验 13Bus、34Bus、天气、分类负荷与逐对象点选，`--output` 可保存截图 |
 | `check_runtime.py` | 跨平台最小基线自检（OpenDSS 双引擎、CUDA、带空格路径、spawn 多进程、可选 `--train --require-cuda`） |
-| `check_training.py` | 五类电力环境公共 CLI 短训练与恢复冒烟 |
+| `check_training.py` | 四类纯 OpenDSS 电力环境公共 CLI 短训练与恢复冒烟 |
 | `check_capabilities.py` | 环境与算法能力矩阵及预检拦截核验 |
 | `check_vvc.py` / `check_vvc_acceptance.py` / `check_vvc_case_library.py` | VVC 物理、五阶段验收契约与算例库验证 |
-| `check_smartgrid.py` / `generate_smartgrid_data.py` | SmartGrid 数据契约、原生与短训练验收 |
-| `check_dsr.py` / `check_district.py` / `check_pricing.py` | 故障恢复（DSR）、区域调度、顺序定价物理验收 |
+| `check_der_vvc.py` / `generate_der_vvc_data.py` | DerVVC 数据契约、原生与短训练验收 |
+| `check_dsr.py` / `check_district.py` | 故障恢复（DSR）、区域调度物理验收 |
 | `check_lfc.py` | LFC 环境配置校验及可选 MATLAB 联合仿真检查（`--matlab`） |
 | `replay_ieee34_vvc.py` | 生成或核对固定动作的 IEEE34 原生 VVC 参考轨迹（`run` / `check`，见 `docs/case-studies/vvc-ieee34/native-reference.md`） |
 

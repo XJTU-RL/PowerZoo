@@ -1,6 +1,6 @@
 """经典VVC任务：原生机械/Storage控制与独立电压、损耗、操作成本。"""
 
-from envs.powergrid.control_env import DeviceControlEnv
+from envs.grid_common.control_env import DeviceControlEnv
 from envs.vvc.vvc.vvc_config import VVCConfig
 
 

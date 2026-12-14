@@ -324,7 +324,7 @@ def plot_power_metrics() -> go.Figure:
 # Environment name translation mapping
 _ENV_ZH = {
 	"PowerZoo VVC": "PowerZoo VVC（电压无功控制）",
-	"SmartGrid": "SmartGrid（智能电网）",
+	"DerVVC": "DerVVC（智能电网）",
 	"Stackelberg": "Stackelberg（博弈环境）",
 	"DSR": "DSR（需求侧响应）",
 }
@@ -482,7 +482,7 @@ def build_app() -> gr.Blocks:
 							"""
 							**4 个环境**
 							- PowerZoo VVC（电压无功控制）
-							- SmartGrid（光伏集成）
+							- DerVVC（光伏集成）
 							- Stackelberg 博弈（市场）
 							- DSR（故障恢复）
 							"""

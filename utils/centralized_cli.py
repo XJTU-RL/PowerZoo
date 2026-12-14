@@ -5,7 +5,7 @@ from contextlib import suppress
 import json
 from pathlib import Path
 
-from envs.powergrid.adapters import CentralizedAdapter
+from envs.grid_common.adapters import CentralizedAdapter
 
 
 class SingleAgentAdapter(CentralizedAdapter):
@@ -178,10 +178,10 @@ def main(
     loader = ConfigLoader()
     cfg = loader.load(experiment=args.config)
     family = environment_family(cfg.main_args["env"])
-    if family not in ("vvc", "smartgrid", "district_dispatch", "dsr", "cbess") or (
+    if family not in ("vvc", "der_vvc", "district_dispatch", "dsr", "cbess") or (
         expected_family and family != expected_family
     ):
-        p.error("当前集中控制入口支持 VVC/SmartGrid/District/DSR/CBESS 任务")
+        p.error("当前集中控制入口支持 VVC/DerVVC/District/DSR/CBESS 任务")
     try:
         validate_backend(args.backend, family)
     except ValueError as exc:

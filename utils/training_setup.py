@@ -25,11 +25,11 @@ def prepare_run(config):
             config.history.setdefault(path, []).append(
                 {"source": "runtime seed selection", "value": value}
             )
-    if family in ("smartgrid", "vvc", "district_dispatch", "dsr", "stackelberg"):
+    if family in ("der_vvc", "vvc", "district_dispatch", "dsr"):
         data = config.env_args["data"]
         smartds_spec = config.env_args.get("smartds_series")
         if smartds_spec:
-            from envs.powergrid.smartds_source import DIGEST_KEYS, resolve_source
+            from envs.grid_common.smartds_source import DIGEST_KEYS, resolve_source
             from utils.external_cases import locate_entry, manifest_path
 
             source = resolve_source(
@@ -59,7 +59,7 @@ def prepare_run(config):
             dataset = RestorationDataset(FaultDataConfig(**data))
             _freeze_synthetic_dataset(config, data, dataset)
         else:
-            from envs.powergrid.scenario import DataConfig, prepare_dataset
+            from envs.grid_common.scenario import DataConfig, prepare_dataset
 
             dataset = prepare_dataset(
                 DataConfig(**data), config.env_args["max_episode_steps"]

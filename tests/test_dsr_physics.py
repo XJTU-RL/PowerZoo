@@ -11,7 +11,7 @@ import pytest
 from utils.config_pipeline import ConfigLoader
 from utils.config_validation import build_dataclass, environment_class
 from envs.dsr.core.dsr_core import DSRCoreEnv
-from envs.powergrid.topology import energized_phases, operating_graph
+from envs.grid_common.topology import energized_phases, operating_graph
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -232,7 +232,7 @@ def test_fault_manifest_is_frozen_and_unsupported_8500_is_not_advertised(tmp_pat
 
 
 def test_disabled_load_node_refs_do_not_change_observation_shape_or_phases():
-    from envs.powergrid.snapshot import assemble_snapshot
+    from envs.grid_common.snapshot import assemble_snapshot
 
     env = DSRCoreEnv(configuration("dsr_13bus"))
     try:
@@ -257,7 +257,7 @@ def test_disabled_load_node_refs_do_not_change_observation_shape_or_phases():
 
 def test_completely_inactive_network_has_no_fabricated_voltage(tmp_path):
     from envs.dsr.dsr_logger import DSRLogger
-    from envs.powergrid.snapshot import assemble_snapshot
+    from envs.grid_common.snapshot import assemble_snapshot
 
     model = tmp_path / "model"
     model.mkdir()
@@ -299,7 +299,7 @@ def test_completely_inactive_network_has_no_fabricated_voltage(tmp_path):
 
 
 def test_centralized_discrete_and_cooperative_frames_have_same_physics(core):
-    from envs.powergrid.adapters import CentralizedAdapter
+    from envs.grid_common.adapters import CentralizedAdapter
 
     other = DSRCoreEnv(configuration())
     central = CentralizedAdapter(other, action_space_type="discrete")
@@ -355,7 +355,7 @@ def test_reference_switch_transfer_opens_before_closing(tmp_path, monkeypatch):
 
 
 def test_recovery_uses_current_branch_frame_before_and_after_switch(core, monkeypatch):
-    from envs.powergrid import topology
+    from envs.grid_common import topology
 
     def unexpected(*args):
         pytest.fail("已采集的全量状态无需重新读取支路")

@@ -15,7 +15,7 @@
 | Indentation | 4 spaces (no tabs) | PEP 8 standard; 93% of codebase already uses 4 spaces |
 | Type hints | `from __future__ import annotations` + native syntax | Python 3.10+ style; less boilerplate than `typing` module |
 | Docstrings | Pure English, Google style | Academic project convention; open-source friendly |
-| Logging | Standard `logging.getLogger(__name__)` | Zero dependency; SmartGrid custom logger to be deprecated |
+| Logging | Standard `logging.getLogger(__name__)` | Zero dependency; DerVVC custom logger to be deprecated |
 | `super()` | Modern `super().__init__()` | Python 3+ standard; cleaner than `super(Class, self)` |
 | Env signatures | `(args: dict[str, Any], rank: int \| None = None)` | Unified interface across all 4 environments |
 | Imports | Absolute only, sorted by group | Project root-based; no relative imports |
@@ -204,7 +204,7 @@ def __init__(
 
 - `args`: Configuration dictionary containing all environment parameters.
 - `rank`: Worker index for parallel training (None for single-process).
-- SmartGrid's current `(env, config, rank)` signature must be refactored to accept `args` and perform internal decomposition.
+- DerVVC's current `(env, config, rank)` signature must be refactored to accept `args` and perform internal decomposition.
 
 ### 5.2 Required Methods
 
@@ -309,13 +309,13 @@ Placed after all imports, before any class/function definitions.
 | `logger.warning()` | Recoverable issues, fallbacks | `logger.warning(f"NaN detected in rewards, clipping")` |
 | `logger.error()` | Failures before re-raise | `logger.error(f"Failed to load DSS: {e}")` |
 
-### 7.3 SmartGrid Migration
+### 7.3 DerVVC Migration
 
-SmartGrid's custom `get_logger` / `log_training_step` / `setup_training_logger` will be:
+DerVVC's custom `get_logger` / `log_training_step` / `setup_training_logger` will be:
 - `get_logger` -> replaced by standard `logging.getLogger(__name__)`
 - `log_training_step` -> moved to `utils/` as a standalone function
 - `setup_training_logger` -> moved to `utils/` as a standalone function
-- `envs/smartgrid/logging/` module deprecated after migration
+- `envs/der_vvc/logging/` module deprecated after migration
 
 ---
 
@@ -368,7 +368,7 @@ loss = mse(pred, target)  # compute MSE loss
 | Module | Files | Method |
 |--------|-------|--------|
 | `algorithms/twots_vvc/` | All 8 files | `expand -t 4` |
-| `envs/smartgrid/base_env/` | `core_env.py`, `vvc_env.py` (partial) | Manual fix |
+| `envs/der_vvc/base_env/` | `core_env.py`, `vvc_env.py` (partial) | Manual fix |
 
 ### 9.2 Files Requiring Type Hint Addition
 
@@ -388,7 +388,7 @@ loss = mse(pred, target)  # compute MSE loss
 | Environment | Current Signature | Target Signature |
 |-------------|------------------|-----------------|
 | VVC | `(args, rank=None)` | `(args: dict[str, Any], rank: int \| None = None)` |
-| SmartGrid | `(env, config, rank=None)` | `(args: dict[str, Any], rank: int \| None = None)` |
+| DerVVC | `(env, config, rank=None)` | `(args: dict[str, Any], rank: int \| None = None)` |
 | Stackelberg | `(args: Dict[str, Any])` | `(args: dict[str, Any], rank: int \| None = None)` |
 | DSR | `(args: Dict[str, Any], rank=None)` | `(args: dict[str, Any], rank: int \| None = None)` |
 

@@ -213,7 +213,7 @@ def check_training(output, require_cuda):
         (p.parent for p in created if p.name == "actor_agent0.pt"),
         key=lambda p: p.stat().st_mtime_ns,
     )
-    from envs.powergrid.checkpoint import load_checkpoint
+    from envs.grid_common.checkpoint import load_checkpoint
     from envs.district_dispatch.render.engine.episode_runner import EpisodeRunner
 
     engine = load_checkpoint(checkpoint, expected_family="district_dispatch")
@@ -249,7 +249,7 @@ def check_training(output, require_cuda):
     )
     from utils.config_pipeline import ConfigLoader
     from utils.envs_tools import make_power_env
-    from envs.powergrid.adapters import CentralizedAdapter
+    from envs.grid_common.adapters import CentralizedAdapter
     from utils.centralized_cli import load_model
 
     cfg = ConfigLoader().load(experiment=model.with_suffix(".environment.yaml"))
@@ -275,7 +275,7 @@ def main():
     parser.add_argument("--train", action="store_true")
     parser.add_argument("--require-cuda", action="store_true")
     args = parser.parse_args()
-    from scripts.check_smartgrid import check_spawn
+    from scripts.check_der_vvc import check_spawn
 
     output = ROOT / "results/validation/district"
     output.mkdir(parents=True, exist_ok=True)

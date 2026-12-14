@@ -1,4 +1,4 @@
-"""VVC/SmartGrid公共集中式PPO入口，--config只选择任务与实验差异。"""
+"""VVC/DerVVC公共集中式PPO入口，--config只选择任务与实验差异。"""
 
 from pathlib import Path
 import sys

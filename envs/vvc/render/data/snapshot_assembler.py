@@ -1,6 +1,6 @@
 """VVC快照直接使用任务的公共物理帧；旧DSS-only构造不足以确定dt。"""
 
-from envs.powergrid.snapshot import assemble_snapshot
+from envs.grid_common.snapshot import assemble_snapshot
 
 
 class SnapshotAssembler:

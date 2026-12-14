@@ -58,7 +58,7 @@ VVC 与 CLI 检查使用临时复制的 `node_systems/13Bus` 及其自带负荷�
 3. DSS `compile` 命令未引用文件路径，含空格的目录无法正常加载；补充引号。
 4. IEEE13 主 DSS 引用了仓库缺失的母线坐标文件，真实编译报错；从标准算例恢复，
    来源记录在 `node_systems/13Bus/README.md`。
-5. SmartGrid 无条件导入 Unix 专用 `fcntl`，导致 Windows 配置模块也不能导入；
+5. DerVVC 无条件导入 Unix 专用 `fcntl`，导致 Windows 配置模块也不能导入；
    改用 `filelock` 原生跨平台锁，并验证另一进程持锁时不会越过锁写文件。
 6. DSS worker 输入文件未及时关闭；全局训练诊断对象还会重新打开上次已关闭的日志。
    分别修复文件生命周期与 writer 引用，连续 CPU/CUDA 训练及临时目录清理已通过。
@@ -70,9 +70,9 @@ VVC 与 CLI 检查使用临时复制的 `node_systems/13Bus` 及其自带负荷�
 - 原主目录仍保留 `main` 的 clone 状态；当前使用上面的修复 worktree。
   在 Windows 文件名修复合入 `main` 之前，从旧 `main` 新建 worktree 仍会遇到检出错误。
   分支流程见 `docs/development.md`。
-- SmartGrid 的 episode 生成器要求 `month_*_0000_to_2359.csv`、
+- DerVVC 的 episode 生成器要求 `month_*_0000_to_2359.csv`、
   `irrad_*_0500_to_1659.csv` 和 `temperature_*_0500_to_1659.csv`；
-  仓库自带的旧 `LoadShape` 文件不等于这套输入。完整 SmartGrid 训练尚未验收。
+  仓库自带的旧 `LoadShape` 文件不等于这套输入。完整 DerVVC 训练尚未验收。
 - 单智能体旧底层环境与新版 `LoadProfile`、`Circuits` 构造参数不一致，
   需要下一阶段修复接口与路径；本次未将其描述为已可训练。
 - `useS=True` 的 CuPy 敏感度路径未安装和验收；基线使用 `useS=False`。

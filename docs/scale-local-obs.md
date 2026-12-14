@@ -69,7 +69,7 @@ solve 126 ms + probe 113 ms + read 116 ms + 观测/奖励/日志 597 ms
 
 ## 4. 局部 actor 观测与集中 critic（CTDE）
 
-- `observation_mode: global|local`（vvc/smartgrid 配置，默认 global=旧行为
+- `observation_mode: global|local`（vvc/der_vvc 配置，默认 global=旧行为
   逐字节不变）：local 模式下 **actor 观测=每智能体局部向量**，集中 critic
   的共享状态保持全网 `wrap_obs`（`share_observation_space` 与
   `observation_space` 解耦）；观测投影（`observation_neighborhood`）仍作用于
@@ -109,7 +109,7 @@ solve 126 ms + probe 113 ms + read 116 ms + 观测/奖励/日志 597 ms
 
 命令：
 ```bash
-python scripts/train.py --config configs/experiments/smartgrid_p4udt4_local_smoke.yaml \
+python scripts/train.py --config configs/experiments/der_vvc_p4udt4_local_smoke.yaml \
   --set algo.share_param=group --set device.cuda=false
 ```
 
@@ -152,18 +152,18 @@ InvControl 停用 1 个。**该短训练仅为链路验收，不构成收敛或�
 
 | 文件 | 内容 |
 | --- | --- |
-| `envs/powergrid/session.py` | 分段计时埋点；结构缓存（含编译期副作用重放）；`read_state(light)` 精简读取 |
-| `envs/powergrid/control_env.py` | `light_state_read`/`observation_mode` 参数；局部观测（`agent_local_observation`/邻域/schema/dim）；info 支路统计可空 |
-| `envs/powergrid/adapters.py` | CTDE 解耦：actor 局部观测/critic 全局状态；观测空间按模式 |
-| `envs/powergrid/episode_runner.py` | 回放层局部观测同步 |
-| `envs/powergrid/state.py` | light 模式 branches=None 的平衡校验显式 None |
-| `envs/vvc/vvc/vvc_config.py`、`envs/smartgrid/base_env/env_config.py`、两 runtime_env | 新配置字段透传 |
+| `envs/grid_common/session.py` | 分段计时埋点；结构缓存（含编译期副作用重放）；`read_state(light)` 精简读取 |
+| `envs/grid_common/control_env.py` | `light_state_read`/`observation_mode` 参数；局部观测（`agent_local_observation`/邻域/schema/dim）；info 支路统计可空 |
+| `envs/grid_common/adapters.py` | CTDE 解耦：actor 局部观测/critic 全局状态；观测空间按模式 |
+| `envs/grid_common/episode_runner.py` | 回放层局部观测同步 |
+| `envs/grid_common/state.py` | light 模式 branches=None 的平衡校验显式 None |
+| `envs/vvc/vvc/vvc_config.py`、`envs/der_vvc/base_env/env_config.py`、两 runtime_env | 新配置字段透传 |
 | `runners/on_policy_base_runner.py` | `share_param=group` 分组共享；混合空间异构 buffer 判定；avail 逐 agent 提取修复 |
 | `utils/config_pipeline.py` | share_param 的 group 枚举放行 |
 | `utils/external_cases.py` | SMART-DS 第三条派生补丁（compile 期全年求解注释） |
 | `scripts/benchmark_scale.py` | 分算例分阶段基准（新增 light 变体 preset） |
 | `configs/systems/SMARTDS_RDT1534.yaml`、`_registry.yaml` | rdt1534 系统登记 |
-| `configs/experiments/smartgrid_p4udt4_local_smoke.yaml` | 局部观测+分组共享冒烟实验 |
+| `configs/experiments/der_vvc_p4udt4_local_smoke.yaml` | 局部观测+分组共享冒烟实验 |
 | `tests/test_scale_optimizations.py`、`tests/test_local_observation.py` | 等价性与信息边界测试 |
 | `docs/scale-local-obs.md` | 本文档 |
 

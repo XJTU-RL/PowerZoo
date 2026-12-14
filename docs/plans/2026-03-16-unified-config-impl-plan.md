@@ -38,13 +38,13 @@
 | `configs/systems/34Bus.yaml` | Add `display.load_noise`, `display.show_node_labels` |
 | `configs/systems/34Bus_PV.yaml` | Add `pv_plans` metadata section |
 | `configs/systems/_registry.yaml` | Remove PV variant entries, simplify |
-| `configs/envs_cfgs/smartgrid.yaml` | Change `system_ref: 34Bus_PV`, add `pv_plan: aggressive`, remove `environment_specific.system_name` duplication |
+| `configs/envs_cfgs/der_vvc.yaml` | Change `system_ref: 34Bus_PV`, add `pv_plan: aggressive`, remove `environment_specific.system_name` duplication |
 | `configs/envs_cfgs/vvc.yaml` | Already has `system_ref: 13Bus` — OK |
-| `envs/smartgrid/base_env/env_config.py` | Add `SmartGridConfig.from_env_args()`, `pv_plan` field; delete `PRESET_CONFIGS` |
-| `envs/smartgrid/base_env/env.py` | Constructor accepts `SmartGridConfig`; use `resolve_system_path()` |
-| `envs/smartgrid/base_env/vvc_env.py` | Constructor accepts `SmartGridConfig` instead of raw dict |
-| `envs/smartgrid/base_env/env_register.py` | Remove `config_loader` import; `make_base_env` accepts `SmartGridConfig` |
-| `envs/smartgrid/circuit_system/circuit.py` | Add `pv_plan` parameter to `__init__` and `_create_temp_compile_file` |
+| `envs/der_vvc/base_env/env_config.py` | Add `DerVVCConfig.from_env_args()`, `pv_plan` field; delete `PRESET_CONFIGS` |
+| `envs/der_vvc/base_env/env.py` | Constructor accepts `DerVVCConfig`; use `resolve_system_path()` |
+| `envs/der_vvc/base_env/vvc_env.py` | Constructor accepts `DerVVCConfig` instead of raw dict |
+| `envs/der_vvc/base_env/env_register.py` | Remove `config_loader` import; `make_base_env` accepts `DerVVCConfig` |
+| `envs/der_vvc/circuit_system/circuit.py` | Add `pv_plan` parameter to `__init__` and `_create_temp_compile_file` |
 | `envs/dsr/core/config.py` | Add `DSRConfig.from_env_args()` |
 | `envs/dsr/dsr_env.py` | Constructor accepts `DSRConfig`; delete `_parse_config()` |
 | `envs/stackelberg/stackelberg_vvc_env.py` | Constructor accepts `StackelbergConfig`; delete `_parse_config()` |
@@ -54,7 +54,7 @@
 ### Deleted Files
 | File | Reason |
 |------|--------|
-| `envs/smartgrid/base_env/config_loader.py` | Replaced by unified_config_loader |
+| `envs/der_vvc/base_env/config_loader.py` | Replaced by unified_config_loader |
 | `configs/systems/34Bus_PV_Aggressive.yaml` | Merged into 34Bus_PV + pv_plan |
 | `configs/systems/34Bus_PV_Conservative.yaml` | Same |
 | `configs/systems/34Bus_PV_Optimized.yaml` | Same |
@@ -367,7 +367,7 @@ ln -s pv_plans/aggressive.dss pv_systems_base.dss
 Run: `ls -la node_systems/34Bus_PV/pv_systems_base.dss`
 Expected: symlink → pv_plans/aggressive.dss
 
-- [ ] **Step 5: Update smartgrid.yaml**
+- [ ] **Step 5: Update der_vvc.yaml**
 
 Change `system_ref: 34Bus_PV_Aggressive` to `system_ref: 34Bus_PV` and add `pv_plan: aggressive`.
 Change `environment_specific.system_name` to `34Bus_PV`.
@@ -400,19 +400,19 @@ rm -f node_systems/34Bus_PV/pv_systems_base.dss.bak
 
 ```bash
 git add node_systems/34Bus_PV/pv_plans/ node_systems/34Bus_PV/pv_systems_base.dss
-git add configs/envs_cfgs/smartgrid.yaml configs/systems/ .gitignore
+git add configs/envs_cfgs/der_vvc.yaml configs/systems/ .gitignore
 git rm -r --cached node_systems/34Bus_PV_Aggressive/ node_systems/34Bus_PV_Conservative/ node_systems/34Bus_PV_Optimized/ 2>/dev/null || true
 git commit -m "refactor: consolidate 34Bus PV variants into pv_plans/ directory"
 ```
 
 ---
 
-## Phase 1: SmartGrid Migration
+## Phase 1: DerVVC Migration
 
-### Task 1.1: Add `SmartGridConfig.from_env_args()` and `pv_plan` field
+### Task 1.1: Add `DerVVCConfig.from_env_args()` and `pv_plan` field
 
 **Files:**
-- Modify: `envs/smartgrid/base_env/env_config.py`
+- Modify: `envs/der_vvc/base_env/env_config.py`
 - Test: `tests/test_unified_config.py`
 
 - [ ] **Step 1: Write failing test**
@@ -420,11 +420,11 @@ git commit -m "refactor: consolidate 34Bus PV variants into pv_plans/ directory"
 Append to `tests/test_unified_config.py`:
 
 ```python
-class TestSmartGridConfigFromEnvArgs:
-    """Test SmartGridConfig.from_env_args()"""
+class TestDerVVCConfigFromEnvArgs:
+    """Test DerVVCConfig.from_env_args()"""
 
     def test_basic_fields(self):
-        from envs.smartgrid.base_env.env_config import SmartGridConfig
+        from envs.der_vvc.base_env.env_config import DerVVCConfig
         env_args = {
             'system_name': '34Bus_PV',
             'dss_file': 'ieee34Mod1_duty.dss',
@@ -432,13 +432,13 @@ class TestSmartGridConfigFromEnvArgs:
             'seed': 42,
             'pv_plan': 'aggressive',
         }
-        config = SmartGridConfig.from_env_args(env_args)
+        config = DerVVCConfig.from_env_args(env_args)
         assert config.system_name == '34Bus_PV'
         assert config.max_episode_steps == 360
         assert config.pv_plan == 'aggressive'
 
     def test_device_config_from_env_specific(self):
-        from envs.smartgrid.base_env.env_config import SmartGridConfig
+        from envs.der_vvc.base_env.env_config import DerVVCConfig
         env_args = {
             'env_specific_config': {
                 'devices': {
@@ -451,39 +451,39 @@ class TestSmartGridConfigFromEnvArgs:
                 },
             },
         }
-        config = SmartGridConfig.from_env_args(env_args)
+        config = DerVVCConfig.from_env_args(env_args)
         assert config.battery.is_continuous
         assert config.pv.control_enabled
         assert config.reward_weights.power_loss == 0.4
 
     def test_unknown_keys_ignored(self):
-        from envs.smartgrid.base_env.env_config import SmartGridConfig
+        from envs.der_vvc.base_env.env_config import DerVVCConfig
         env_args = {'totally_unknown_key': 'should_not_crash'}
-        config = SmartGridConfig.from_env_args(env_args)
+        config = DerVVCConfig.from_env_args(env_args)
         assert not hasattr(config, 'totally_unknown_key')
 
     def test_defaults_used_when_empty(self):
-        from envs.smartgrid.base_env.env_config import SmartGridConfig
-        config = SmartGridConfig.from_env_args({})
-        assert config.max_episode_steps == 360  # SmartGridConfig default
+        from envs.der_vvc.base_env.env_config import DerVVCConfig
+        config = DerVVCConfig.from_env_args({})
+        assert config.max_episode_steps == 360  # DerVVCConfig default
         assert config.pv_plan is None
 ```
 
 - [ ] **Step 2: Run test — verify failure**
 
-Run: `cd /home/zhengxiaodong/exps/PowerZoo && python -m pytest tests/test_unified_config.py::TestSmartGridConfigFromEnvArgs -v --tb=short 2>&1 | tail -15`
-Expected: FAIL — `SmartGridConfig.from_env_args` not found
+Run: `cd /home/zhengxiaodong/exps/PowerZoo && python -m pytest tests/test_unified_config.py::TestDerVVCConfigFromEnvArgs -v --tb=short 2>&1 | tail -15`
+Expected: FAIL — `DerVVCConfig.from_env_args` not found
 
-- [ ] **Step 3: Add `pv_plan` field and `from_env_args` to SmartGridConfig**
+- [ ] **Step 3: Add `pv_plan` field and `from_env_args` to DerVVCConfig**
 
-Read `envs/smartgrid/base_env/env_config.py` fully. Then:
+Read `envs/der_vvc/base_env/env_config.py` fully. Then:
 
 1. Add `pv_plan: Optional[str] = None` field after `worker_idx`
 2. Add `from_env_args` classmethod:
 
 ```python
 @classmethod
-def from_env_args(cls, env_args: dict) -> 'SmartGridConfig':
+def from_env_args(cls, env_args: dict) -> 'DerVVCConfig':
     """从 unified_config_loader 的 env_args 构建配置
 
     替代原有的 ConfigLoader.get_config()。
@@ -550,14 +550,14 @@ def from_env_args(cls, env_args: dict) -> 'SmartGridConfig':
 
 - [ ] **Step 4: Run test — verify pass**
 
-Run: `cd /home/zhengxiaodong/exps/PowerZoo && python -m pytest tests/test_unified_config.py::TestSmartGridConfigFromEnvArgs -v --tb=short`
+Run: `cd /home/zhengxiaodong/exps/PowerZoo && python -m pytest tests/test_unified_config.py::TestDerVVCConfigFromEnvArgs -v --tb=short`
 Expected: 4 PASS
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add envs/smartgrid/base_env/env_config.py tests/test_unified_config.py
-git commit -m "feat: add SmartGridConfig.from_env_args() and pv_plan field"
+git add envs/der_vvc/base_env/env_config.py tests/test_unified_config.py
+git commit -m "feat: add DerVVCConfig.from_env_args() and pv_plan field"
 ```
 
 ---
@@ -565,7 +565,7 @@ git commit -m "feat: add SmartGridConfig.from_env_args() and pv_plan field"
 ### Task 1.2: Add pv_plan to Circuits class
 
 **Files:**
-- Modify: `envs/smartgrid/circuit_system/circuit.py:49-53, 225-242`
+- Modify: `envs/der_vvc/circuit_system/circuit.py:49-53, 225-242`
 - Test: `tests/test_unified_config.py`
 
 - [ ] **Step 1: Write failing test**
@@ -577,7 +577,7 @@ class TestCircuitPvPlan:
     """Test pv_plan injection into Circuits"""
 
     def test_circuits_accepts_pv_plan(self):
-        from envs.smartgrid.circuit_system.circuit import Circuits
+        from envs.der_vvc.circuit_system.circuit import Circuits
         import inspect
         sig = inspect.signature(Circuits.__init__)
         assert 'pv_plan' in sig.parameters
@@ -597,7 +597,7 @@ class TestCircuitPvPlan:
         original_cwd = os.getcwd()
         os.chdir(str(dss_dir))
         try:
-            from envs.smartgrid.circuit_system.circuit import Circuits
+            from envs.der_vvc.circuit_system.circuit import Circuits
             c = object.__new__(Circuits)
             c.worker_idx = None
             c.pv_plan = "aggressive"
@@ -618,7 +618,7 @@ Expected: FAIL
 
 - [ ] **Step 3: Add pv_plan to Circuits.__init__**
 
-In `envs/smartgrid/circuit_system/circuit.py:49-53`, add `pv_plan=None` parameter.
+In `envs/der_vvc/circuit_system/circuit.py:49-53`, add `pv_plan=None` parameter.
 After `self.worker_idx = worker_idx` add:
 ```python
 self.pv_plan = pv_plan
@@ -626,7 +626,7 @@ self.pv_plan = pv_plan
 
 - [ ] **Step 4: Modify _create_temp_compile_file PV loading logic**
 
-In `envs/smartgrid/circuit_system/circuit.py:236-238`, replace:
+In `envs/der_vvc/circuit_system/circuit.py:236-238`, replace:
 
 ```python
 if not pv_has_system_def and os.path.exists("pv_systems_base.dss"):
@@ -660,24 +660,24 @@ Expected: 2 PASS
 - [ ] **Step 6: Commit**
 
 ```bash
-git add envs/smartgrid/circuit_system/circuit.py tests/test_unified_config.py
+git add envs/der_vvc/circuit_system/circuit.py tests/test_unified_config.py
 git commit -m "feat: add pv_plan parameter to Circuits for config-driven PV scheme selection"
 ```
 
 ---
 
-### Task 1.3: Rewire SmartGrid env.py to accept SmartGridConfig
+### Task 1.3: Rewire DerVVC env.py to accept DerVVCConfig
 
 **Files:**
-- Modify: `envs/smartgrid/base_env/env.py`
-- Modify: `envs/smartgrid/base_env/env_register.py`
-- Modify: `envs/smartgrid/base_env/vvc_env.py`
+- Modify: `envs/der_vvc/base_env/env.py`
+- Modify: `envs/der_vvc/base_env/env_register.py`
+- Modify: `envs/der_vvc/base_env/vvc_env.py`
 
-This is the biggest single task. The goal: `Env.__init__` takes `SmartGridConfig` + `worker_idx` instead of `(info, dss_act, mode, worker_idx)`.
+This is the biggest single task. The goal: `Env.__init__` takes `DerVVCConfig` + `worker_idx` instead of `(info, dss_act, mode, worker_idx)`.
 
 - [ ] **Step 1: Read current Env.__init__ to map all info dict field usage**
 
-Read `envs/smartgrid/base_env/env.py` lines 180-270 to see every `info[...]` and `info.get(...)` call.
+Read `envs/der_vvc/base_env/env.py` lines 180-270 to see every `info[...]` and `info.get(...)` call.
 
 - [ ] **Step 2: Modify Env.__init__ signature**
 
@@ -692,9 +692,9 @@ def __init__(self, config_or_info, dss_act=False, mode='single', worker_idx=None
 
 At the top of `__init__`, add adapter logic:
 ```python
-# Support both SmartGridConfig and legacy dict
-from envs.smartgrid.base_env.env_config import SmartGridConfig
-if isinstance(config_or_info, SmartGridConfig):
+# Support both DerVVCConfig and legacy dict
+from envs.der_vvc.base_env.env_config import DerVVCConfig
+if isinstance(config_or_info, DerVVCConfig):
     config = config_or_info
     info = config.to_info_dict()
     dss_act = config.dss_act
@@ -721,19 +721,19 @@ self.circuit = Circuits(
 
 - [ ] **Step 3: Update env_register.py — remove config_loader import**
 
-In `envs/smartgrid/base_env/env_register.py`, change the `make_base_env` function to accept optional `SmartGridConfig`:
+In `envs/der_vvc/base_env/env_register.py`, change the `make_base_env` function to accept optional `DerVVCConfig`:
 
 ```python
 def make_base_env(env_name_or_config, dss_act=False, worker_idx=None, config_dict=None):
     """创建基础环境
 
     支持两种调用方式:
-    1. make_base_env(config: SmartGridConfig, worker_idx=rank)  # 新方式
+    1. make_base_env(config: DerVVCConfig, worker_idx=rank)  # 新方式
     2. make_base_env(env_name, dss_act, worker_idx, config_dict)  # 旧方式
     """
-    from envs.smartgrid.base_env.env_config import SmartGridConfig
+    from envs.der_vvc.base_env.env_config import DerVVCConfig
 
-    if isinstance(env_name_or_config, SmartGridConfig):
+    if isinstance(env_name_or_config, DerVVCConfig):
         config = env_name_or_config
         # ... create Env from config ...
     else:
@@ -744,26 +744,26 @@ def make_base_env(env_name_or_config, dss_act=False, worker_idx=None, config_dic
 
 Remove the import of `config_loader`:
 ```python
-# DELETE: from envs.smartgrid.base_env.config_loader import load_config, get_env_config
+# DELETE: from envs.der_vvc.base_env.config_loader import load_config, get_env_config
 ```
 
 - [ ] **Step 4: Update vvc_env.py wrapper**
 
-Change `VVCEnv.__init__` in `envs/smartgrid/base_env/vvc_env.py` to accept SmartGridConfig:
+Change `VVCEnv.__init__` in `envs/der_vvc/base_env/vvc_env.py` to accept DerVVCConfig:
 
 Read the file first, then change the constructor to store `config` instead of `env_args` dict for the fields it needs (`useS`, `use_render`, `record_node`, etc.).
 
-- [ ] **Step 5: Update envs_tools.py SmartGrid branch**
+- [ ] **Step 5: Update envs_tools.py DerVVC branch**
 
-In `utils/envs_tools.py`, change the smartgrid branch in `make_train_env`:
+In `utils/envs_tools.py`, change the der_vvc branch in `make_train_env`:
 
 ```python
-elif env_name == "smartgrid":
-    from envs.smartgrid.base_env.env_config import SmartGridConfig
-    from envs.smartgrid.base_env.vvc_env import VVCEnv
-    from envs.smartgrid.base_env.env_register import make_base_env
+elif env_name == "der_vvc":
+    from envs.der_vvc.base_env.env_config import DerVVCConfig
+    from envs.der_vvc.base_env.vvc_env import VVCEnv
+    from envs.der_vvc.base_env.env_register import make_base_env
 
-    config = SmartGridConfig.from_env_args(env_args)
+    config = DerVVCConfig.from_env_args(env_args)
     config.worker_idx = rank
     base_env = make_base_env(config, worker_idx=rank)
     env = VVCEnv(base_env, config, rank)
@@ -771,30 +771,30 @@ elif env_name == "smartgrid":
 
 Do the same for `make_eval_env` and `make_render_env`.
 
-- [ ] **Step 6: Run SmartGrid tests**
+- [ ] **Step 6: Run DerVVC tests**
 
-Run: `cd /home/zhengxiaodong/exps/PowerZoo && python -m pytest tests/envs/smartgrid/ -v --tb=short 2>&1 | tail -30`
+Run: `cd /home/zhengxiaodong/exps/PowerZoo && python -m pytest tests/envs/der_vvc/ -v --tb=short 2>&1 | tail -30`
 Expected: All existing tests pass
 
 - [ ] **Step 7: Commit**
 
 ```bash
-git add envs/smartgrid/base_env/env.py envs/smartgrid/base_env/env_register.py
-git add envs/smartgrid/base_env/vvc_env.py utils/envs_tools.py
-git commit -m "refactor: SmartGrid accepts SmartGridConfig, remove config_loader dependency"
+git add envs/der_vvc/base_env/env.py envs/der_vvc/base_env/env_register.py
+git add envs/der_vvc/base_env/vvc_env.py utils/envs_tools.py
+git commit -m "refactor: DerVVC accepts DerVVCConfig, remove config_loader dependency"
 ```
 
 ---
 
-### Task 1.4: Delete SmartGrid config_loader.py and PRESET_CONFIGS
+### Task 1.4: Delete DerVVC config_loader.py and PRESET_CONFIGS
 
 **Files:**
-- Delete: `envs/smartgrid/base_env/config_loader.py`
-- Modify: `envs/smartgrid/base_env/env_config.py` (remove PRESET_CONFIGS)
+- Delete: `envs/der_vvc/base_env/config_loader.py`
+- Modify: `envs/der_vvc/base_env/env_config.py` (remove PRESET_CONFIGS)
 
 - [ ] **Step 1: Grep for all references to config_loader**
 
-Run: `cd /home/zhengxiaodong/exps/PowerZoo && grep -r "config_loader" envs/smartgrid/ --include="*.py" -l`
+Run: `cd /home/zhengxiaodong/exps/PowerZoo && grep -r "config_loader" envs/der_vvc/ --include="*.py" -l`
 Expected: list of files. All should have been updated in Task 1.3.
 
 - [ ] **Step 2: Grep for PRESET_CONFIGS references**
@@ -805,23 +805,23 @@ Expected: only `env_config.py`. If others found, update them first.
 - [ ] **Step 3: Delete config_loader.py**
 
 ```bash
-git rm envs/smartgrid/base_env/config_loader.py
+git rm envs/der_vvc/base_env/config_loader.py
 ```
 
 - [ ] **Step 4: Remove PRESET_CONFIGS from env_config.py**
 
-Read `envs/smartgrid/base_env/env_config.py` to find the PRESET_CONFIGS section and `get_preset()` function. Delete both.
+Read `envs/der_vvc/base_env/env_config.py` to find the PRESET_CONFIGS section and `get_preset()` function. Delete both.
 
-- [ ] **Step 5: Run SmartGrid tests again**
+- [ ] **Step 5: Run DerVVC tests again**
 
-Run: `cd /home/zhengxiaodong/exps/PowerZoo && python -m pytest tests/envs/smartgrid/ -v --tb=short 2>&1 | tail -20`
+Run: `cd /home/zhengxiaodong/exps/PowerZoo && python -m pytest tests/envs/der_vvc/ -v --tb=short 2>&1 | tail -20`
 Expected: All pass
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add envs/smartgrid/base_env/env_config.py
-git commit -m "refactor: delete SmartGrid config_loader.py and PRESET_CONFIGS"
+git add envs/der_vvc/base_env/env_config.py
+git commit -m "refactor: delete DerVVC config_loader.py and PRESET_CONFIGS"
 ```
 
 ---
@@ -1456,11 +1456,11 @@ import pytest
 from utils.configs_tools import get_defaults_yaml_args
 
 
-class TestSmartGridPipeline:
+class TestDerVVCPipeline:
     def test_yaml_to_config_to_env(self):
-        algo_args, env_args = get_defaults_yaml_args('happo', 'smartgrid')
-        from envs.smartgrid.base_env.env_config import SmartGridConfig
-        config = SmartGridConfig.from_env_args(env_args)
+        algo_args, env_args = get_defaults_yaml_args('happo', 'der_vvc')
+        from envs.der_vvc.base_env.env_config import DerVVCConfig
+        config = DerVVCConfig.from_env_args(env_args)
         assert config.system_name == '34Bus_PV'
         assert config.pv_plan == 'aggressive'
 

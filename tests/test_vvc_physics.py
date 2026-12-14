@@ -7,7 +7,7 @@ import json
 import numpy as np
 import pytest
 
-from envs.powergrid.config import DataConfig
+from envs.grid_common.config import DataConfig
 from envs.vvc.runtime_env import Env
 from envs.vvc.vvc.vvc_config import VVCConfig
 from utils.config_pipeline import ConfigLoader
@@ -128,9 +128,9 @@ def test_classic_reward_uses_actual_tap_steps_and_terminal_energy():
         env.close()
 
 
-def test_vvc_and_smartgrid_share_transition_without_task_inheritance(tmp_path):
-    from envs.smartgrid.base_env.env_config import SmartGridConfig
-    from envs.smartgrid.base_env.runtime_env import Env as SmartGrid
+def test_vvc_and_der_vvc_share_transition_without_task_inheritance(tmp_path):
+    from envs.der_vvc.base_env.env_config import DerVVCConfig
+    from envs.der_vvc.base_env.runtime_env import Env as DerVVC
     from utils.physics_manifest import validate_checkpoint
 
     data = DataConfig(step_seconds=60, noise=0)
@@ -143,9 +143,9 @@ def test_vvc_and_smartgrid_share_transition_without_task_inheritance(tmp_path):
             overlays=["pv_plans/aggressive.dss"],
         ),
     )
-    smart = SmartGrid(
+    smart = DerVVC(
         str(ROOT),
-        SmartGridConfig(
+        DerVVCConfig(
             max_episode_steps=24,
             data=data,
             pv_plan="aggressive",
@@ -154,7 +154,7 @@ def test_vvc_and_smartgrid_share_transition_without_task_inheritance(tmp_path):
         ),
     )
     try:
-        assert not isinstance(vvc, SmartGrid)
+        assert not isinstance(vvc, DerVVC)
         vvc.reset(load_profile_idx=0)
         smart.reset(load_profile_idx=0)
         action = hold(vvc)
@@ -182,7 +182,7 @@ def test_vvc_and_smartgrid_share_transition_without_task_inheritance(tmp_path):
 
 
 def test_vvc_centralized_and_multiagent_have_same_physics_and_team_reward():
-    from envs.powergrid.adapters import CentralizedAdapter, DeviceMARLAdapter
+    from envs.grid_common.adapters import CentralizedAdapter, DeviceMARLAdapter
 
     a, b = make_core(), make_core()
     single, multi = CentralizedAdapter(a), DeviceMARLAdapter(b)
@@ -273,7 +273,7 @@ def test_shared_snapshots_and_vvc_active_power_chart_preserve_units():
 
 
 def test_vvc_continuous_storage_uses_real_native_power_and_soc():
-    from envs.powergrid.adapters import DeviceMARLAdapter
+    from envs.grid_common.adapters import DeviceMARLAdapter
 
     env = make_core(bat_act_num=float("inf"))
     try:

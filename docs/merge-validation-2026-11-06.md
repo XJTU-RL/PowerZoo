@@ -18,7 +18,7 @@
 | --- | --- |
 | `python -m pip check` | 无依赖冲突 |
 | `python -m pytest tests -o addopts='' -q` | 395项通过，零失败、零跳过 |
-| `python scripts/check_training.py` | VVC、SmartGrid、DSR、Stackelberg、District各240步/10次更新并完成评估；顺序定价恢复回放24步 |
+| `python scripts/check_training.py` | VVC、DerVVC、DSR、Stackelberg、District各240步/10次更新并完成评估；顺序定价恢复回放24步 |
 | `python scripts/check_runtime.py --train` | 原生双DSS接口、单/双worker和真实24步HAPPO更新通过 |
 | Windows工作流列明的4组回归在本机执行 | 84项通过 |
 | 活动源码flake8 E9/F63/F7/F82 | 0错误；排除归档、依赖、数据与嵌套worktree |

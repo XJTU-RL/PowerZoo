@@ -13,9 +13,8 @@ from evaluation.baselines import policy_for
 from evaluation.config import replay_config, validate_request
 from evaluation.metrics import paired_comparison, summarize
 from evaluation.output import write_ledger
-from evaluation.policies import frozen, load_policy, pricing_policy
+from evaluation.policies import frozen, load_policy
 from utils.config_pipeline import ConfigLoader
-from utils.environment_registry import environment_spec
 from utils.envs_tools import make_power_env
 from utils.training_setup import prepare_run
 
@@ -56,35 +55,19 @@ def _device_checkpoint(env, loaded, seeds, path, backend, manifest, on_step):
 
 def _run_arm(loaded, seeds, *, baseline=None, checkpoint=None, backend=None, on_step=None):
     family = loaded.main_args["env"]
-    sequential = environment_spec(family).interaction == "sequential"
     torch.manual_seed(seeds.start)
     np.random.seed(seeds.start)
-    if sequential:
-        from envs.stackelberg.pricing_env import SequentialPricingEnv
-
-        instance = SequentialPricingEnv(loaded.env_args)
-    else:
-        instance = make_power_env(family, loaded.env_args, rank=0, seed=seeds.start)
+    instance = make_power_env(family, loaded.env_args, rank=0, seed=seeds.start)
 
     with closing(instance) as env:
-        core = env if sequential else env.env
-        manifest = env.physics_manifest() if sequential else env.get_physics_manifest()
+        core = env.env
+        manifest = env.get_physics_manifest()
         if len(seeds) > len(core.dataset.episodes):
             raise ValueError("回放回合数超出当前分片，不重复采样同一场景")
         if checkpoint is not None:
             path = Path(checkpoint)
-            if not sequential:
-                return _device_checkpoint(env, loaded, seeds, path, backend, manifest, on_step)
-            if backend:
-                raise ValueError("顺序任务不接受集中式后端")
-            with pricing_policy(path, manifest, env) as (predict, modules):
-                rows, digest = frozen(
-                    modules, lambda: rollout.sequential(env, seeds, predict=predict)
-                )
-            return _Result(rows, manifest, "checkpoint:sequential_ppo", path.name, digest)
-        if sequential:
-            rows = rollout.sequential(env, seeds, baseline=baseline)
-        elif baseline == "native":
+            return _device_checkpoint(env, loaded, seeds, path, backend, manifest, on_step)
+        if baseline == "native":
             rows = rollout.native(core, seeds)
         else:
             policy = policy_for(baseline, core, env.action_space, family=family)

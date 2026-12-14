@@ -3,7 +3,7 @@
 A1：DSS 引擎按模型原文编译（主入口自带 solve，求解器为引擎默认设置）。
 A2：同一引擎编译后，显式对齐 DSSSession 的求解设置
     （snapshot/static 控制、maxiterations=100、tolerance=1e-8）再求解。
-B ：envs.powergrid.DSSSession 加载同一模型（临时副本 + SHA256 身份），
+B ：envs.grid_common.DSSSession 加载同一模型（临时副本 + SHA256 身份），
     solve(native_controls=True) 保留原生 RegControl——与 A2 同设置对照。
 
 比较口径：逐节点 pu 电压、源端 P/Q、损耗（Circuit.Losses 与逐支路求和双
@@ -101,12 +101,12 @@ def main():
 
     from dss import DSS
     from utils.external_cases import CASES, locate
-    from envs.powergrid.case_inventory import (
+    from envs.grid_common.case_inventory import (
         compare,
         inventory,
         node_voltages,
     )
-    from envs.powergrid.session import DSSSession
+    from envs.grid_common.session import DSSSession
 
     case_id = "uk_mvlv_hv_ug"
     case = CASES[case_id]

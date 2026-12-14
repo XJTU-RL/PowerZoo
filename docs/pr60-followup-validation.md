@@ -75,7 +75,7 @@ UK可信迁移使用临时副本。主工作区及两份源工作区的HEAD、st
 
 ```bash
 python -m pytest tests/test_pr60_regressions.py tests/test_real_timeseries.py \
-  tests/test_powergrid_session.py tests/test_mappo_group_fp.py \
+  tests/test_grid_common_session.py tests/test_mappo_group_fp.py \
   tests/test_external_cases.py tests/test_scale_optimizations.py \
   -o addopts="" -q -rs
 python scripts/check_runtime.py --train
@@ -153,7 +153,7 @@ SMART-DS基线脚本的逐步越限幅度加入零下界；执行实际_run_day�
 
 验证记录：新增8项定向回归通过（15.96s）；本地全仓548 passed、0 skip（208.72s），
 日志 `/tmp/pr60-regulator-full.log`。全仓启动后最后补充动作目标摘要，最终代码又运行
-局部观测、真实时序、SmartGrid/VVC物理四文件67 passed、0 skip（79.66s），日志
+局部观测、真实时序、DerVVC/VVC物理四文件67 passed、0 skip（79.66s），日志
 `/tmp/pr60-regulator-final.log`；不将两次结果相加。最终提交另由CI全量验证。
 原生运行检查POWERZOO_RUNTIME_OK（双DSS、1/2 worker、HAPPO24步），日志
 `/tmp/pr60-regulator-runtime.log`；pip check仍失败，日志`/tmp/pr60-regulator-pip.log`，

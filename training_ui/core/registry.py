@@ -38,14 +38,6 @@ class EnvMeta:
 # ---------------------------------------------------------------------------
 
 ALGO_REGISTRY: dict[str, AlgoMeta] = {
-    "sequential_ppo": AlgoMeta(
-        name="sequential_ppo",
-        display_name="Sequential independent PPO",
-        family="sequential",
-        config_file="sequential_ppo.yaml",
-        description="阶段采样、逐主体SB3 PPO，不保证均衡收敛",
-        compatible_envs=["stackelberg", "stackelberg_13bus"],
-    ),
     # --- On-Policy HA Series (Heterogeneous-Agent, sequential update) ---
     "happo": AlgoMeta(
         name="happo",
@@ -174,7 +166,6 @@ ALGO_REGISTRY: dict[str, AlgoMeta] = {
 # ---------------------------------------------------------------------------
 
 ALGO_FAMILIES: dict[str, list[str]] = {
-    "Sequential": ["sequential_ppo"],
     "On-Policy HA": ["happo", "hatrpo", "haa2c", "shom", "dan_happo"],
     "On-Policy MA": ["mappo", "sn_mappo"],
     "Off-Policy HA": ["haddpg", "hatd3", "hasac", "ohasac", "had3qn"],
@@ -198,10 +189,10 @@ ENV_REGISTRY: dict[str, EnvMeta] = {
         default_system_ref="13Bus",
         available_systems=["13Bus", "34Bus", "34Bus_PV", "123Bus"],
     ),
-    "smartgrid": EnvMeta(
-        name="smartgrid",
-        display_name="SmartGrid",
-        config_file="smartgrid.yaml",
+    "der_vvc": EnvMeta(
+        name="der_vvc",
+        display_name="DerVVC",
+        config_file="der_vvc.yaml",
         description="Modular smart grid simulation environment",
         default_agents=19,
         default_system_ref="34Bus_PV",
@@ -215,20 +206,6 @@ ENV_REGISTRY: dict[str, EnvMeta] = {
         default_agents=3,
         default_system_ref="District_34Bus_3Zone",
         available_systems=["District_34Bus_3Zone"],
-    ),
-    "stackelberg_13bus": EnvMeta(
-        name="stackelberg_13bus",
-        display_name="Stackelberg 13-Bus",
-        config_file="stackelberg_13bus.yaml",
-        description="13-bus Stackelberg leader-follower game environment",
-        default_agents=3,
-    ),
-    "stackelberg": EnvMeta(
-        name="stackelberg",
-        display_name="Pricing Small",
-        config_file="stackelberg.yaml",
-        description="本轮价格先于真实负荷响应的独立收益任务",
-        default_agents=3,
     ),
     "dsr": EnvMeta(
         name="dsr",

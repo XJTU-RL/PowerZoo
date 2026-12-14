@@ -60,10 +60,9 @@ python scripts/train_centralized.py --config configs/experiments/vvc_13bus_smoke
 | --- | --- | --- |
 | [电压无功控制（VVC）](docs/vvc-physics.md) | [IEEE 13](configs/experiments/vvc_13bus_smoke.yaml)、[IEEE 34](configs/experiments/vvc_34bus_smoke.yaml)、[IEEE 123](configs/experiments/vvc_123bus_smoke.yaml) | HAPPO、集中式 PPO |
 | [离散 VVC 多智能体基线](docs/discrete-marl-vvc.md) | [IEEE 34 局部设备观测](configs/experiments/vvc_34bus_discrete_marl_quickstart.yaml) | IPPO、QMIX、VDN、COMA |
-| [含光伏配电网控制（SmartGrid）](docs/smartgrid-data-runtime.md) | [合成时序短训](configs/experiments/smartgrid_synthetic_smoke.yaml) | HAPPO、集中式 PPO |
+| [含光伏配电网控制（DerVVC）](docs/der-vvc-data-runtime.md) | [合成时序短训](configs/experiments/der_vvc_synthetic_smoke.yaml) | HAPPO、集中式 PPO |
 | [有源配电网故障恢复（DSR）](docs/dsr-physics.md) | [小网络](configs/experiments/dsr_small_smoke.yaml)、[IEEE 13 派生场景](configs/experiments/dsr_13bus_smoke.yaml) | HAPPO、集中式 PPO |
 | [区域协同调度（District Dispatch）](docs/district-physics.md) | [三区域实验](configs/experiments/district_dispatch_smoke.yaml) | HAPPO、集中式 PPO |
-| [顺序定价与需求响应（Stackelberg）](docs/pricing-physics.md) | [小网络](configs/experiments/stackelberg_smoke.yaml)、[IEEE 13 派生场景](configs/experiments/stackelberg_13bus_smoke.yaml) | `sequential_ppo`，由 `scripts/train.py` 启动 |
 
 可用 `--print-config` 查看解析后的配置，或用 `--set 完整路径=值` 覆盖参数。`--validate-config` 会检查已声明的 VVC 多智能体组合的静态兼容性，无需启动仿真；正式训练还会复核运行环境的设备布局。用 `python scripts/check_capabilities.py --list` 查看能力声明，详见 [VVC 接入与验收](docs/vvc-acceptance-contract.md)。
 
@@ -77,8 +76,8 @@ python scripts/train_centralized.py --config configs/experiments/vvc_13bus_smoke
 
 ### 统一评估与科研扩展（v1.1）
 
-- **固定权重独立回放与物理账本**：`python scripts/eval.py --config configs/experiments/vvc_13bus_smoke.yaml --baseline hold --compare-baseline all_high --episodes 1`（或传入 `--checkpoint <path>` 对 On/Off-Policy、QMIX/VDN、SB3、Stackelberg 权重做冻结参数回放并输出 JSON/CSV 物理账本）。
-- **外部算法插件接入**：独立科研仓可通过 `python scripts/train.py --config <yaml> --plugin my_study.plugin:register` 在不修改平台主线源码的前提下注册自定义 Runner 与 Wrapper（`envs/powergrid/wrappers/`、`envs/powergrid/parallel_adapter.py`、`envs/powergrid/multi_session.py`）。
+- **固定权重独立回放与物理账本**：`python scripts/eval.py --config configs/experiments/vvc_13bus_smoke.yaml --baseline hold --compare-baseline all_high --episodes 1`（或传入 `--checkpoint <path>` 对 On/Off-Policy、QMIX/VDN、SB3 权重做冻结参数回放并输出 JSON/CSV 物理账本）。
+- **外部算法插件接入**：独立科研仓可通过 `python scripts/train.py --config <yaml> --plugin my_study.plugin:register` 在不修改平台主线源码的前提下注册自定义 Runner 与 Wrapper（`envs/grid_common/wrappers/`、`envs/grid_common/parallel_adapter.py`、`envs/grid_common/multi_session.py`）。
 - **版本与变更记录**：见 [CHANGELOG.md](CHANGELOG.md)。
 
 用 `python scripts/benchmark_vvc.py --output results/vvc-validation` 在新目录运行 IEEE 34/123 双馈线合成回归。电气环境职责、目录迁移、实测性能与阶段验收见[智能体训练与评估平台蓝图](docs/platform-blueprint.md)。

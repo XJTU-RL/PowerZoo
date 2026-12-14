@@ -93,9 +93,9 @@ class ReferenceChecks:
     def physical_readback(self):
         try:
             import dss
-            from envs.powergrid.adapters import CentralizedAdapter
-            from envs.powergrid.config import DataConfig
-            from envs.powergrid.scenario import generate_dataset
+            from envs.grid_common.adapters import CentralizedAdapter
+            from envs.grid_common.config import DataConfig
+            from envs.grid_common.scenario import generate_dataset
             from utils.envs_tools import make_power_env
             from utils.training_setup import prepare_run
             from stable_baselines3 import PPO

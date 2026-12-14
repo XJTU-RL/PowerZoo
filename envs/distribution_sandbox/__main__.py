@@ -11,7 +11,7 @@ import shutil
 from tempfile import TemporaryDirectory
 from time import monotonic
 
-from envs.powergrid.session import DSSSession
+from envs.grid_common.session import DSSSession
 from utils.config_pipeline import ConfigLoader
 from .record import validate
 from .simulation import Sandbox

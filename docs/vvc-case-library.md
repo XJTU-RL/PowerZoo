@@ -34,7 +34,7 @@ python -m scripts.vvc_case_library stage ieee123 results/vvc-reference-123
 当前 SOC 限制。34／123 的原生电容、调压器、储能组合分别是 2／6／2 和 4／7／4，
 均无 PV。源电路和两个场景的动作边界各自以系统 YAML 和 DSS 为准，报告记录读回值。
 
-默认 24 个 3600 秒间隔。既有 [时序生成和读取入口](../envs/powergrid/scenario.py)
+默认 24 个 3600 秒间隔。既有 [时序生成和读取入口](../envs/grid_common/scenario.py)
 将分组倍率应用到 DSS Load 铭牌 kW／kvar。显式 `data.load_groups` 优先，其余
 由设备名确定性分组。天气为合成辐照度和组件温度，两个参考场景均无光伏出力。
 合成种子、分组、单位和文件清单沿用 DataConfig／ScenarioDataset。
@@ -64,7 +64,7 @@ python -m scripts.vvc_case_library stage ieee123 results/vvc-reference-123
 MATPOWER 8.1 的 BSD 代码许可排除了案例数据。IEEE 4／37 的再分发权限仍待确认。
 [MATPOWER 8.1 许可](https://github.com/MATPOWER/matpower/blob/8.1/LICENSE)
 
-既有 34Bus_PV 属于 SmartGrid 控制场景。SMART-DS 和 UK MV-LV 保持各自外部接入与
+既有 34Bus_PV 属于 DerVVC 控制场景。SMART-DS 和 UK MV-LV 保持各自外部接入与
 验收状态。OEDI 123 是独立外部时序变体。33Bus_CBESS 属于 CBES 任务。
 [SMART-DS](smart-ds-import.md) · [UK MV-LV](uk-mvlv-import.md) ·
 [CBES](training-entrypoints.md) ·

@@ -22,16 +22,14 @@ def create_app() -> gr.Blocks:
 		with gr.Tabs():
 			# Environment tabs
 			from training_ui.tabs.vvc_tab import VVCTab
-			from training_ui.tabs.smartgrid_tab import SmartGridTab
-			from training_ui.tabs.stackelberg_tab import StackelbergTab
+			from training_ui.tabs.der_vvc_tab import DerVVCTab
 			from training_ui.tabs.dsr_tab import DSRTab
 			from training_ui.tabs.district_dispatch_tab import DistrictDispatchTab
 			from training_ui.tabs.monitor_tab import build_monitor_tab
 			from training_ui.tabs.models_tab import build_models_tab
 
 			VVCTab().build()
-			SmartGridTab().build()
-			StackelbergTab().build()
+			DerVVCTab().build()
 			DSRTab().build()
 			DistrictDispatchTab().build()
 			build_monitor_tab()

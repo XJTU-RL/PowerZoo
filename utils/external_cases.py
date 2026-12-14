@@ -312,7 +312,7 @@ def download_hint(case_id):
 
 def _dependency_missing(model_dir, master):
     """主入口 redirect/include/LoadShape 数据依赖闭包的缺失清单（不修改文件）。"""
-    from envs.powergrid.case_inventory import dependency_closure
+    from envs.grid_common.case_inventory import dependency_closure
 
     return dependency_closure(Path(model_dir), master)["missing"]
 

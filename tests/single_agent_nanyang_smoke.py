@@ -140,7 +140,7 @@ def main():
     # 原 PPO 的量化 VVC 路线及两参数加载入口继续可用。
     model = output / "vvc_ppo"
     run_cli("--steps", 24, "--output", model)
-    from envs.powergrid.adapters import CentralizedAdapter
+    from envs.grid_common.adapters import CentralizedAdapter
     from utils.centralized_cli import load_model
     from utils.config_pipeline import ConfigLoader
     from utils.envs_tools import make_power_env

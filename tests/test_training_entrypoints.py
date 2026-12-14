@@ -54,7 +54,7 @@ def test_global_dss_engines_are_process_isolated_even_one_worker(family, monkeyp
 def test_runtime_preparation_freezes_seed_and_dataset_once(monkeypatch):
     monkeypatch.setattr("utils.training_setup.secrets.randbelow", lambda _: 123)
     cfg = ConfigLoader().load(
-        experiment="configs/experiments/smartgrid_synthetic_smoke.yaml",
+        experiment="configs/experiments/der_vvc_synthetic_smoke.yaml",
         overrides={"seed.seed_specify": False},
     )
     prepare_run(cfg)
@@ -87,9 +87,8 @@ def test_focused_presets_inline_one_off_training_and_reuse_shared_smoke():
     import yaml
 
     for family in ENVIRONMENTS:
-        profile = "stackelberg_13bus" if family == "stackelberg" else family
         document = yaml.safe_load(
-            (ROOT / f"configs/envs_cfgs/{profile}.yaml").read_text(encoding="utf-8")
+            (ROOT / f"configs/envs_cfgs/{family}.yaml").read_text(encoding="utf-8")
         )
         assert not str(document.get("training_ref", "")).endswith("_default")
         if family in ("dsr", "district_dispatch"):
@@ -106,9 +105,9 @@ def test_ui_only_advertises_public_configuration_entries():
     assert "vvc_single" not in ENV_REGISTRY
     assert "happo" in ALGO_REGISTRY and "dan_happo" not in ALGO_REGISTRY
     for algo in ALGO_REGISTRY:
-        ConfigLoader().load(algo, "stackelberg" if algo == "sequential_ppo" else "vvc")
+        ConfigLoader().load(algo, "vvc")
     for env in ENV_REGISTRY:
-        ConfigLoader().load("sequential_ppo" if env.startswith("stackelberg") else "happo", env)
+        ConfigLoader().load("happo", env)
 
 
 def test_archived_files_are_preserved_and_not_importable():
@@ -122,7 +121,7 @@ def test_archived_files_are_preserved_and_not_importable():
             sha256(archived.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
             == entry["sha256_lf"]
         )
-        if entry["original"] != "tests/envs/smartgrid/test_single_agent.py":
+        if entry["original"] != "tests/envs/der_vvc/test_single_agent.py":
             assert not (ROOT / entry["original"]).exists()
 
 
@@ -156,14 +155,14 @@ def test_parallel_shape_error_stops_instead_of_fabricating_zero_transition():
 
 def test_reward_consumes_shared_typed_config_without_legacy_projection(monkeypatch):
     from types import SimpleNamespace
-    from envs.smartgrid.rewards.vvc_reward import VVCReward
+    from envs.der_vvc.rewards.vvc_reward import VVCReward
 
     cfg = ConfigLoader().load(
         "happo",
-        "smartgrid",
+        "der_vvc",
         overrides={"env.reward_weights.control": 3.0, "env.voltage_threshold": 0.03},
     )
-    typed = build_dataclass(environment_class("smartgrid"), cfg.env_args)
+    typed = build_dataclass(environment_class("der_vvc"), cfg.env_args)
     monkeypatch.setattr(
         type(typed), "to_info_dict", lambda self: pytest.fail("旧配置投影")
     )

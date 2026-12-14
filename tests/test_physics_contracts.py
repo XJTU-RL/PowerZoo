@@ -23,7 +23,7 @@ def test_ep_rejects_non_shared_rewards_before_mutating_buffers():
         buffer.insert.assert_not_called()
 
 
-def test_retired_smartgrid_sources_are_recoverable_and_not_active():
+def test_retired_der_vvc_sources_are_recoverable_and_not_active():
     import json
     from hashlib import sha256
     from pathlib import Path
@@ -40,10 +40,3 @@ def test_retired_smartgrid_sources_are_recoverable_and_not_active():
             sha256((root / record["archive"]).read_bytes()).hexdigest()
             == record["sha256"]
         )
-
-
-def test_pricing_cannot_enter_cooperative_team_training():
-    from utils.config_pipeline import ConfigLoader
-    from utils.config_validation import ConfigError
-    with pytest.raises(ConfigError, match='sequential_ppo'):
-        ConfigLoader().load('happo', 'stackelberg')

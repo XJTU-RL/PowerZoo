@@ -49,7 +49,7 @@ jobs:
           tests/test_packaging_contract.py
           tests/test_ci_workflows.py
           tests/test_windows_runtime.py
-          tests/test_powergrid_session.py
+          tests/test_grid_common_session.py
           tests/test_grid_measurements.py
           tests/test_smartds_source.py
           tests/test_scale_optimizations.py

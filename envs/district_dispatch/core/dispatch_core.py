@@ -9,10 +9,10 @@ import numpy as np
 
 from envs.district_dispatch.core.config import DistrictDispatchConfig
 from envs.district_dispatch.core.metering import region_meters
-from envs.powergrid.adapters import parse_actions
-from envs.powergrid.scenario import prepare_dataset, apply_operating_row
-from envs.powergrid.measurements import summarize_branch_stats
-from envs.powergrid.session import DSSSession
+from envs.grid_common.adapters import parse_actions
+from envs.grid_common.scenario import prepare_dataset, apply_operating_row
+from envs.grid_common.measurements import summarize_branch_stats
+from envs.grid_common.session import DSSSession
 
 
 class DistrictDispatchCore:

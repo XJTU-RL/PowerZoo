@@ -21,7 +21,7 @@
 
 ## 保留边界
 
-保留 VVC 集中控制入口、旧路径兼容门面、SmartGridCircuit、命令行分析工具、
+保留 VVC 集中控制入口、旧路径兼容门面、DerVVCCircuit、命令行分析工具、
 模型工具、全部 archive、各算例自包含 CSV 和 PV 原始 TXT。
 温度扩展脚本、指南及示意 DSS 保留并标为历史合成示例。
 本轮没有迁移 Git LFS 或重写历史，因此删除文件不会缩小已有 Git pack。

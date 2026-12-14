@@ -40,9 +40,9 @@ def _env(split=None, local=True):
     if local:
         values["env"]["observation_mode"] = "local"
     cfg = ConfigLoader().load(
-        "happo", "smartgrid", system_ref="SMARTDS_P4UDT4", values=values
+        "happo", "der_vvc", system_ref="SMARTDS_P4UDT4", values=values
     )
-    return make_power_env("smartgrid", cfg.env_args, 0, 0)
+    return make_power_env("der_vvc", cfg.env_args, 0, 0)
 
 
 @requires_smartds
@@ -113,7 +113,7 @@ def test_two_days_data_differ():
 
 # ---- 按天留出门禁（无外部数据即可验证；构造不读文件，bind 才读） ----------
 
-from envs.powergrid.smartds_timeseries import SmartDSEpisodeDataset
+from envs.grid_common.smartds_timeseries import SmartDSEpisodeDataset
 
 
 def _dataset(train, validation, split="train"):
@@ -171,14 +171,14 @@ def test_evaluation_worker_requires_nonempty_holdout():
         "data": {"step_seconds": 900},
     }
     with pytest.raises(ValueError, match="validation_days"):
-        _vector_env("smartgrid_smartds_p4udt4", 0, 1, env_args, evaluation=True)
+        _vector_env("der_vvc_smartds_p4udt4", 0, 1, env_args, evaluation=True)
 
 
 # ---- 支路统计三态契约：未采集 / 已采集无额定 / 已采集有读数 ----------
 
 def test_branch_stats_uncollected_is_null_not_zero():
     """light 读取未采集支路明细：最大值与计数为 None + collected=False，不得记 0。"""
-    from envs.powergrid.control_env import summarize_branch_stats
+    from envs.grid_common.control_env import summarize_branch_stats
 
     assert summarize_branch_stats(None) == {
         "branch_stats_collected": False,
@@ -189,7 +189,7 @@ def test_branch_stats_uncollected_is_null_not_zero():
 
 
 def test_branch_stats_collected_empty_network():
-    from envs.powergrid.control_env import summarize_branch_stats
+    from envs.grid_common.control_env import summarize_branch_stats
 
     stats = summarize_branch_stats({})
     assert stats["branch_stats_collected"] is True
@@ -200,7 +200,7 @@ def test_branch_stats_collected_empty_network():
 
 def test_branch_stats_all_unrated_not_claimed_safe():
     """已采集但全无额定值：不得宣称整个网络没有过载。"""
-    from envs.powergrid.control_env import summarize_branch_stats
+    from envs.grid_common.control_env import summarize_branch_stats
 
     stats = summarize_branch_stats(
         {"line.l1": {"loading_pu": None}, "line.l2": {"loading_pu": None}}
@@ -211,7 +211,7 @@ def test_branch_stats_all_unrated_not_claimed_safe():
 
 
 def test_branch_stats_partial_unrated_with_overload():
-    from envs.powergrid.control_env import summarize_branch_stats
+    from envs.grid_common.control_env import summarize_branch_stats
 
     stats = summarize_branch_stats(
         {
@@ -252,7 +252,7 @@ def test_full_step_info_reports_branch_stats_collected():
 
     cfg = ConfigLoader().load(
         "happo",
-        "smartgrid",
+        "der_vvc",
         system_ref="SMARTDS_P4UDT4",
         values={
             "env": {
@@ -265,7 +265,7 @@ def test_full_step_info_reports_branch_stats_collected():
             }
         },
     )
-    env = make_power_env("smartgrid", cfg.env_args, 0, 0)
+    env = make_power_env("der_vvc", cfg.env_args, 0, 0)
     try:
         env.reset()
         action = [
@@ -323,7 +323,7 @@ def _days():
 @requires_smartds
 def test_dataset_digest_binds_load_curve_content(tmp_path):
     """修改任一负荷曲线字节后摘要必须改变；恢复校验拒绝旧摘要。"""
-    from envs.powergrid.smartds_timeseries import SmartDSEpisodeDataset
+    from envs.grid_common.smartds_timeseries import SmartDSEpisodeDataset
 
     layout, rel = _copy_case(tmp_path)
     before = SmartDSEpisodeDataset(layout, rel, days=_days()).sha256
@@ -350,7 +350,7 @@ def test_dataset_digest_binds_load_curve_content(tmp_path):
 @requires_smartds
 def test_dataset_digest_stable_across_directory_move(tmp_path):
     """内容不变仅搬目录：摘要不得因路径不同而误判版本。"""
-    from envs.powergrid.smartds_timeseries import SmartDSEpisodeDataset
+    from envs.grid_common.smartds_timeseries import SmartDSEpisodeDataset
 
     layout, rel = _copy_case(tmp_path)
     original = SmartDSEpisodeDataset(layout, rel, days=_days()).sha256
@@ -363,7 +363,7 @@ def test_dataset_digest_stable_across_directory_move(tmp_path):
 @requires_smartds
 def test_dataset_digest_binds_pv_curve_and_mapping(tmp_path):
     """PV 辐照/温度曲线与设备→曲线映射脚本都参与摘要。"""
-    from envs.powergrid.smartds_timeseries import SmartDSEpisodeDataset
+    from envs.grid_common.smartds_timeseries import SmartDSEpisodeDataset
 
     layout, rel = _copy_case(tmp_path)
     base = SmartDSEpisodeDataset(layout, rel, days=_days()).sha256
@@ -380,7 +380,7 @@ def test_dataset_digest_binds_pv_curve_and_mapping(tmp_path):
     # 恢复数据后改映射脚本（LoadShape 定义所在 loadshapes.dss）
     victim.write_bytes(original)
     assert SmartDSEpisodeDataset(layout, rel, days=_days()).sha256 == base
-    from envs.powergrid.smartds_timeseries import SmartDSTimeseries
+    from envs.grid_common.smartds_timeseries import SmartDSTimeseries
 
     definitions = list(SmartDSTimeseries(layout, rel).shapes.values())
     first, second = definitions[:2]
@@ -403,7 +403,7 @@ def test_prepare_run_freezes_smartds_content_not_synthetic():
 
     cfg = ConfigLoader().load(
         "happo",
-        "smartgrid",
+        "der_vvc",
         system_ref="SMARTDS_P4UDT4",
         values={
             "env": {
@@ -415,7 +415,7 @@ def test_prepare_run_freezes_smartds_content_not_synthetic():
             }
         },
     )
-    cfg.main_args["env"] = "smartgrid_smartds_p4udt4"
+    cfg.main_args["env"] = "der_vvc_smartds_p4udt4"
     cfg.algo_args.setdefault("seed", {"seed_specify": True, "seed": 7})
 
     prepare_run(cfg)
@@ -435,7 +435,7 @@ def test_prepare_run_freezes_smartds_content_not_synthetic():
     # （manifest_sha256 未被 runtime 写入），文件表与来源表只认真实数据。
     assert cfg.env_args["data"].get("manifest_sha256") is None
     assert not [
-        p for p in cfg.files if "results/powergrid_data" in p
+        p for p in cfg.files if "results/grid_common_data" in p
     ], "合成场景清单被登记进运行文件表"
     for key in ("env.data.path", "env.data.manifest_sha256"):
         assert not [
@@ -449,7 +449,7 @@ def test_prepare_run_freezes_smartds_content_not_synthetic():
     # 冻结的摘要与 worker 实际构造一致（恢复校验可通过）
     from utils.envs_tools import make_power_env
 
-    env = make_power_env("smartgrid", cfg.env_args, 0, 0)
+    env = make_power_env("der_vvc", cfg.env_args, 0, 0)
     try:
         env.reset()
         assert env.env.dataset.sha256 == spec["dataset_sha256"]
@@ -461,7 +461,7 @@ def test_prepare_run_freezes_smartds_content_not_synthetic():
     from utils.envs_tools import make_eval_env
     from utils.physics_manifest import compare_manifests
 
-    evaluation = make_eval_env("smartgrid", 0, 1, cfg.env_args)
+    evaluation = make_eval_env("der_vvc", 0, 1, cfg.env_args)
     try:
         evaluation.reset()
         result = evaluation.step([[space.sample() for space in evaluation.action_space]])
@@ -490,16 +490,16 @@ def test_prepare_run_freezes_smartds_content_not_synthetic():
     stale = deepcopy(cfg.env_args)
     stale["smartds_series"]["manifest_sha256"] = "0" * 64
     with pytest.raises(ValueError, match="清单摘要"):
-        make_power_env("smartgrid", stale, 0, 0)
+        make_power_env("der_vvc", stale, 0, 0)
 
     stale = deepcopy(cfg.env_args)
     stale["smartds_series"]["split"] = "validation"
     stale["smartds_series"]["dataset_sha256_validation"] = "0" * 64
     with pytest.raises(ValueError, match="摘要与训练快照"):
-        make_power_env("smartgrid", stale, 0, 0)
+        make_power_env("der_vvc", stale, 0, 0)
     del stale["smartds_series"]["dataset_sha256_validation"]
     with pytest.raises(ValueError, match="缺少当前 split"):
-        make_power_env("smartgrid", stale, 0, 0)
+        make_power_env("der_vvc", stale, 0, 0)
 
     original_validation = cfg.env_args["smartds_series"]["dataset_sha256_validation"]
     cfg.env_args["smartds_series"]["dataset_sha256_validation"] = "0" * 64

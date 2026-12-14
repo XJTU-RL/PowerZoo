@@ -3,7 +3,7 @@
 新参考场景的来源、配置和南洋单点验收见 [VVC 算例库](vvc-case-library.md)。
 
 本阶段在 `codex/physics-refactor` 实施，基线为SmartGrid阶段 `2bc55ab7`。
-VVC与SmartGrid是独立任务，共用 `envs/powergrid/` 的场景、设备执行、动作适配、状态和回放；
+VVC与SmartGrid是独立任务，共用 `envs/grid_common/` 的场景、设备执行、动作适配、状态和回放；
 VVC不继承SmartGrid，不构造SmartGrid配置，也不经过旧 `to_env_info/to_sys_info` 字典视图。
 
 ## 物理模型与时间
@@ -60,9 +60,9 @@ VVCConfig仅保留真实模型选择、时间/数据、动作档位、电压范�
 负荷倍率与噪声分别通过data.load_scale、data.noise设置；原生控制只作为单独的物理对照。
 主训练入口的render.use_render仍属于算法运行设置，与已退役的env.use_render不是一回事。
 
-`envs/powergrid/config.py`集中声明DataConfig与公共运行校验；scenario.py是唯一物理时序生成/读取入口。
+`envs/grid_common/config.py`集中声明DataConfig与公共运行校验；scenario.py是唯一物理时序生成/读取入口。
 旧SmartGrid数据模块仅作同一模块的历史导入映射，没有另一份加载实现。
-缓存位于results/powergrid_data，按生成参数寻址并以进程锁保护；训练父进程冻结数据路径及摘要。
+缓存位于results/grid_common_data，按生成参数寻址并以进程锁保护；训练父进程冻结数据路径及摘要。
 评估worker明确使用validation集合。六种合成场景标签沿用公共数据集；无PV的VVC案例不产生PV能量，
 不能把其high_pv标签解释为实际光伏干预，实际PV数量与kWh在报告中明确为0。
 
@@ -75,8 +75,8 @@ HAPPO与SB3 PPO都已实际恢复并回放。旧检查点缺少清单或包含�
 python -m pip check
 python scripts/check_runtime.py --train --require-cuda
 python scripts/check_vvc.py --train --require-cuda
-python scripts/check_smartgrid.py --train --require-cuda
-python scripts/check_smartgrid.py --config configs/experiments/smartgrid_svg_smoke.yaml --output results/validation/smartgrid_svg --train --require-cuda
+python scripts/check_der_vvc.py --train --require-cuda
+python scripts/check_der_vvc.py --config configs/experiments/der_vvc_svg_smoke.yaml --output results/validation/der_vvc_svg --train --require-cuda
 ```
 
 | 案例 | 原生设备：电容/调压器/Storage | 双worker观测形状 | 实际训练及回放 |
@@ -108,7 +108,7 @@ python scripts/check_smartgrid.py --config configs/experiments/smartgrid_svg_smo
 info标记physical_failure，reset自动恢复；物理运行日志对失败步只计步数与
 奖励不补零指标。历史均匀随机探索下9500约86/87回合因不收敛终止（每回合约3步），
 策略学习能否快速收敛到安全分接区是后续训练课题。
-178个PVSystem建议保持不可控训练（vvc家族默认不控PV；smartgrid
+178个PVSystem建议保持不可控训练（vvc家族默认不控PV；der_vvc
 需显式关闭pv_control）。
 8500×{HAPPO,SHOM}已完成240步CPU冒烟训练并保存checkpoint（smoke只验证
 链路，不声称策略收敛）；9500在失败语义支持下HAPPO/SHOM同样全程跑通

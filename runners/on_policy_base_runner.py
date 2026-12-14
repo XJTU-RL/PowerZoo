@@ -154,7 +154,7 @@ class OnPolicyBaseRunner:
                 ),
                 encoding="utf-8",
             )
-        if args["env"] in ("vvc", "powerzoo", "smartgrid") and args["algo"] == "shom":
+        if args["env"] in ("vvc", "powerzoo", "der_vvc") and args["algo"] == "shom":
             if self.useS:
                 self.get_ordered_agents_pairs = get_ordered_agents_pairs(
                     args["env"], env_args, self.envs

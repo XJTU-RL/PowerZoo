@@ -43,7 +43,6 @@ def test_catalog_is_serializable_and_does_not_import_runtime():
     )
     assert json.loads(process.stdout)["stages"]["preflight"]["status"] == "passed"
     catalog = discover_capabilities()
-    assert catalog["environments"]["stackelberg"]["interaction"] == "sequential"
     assert catalog["environments"]["vvc"]["profiles"]["marl"]["mask"] == "structural"
     assert catalog["environments"]["dsr"]["profiles"]["marl"]["mask"] == "feasible"
     assert catalog["algorithms"]["ldcppo"]["termination"] == "terminated_and_truncated"

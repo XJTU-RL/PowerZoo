@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from envs.powergrid.smartds_source import resolve_source
-from envs.powergrid.smartds_timeseries import SmartDSEpisodeDataset
+from envs.grid_common.smartds_source import resolve_source
+from envs.grid_common.smartds_timeseries import SmartDSEpisodeDataset
 from utils import external_cases
 from utils.training_setup import prepare_run
 
@@ -36,7 +36,7 @@ def resolve(spec):
 
 def test_workers_bind_the_same_entry_as_training_and_require_own_split(source):
     cfg = SimpleNamespace(
-        main_args={"env": "smartgrid"},
+        main_args={"env": "der_vvc"},
         env_args={"data": {}, "smartds_series": source},
         algo_args={"seed": {"seed_specify": True}},
         files={},

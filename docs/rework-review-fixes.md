@@ -62,12 +62,12 @@
 
 ## 2. 真实逐设备时序接入训练环境（关键缺项 1，已补）
 
-- `SmartDSEpisodeDataset`（`envs/powergrid/smartds_timeseries.py`）：
+- `SmartDSEpisodeDataset`（`envs/grid_common/smartds_timeseries.py`）：
   一个 episode=一天（96×15min），逐负荷 P/Q 与逐 PV 辐照/温度由绑定会话
   的 `SmartDSTimeseries` 直接写入；profile 列仅作观测上下文（全网平均
   辐照/温度/负荷倍率），不参与写入。
 - 配置：`env.smartds_series={case, entry, train_days, validation_days,
-  split}`（vvc/smartgrid 均支持）；要求 `data.step_seconds=900`。
+  split}`（vvc/der_vvc 均支持）；要求 `data.step_seconds=900`。
 - **按天留出**：train_days 与 validation_days 不相交；评估 worker
   （`envs_tools` 强制 validation）只见评估天——杜绝相邻时刻随机划分泄漏。
   修复过程中发现并改正 `STEPS_PER_DAY` 常量错误（曾把 96 写成 1440，
@@ -77,7 +77,7 @@
   曲线**逐位一致**（含日偏移与步进）；全网写入量与引擎总负荷同阶
   （2% 内，无重复计负荷）；两天数据确不相同（防假留出）。
 - 短训练（真实数据替代合成）：p4udt4 480 步 2 线程 CPU
-  （`configs/experiments/smartgrid_p4udt4_smartds_shorttrain.yaml`）：
+  （`configs/experiments/der_vvc_p4udt4_smartds_shorttrain.yaml`）：
   无失败步，电压违规率 1.42%（一月冬季低辐照，PV 出力/Pmpp 0.93%——
   与当日真实曲线一致）。
 
@@ -123,12 +123,12 @@
 
 ```bash
 # 真实时序短训练（p4udt4，训练 day0-1/评估 day2）
-python scripts/train.py --config configs/experiments/smartgrid_p4udt4_smartds_shorttrain.yaml \
+python scripts/train.py --config configs/experiments/der_vvc_p4udt4_smartds_shorttrain.yaml \
   --set algo.share_param=group --set train.n_rollout_threads=2 \
   --set train.num_env_steps=480 --set train.episode_length=60 \
   --set model.use_recurrent_policy=false --set device.cuda=false
 # 472 台 PV（rdt1534）
-python scripts/train.py --config configs/experiments/smartgrid_rdt1534_smartds_shorttrain.yaml \
+python scripts/train.py --config configs/experiments/der_vvc_rdt1534_smartds_shorttrain.yaml \
   --set algo.share_param=group ...   # 其余 --set 同上
 # 基准（去双计口径）
 python scripts/benchmark_scale.py --cases 9500Node 9500Node_light UKMVLV_HVUG_light --steps 12
@@ -191,7 +191,7 @@ python -m pytest tests/ -o addopts="" -q --ignore=tests/envs
   驱动恢复（pf=±1 且 kvar=0 时两种写法行为等价）；apply 写 kvar 更新
   注册；定义行同时写 kvar 与 pf 且 kvar 靠后的模型不受支持（参数顺序
   语义，已注释）。
-- 验证：`tests/test_powergrid_session.py` 新增 6 项（kvar=10 探测后降
+- 验证：`tests/test_grid_common_session.py` 新增 6 项（kvar=10 探测后降
   辐照 Q 保持 10——修复前 0，复审复现值锁定；pf=-0.95 Q 随辐照派生；
   apply 显式/reset 回原生/子集探测不越界）；全套 33 项通过。
 

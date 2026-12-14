@@ -31,7 +31,7 @@ _TEXTS: dict[str, dict[str, str]] = {
 	# Tab labels (top-level)
 	# =====================================================================
 	"tab_vvc": {"en": "VVC", "zh": "VVC"},
-	"tab_smartgrid": {"en": "SmartGrid", "zh": "智能电网"},
+	"tab_der_vvc": {"en": "DerVVC", "zh": "智能电网"},
 	"tab_stackelberg": {"en": "Stackelberg", "zh": "Stackelberg博弈"},
 	"tab_dsr": {"en": "DSR", "zh": "DSR故障恢复"},
 	"tab_monitor": {"en": "Monitor", "zh": "训练监控"},
@@ -150,10 +150,10 @@ _TEXTS: dict[str, dict[str, str]] = {
 	"label_log_save_interval": {"en": "Log Save Interval", "zh": "日志保存间隔"},
 
 	# =====================================================================
-	# SmartGrid tab (smartgrid_tab.py)
+	# DerVVC tab (der_vvc_tab.py)
 	# =====================================================================
-	"smartgrid_accordion_settings": {"en": "SmartGrid Environment Settings", "zh": "智能电网环境设置"},
-	"info_smartgrid_episode": {
+	"der_vvc_accordion_settings": {"en": "DerVVC Environment Settings", "zh": "智能电网环境设置"},
+	"info_der_vvc_episode": {
 		"en": "Maximum steps per episode (360 = 15min resolution over 24h)",
 		"zh": "每回合最大步数（360 = 24小时内15分钟分辨率）",
 	},

@@ -32,7 +32,7 @@ def main():
     parser.add_argument("--train", action="store_true")
     parser.add_argument("--require-cuda", action="store_true")
     args = parser.parse_args()
-    from scripts.check_smartgrid import check_native, check_spawn
+    from scripts.check_der_vvc import check_native, check_spawn
 
     output = ROOT / "results/validation/vvc"
     output.mkdir(parents=True, exist_ok=True)
@@ -92,7 +92,7 @@ def main():
                             finite(item)
 
                 finite(state)
-            from envs.powergrid.checkpoint import load_checkpoint
+            from envs.grid_common.checkpoint import load_checkpoint
             from envs.vvc.render.engine.episode_runner import VVCEpisodeRunner
 
             checkpoint = max(
@@ -131,7 +131,7 @@ def main():
             )
             from utils.config_pipeline import ConfigLoader
             from utils.envs_tools import make_power_env
-            from envs.powergrid.adapters import CentralizedAdapter
+            from envs.grid_common.adapters import CentralizedAdapter
             from utils.centralized_cli import load_model
 
             cfg = ConfigLoader().load(experiment=model.with_suffix(".environment.yaml"))

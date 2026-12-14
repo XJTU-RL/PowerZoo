@@ -1,6 +1,6 @@
 # 训练入口与参数流整理
 
-> 本页保留入口整理阶段的历史验收。物理重构后VVC、SmartGrid、District和DSR使用同步团队训练；
+> 本页保留入口整理阶段的历史验收。物理重构后VVC、DerVVC、District和DSR使用同步团队训练；
 > Stackelberg使用同一CLI分派的sequential_ppo阶段采样与独立收益训练。当前工作分支为codex/physics-refactor，完成范围见[实施记录](physics-refactor-progress.md)。
 
 入口整理从 `3f47f9f4` 建立 `codex/training-entrypoints`。后续配置精简在
@@ -58,7 +58,7 @@ DSR三个预设和District的推荐训练节放回对应环境文件，保持一
 | MARL与SB3分别绑定数据路径/摘要和来源 | 共用prepare_run，同一清单绑定与幂等来源记录 |
 | 随机种子到Runner时才再次选择 | 入口选择一次并冻结，数据种子独立，实际值进入来源记录 |
 | District：字典→dataclass→asdict→再规范化和构造dataclass | 工厂直接把typed对象交给包装器和核心 |
-| SmartGrid：dataclass→大份旧info字典→奖励旧别名映射 | 正式奖励直接读取SmartGridConfig |
+| DerVVC：dataclass→大份旧info字典→奖励旧别名映射 | 正式奖励直接读取SmartGridConfig |
 | 环境配置类清单与工厂if/elif各维护一份环境列表 | 一个EnvironmentSpec注册表同时声明配置类、包装器和进程策略 |
 | VVC复制公共log_train/log_env实现 | 删除重复实现，继承公共日志行为 |
 | 单指标add_scalars反复生成目录，Windows评估阶段路径超长 | 公共ScalarWriter把标签写入同一个事件文件，同时保留summary.json |
@@ -80,7 +80,7 @@ DSR三个预设和District的推荐训练节放回对应环境文件，保持一
 | 家族 | 专用配置 | 包装器后的消费方式 |
 | --- | --- | --- |
 | VVC | VVCConfig | typed配置→旧核心一次info适配 |
-| SmartGrid | SmartGridConfig / DataConfig | typed配置→共享内核、数据入口、奖励；DSS只读工作副本 |
+| DerVVC | DerVVCConfig / DataConfig | typed配置→共享内核、数据入口、奖励；DSS只读工作副本 |
 | DSR | DSRConfig | typed配置→恢复核心；故障、负荷聚合为专用配置 |
 | Stackelberg | StackelbergConfig | typed配置→旧博弈核心一次字典适配 |
 | District | DistrictDispatchConfig及设备/拓扑dataclass | typed配置直接交给核心，不再往返解析 |
@@ -111,7 +111,7 @@ UI展示元信息服从公共配置契约：过滤重复键或缺少标准节的
 
 ```powershell
 conda activate powerzoo-win
-python scripts/train.py --config configs/experiments/smartgrid_synthetic_smoke.yaml
+python scripts/train.py --config configs/experiments/der_vvc_synthetic_smoke.yaml
 python scripts/train.py --config configs/experiments/dsr_13bus_smoke.yaml --print-config
 python scripts/train.py --config configs/experiments/district_dispatch_smoke.yaml --explain env.market.base_price_yuan_kwh
 python scripts/check_training.py
@@ -146,7 +146,7 @@ python scripts/check_training.py
 测试命令：
 
 ```powershell
-python -m pytest tests/test_configuration_effects.py tests/envs/vvc/test_env_register.py tests/test_training_entrypoints.py tests/test_configuration_contract.py tests/test_config_pipeline.py tests/test_unified_config.py tests/test_smartgrid_dataset_runtime.py tests/test_windows_runtime.py tests/envs/smartgrid/test_env_config.py tests/envs/smartgrid/test_single_agent.py -o addopts='' -q
+python -m pytest tests/test_configuration_effects.py tests/envs/vvc/test_env_register.py tests/test_training_entrypoints.py tests/test_configuration_contract.py tests/test_config_pipeline.py tests/test_unified_config.py tests/test_der_vvc_dataset_runtime.py tests/test_windows_runtime.py tests/envs/der_vvc/test_env_config.py tests/envs/der_vvc/test_single_agent.py -o addopts='' -q
 ```
 
 本轮DSR恢复任务记录了5次潮流未收敛告警，报告明确保留该数量。
@@ -162,7 +162,7 @@ District差异训练日志另外汇总于`results/validation/config_simplicity/`
 
 ## 多任务统一预检与独立回放契约（v1.1 对齐）
 
-五类纯 OpenDSS 原生任务（`vvc`、`smartgrid`、`dsr`、`district_dispatch`、`stackelberg`）现已统一接入：
+五类纯 OpenDSS 原生任务（`vvc`、`der_vvc`、`dsr`、`district_dispatch`、`stackelberg`）现已统一接入：
 
 - **配置预检**：`python scripts/train.py --config <experiment.yaml> --validate-config`
 - **固定权重/基线独立回放与物理账本导出**：`python scripts/eval.py --config <experiment.yaml> --baseline hold --compare-baseline all_high --episodes 1 --output <dir>`（或 `--checkpoint <path>`）
@@ -170,7 +170,7 @@ District差异训练日志另外汇总于`results/validation/config_simplicity/`
 | 任务家族 | 交互模式 | 动作掩码遵守 | `scripts/train.py --validate-config` | `scripts/eval.py` 物理账本 | 边界说明 |
 | --- | --- | --- | --- | --- | --- |
 | `vvc` | 同步 MARL / 集中式 | 无 | 已验 | 已验（基线 + On/Off-Policy/QMIX/SB3） | 支持 `phase_to_neutral` / `line_to_line` 电压口径 |
-| `smartgrid` | 同步 MARL / 集中式 | 无 | 已验 | 已验（基线 + 物理指标） | 含 PV/储能/SVG 与可选 Lagrangian 奖励 |
+| `der_vvc` | 同步 MARL / 集中式 | 无 | 已验 | 已验（基线 + 物理指标） | 含 PV/储能/SVG 与可选 Lagrangian 奖励 |
 | `dsr` | 同步 MARL（带故障掩码） | 已验（严格过滤 `available_actions`） | 已验 | 已验（含失电节点真实 0 p.u. 计量） | 故障恢复失电节点不伪造非零电压 |
 | `district_dispatch` | 同步 MARL | 无 | 已验 | 已验（分区潮流/损耗/奖励） | 需保持与拓扑一致的分区映射 |
 | `stackelberg` | 顺序主从博弈 (`sequential_ppo`) | 无 | 已验 | 已验（基线 + 顺序独立 PPO 冻结权重回放） | 逐主体元收益，不混用同步 MARL worker |

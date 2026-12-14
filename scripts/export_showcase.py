@@ -15,7 +15,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from envs.powergrid.session import DSSSession
+from envs.grid_common.session import DSSSession
 
 
 def coordinates(model_folder, buses):

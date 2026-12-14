@@ -16,7 +16,7 @@ from utils.envs_tools import make_power_env
 pytestmark = [pytest.mark.requires_opendss]
 
 
-def _build(system, family="smartgrid", extra=None, light=False):
+def _build(system, family="der_vvc", extra=None, light=False):
     values = {"env": {"light_state_read": light}}
     if extra:
         values["env"].update(extra)
@@ -224,7 +224,7 @@ def test_info_reads_solved_frame_without_second_native_power_query(monkeypatch):
 def test_scale_benchmark_reports_failures_without_fake_latency(monkeypatch, tmp_path, exception):
     import json
     from scripts import benchmark_scale
-    from envs.powergrid.adapters import DeviceMARLAdapter
+    from envs.grid_common.adapters import DeviceMARLAdapter
 
     def fail_step(self, actions):
         if exception:

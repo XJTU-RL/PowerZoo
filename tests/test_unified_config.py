@@ -73,11 +73,11 @@ class TestLegacyVariantMapping:
         assert result is None
 
 
-class TestSmartGridConfigFromEnvArgs:
-    """Test SmartGridConfig.from_env_args()"""
+class TestDerVVCConfigFromEnvArgs:
+    """Test DerVVCConfig.from_env_args()"""
 
     def test_basic_fields(self):
-        from envs.smartgrid.base_env.env_config import SmartGridConfig
+        from envs.der_vvc.base_env.env_config import DerVVCConfig
 
         env_args = {
             "system_name": "34Bus_PV",
@@ -86,13 +86,13 @@ class TestSmartGridConfigFromEnvArgs:
             "seed": 42,
             "pv_plan": "aggressive",
         }
-        config = SmartGridConfig.from_env_args(env_args)
+        config = DerVVCConfig.from_env_args(env_args)
         assert config.system_name == "34Bus_PV"
         assert config.max_episode_steps == 360
         assert config.pv_plan == "aggressive"
 
     def test_device_config_from_env_specific(self):
-        from envs.smartgrid.base_env.env_config import SmartGridConfig
+        from envs.der_vvc.base_env.env_config import DerVVCConfig
 
         env_args = {
             "env_specific_config": {
@@ -109,21 +109,21 @@ class TestSmartGridConfigFromEnvArgs:
                 },
             },
         }
-        config = SmartGridConfig.from_env_args(env_args)
+        config = DerVVCConfig.from_env_args(env_args)
         assert config.bat_act_num == float("inf")
         assert config.pv_control_enabled
         assert config.reward_weights.power_loss == 0.4
 
     def test_unknown_keys_ignored(self):
-        from envs.smartgrid.base_env.env_config import SmartGridConfig
+        from envs.der_vvc.base_env.env_config import DerVVCConfig
 
         with pytest.raises(ConfigError):
-            SmartGridConfig.from_env_args({"unknown_key": True})
+            DerVVCConfig.from_env_args({"unknown_key": True})
 
     def test_defaults_used_when_empty(self):
-        from envs.smartgrid.base_env.env_config import SmartGridConfig
+        from envs.der_vvc.base_env.env_config import DerVVCConfig
 
-        config = SmartGridConfig.from_env_args({})
+        config = DerVVCConfig.from_env_args({})
         assert config.max_episode_steps == 360
         assert config.pv_plan is None
 
@@ -134,11 +134,11 @@ class TestCircuitPvPlan:
         [("none", 0), ("aggressive", 9), ("optimized", 7), ("conservative", 5)],
     )
     def test_overlay_is_compiled_without_rewriting_source(self, plan, count):
-        from envs.smartgrid.circuit_system import SmartGridCircuit
+        from envs.der_vvc.circuit_system import DerVVCCircuit
 
         folder = Path(__file__).resolve().parents[1] / "node_systems/34Bus_PV"
         before = (folder / "network.dss").read_bytes()
-        c = SmartGridCircuit(folder, "network.dss", plan, 60)
+        c = DerVVCCircuit(folder, "network.dss", plan, 60)
         try:
             assert len(c.pvs) == count
             assert (folder / "network.dss").read_bytes() == before
@@ -186,43 +186,6 @@ class TestDSRConfigFromEnvArgs:
         assert "data" in field_names and "control_groups" in field_names
         assert "n_dg" not in field_names and "n_pv" not in field_names
         assert "use_dynamic_network" not in field_names
-
-
-class TestStackelbergConfigFromEnvArgs:
-    """Test StackelbergConfig.from_env_args()"""
-
-    def test_basic_fields(self):
-        from utils.config_pipeline import ConfigLoader
-        from envs.stackelberg.stackelberg_config import StackelbergConfig
-        values = ConfigLoader().load('sequential_ppo','stackelberg').env_args
-        config = StackelbergConfig.from_env_args(values)
-        assert config.system_name == 'PricingSmall'
-        assert config.consumers[0].loads == ['household']
-
-    def test_retired_system_profiles_are_not_advertised(self):
-        from utils.config_pipeline import ConfigLoader
-        for case in ('stackelberg_34bus', 'stackelberg_123bus'):
-            with pytest.raises(FileNotFoundError): ConfigLoader().load('sequential_ppo',case)
-
-    def test_max_episode_steps_alias(self):
-        from utils.config_pipeline import ConfigLoader
-        from envs.stackelberg.stackelberg_config import StackelbergConfig
-        values = ConfigLoader().load('sequential_ppo','stackelberg').env_args
-        values['num_steps'] = values.pop('max_episode_steps')
-        config = StackelbergConfig.from_env_args(values)
-        assert config.max_episode_steps == 24
-
-    def test_dict_sub_configs_passthrough(self):
-        from envs.stackelberg.stackelberg_config import StackelbergConfig
-
-        with pytest.raises(ConfigError):
-            StackelbergConfig.from_env_args({"tou_config": {"peak_hours": [8, 9]}})
-
-    def test_unknown_keys_ignored(self):
-        from envs.stackelberg.stackelberg_config import StackelbergConfig
-
-        with pytest.raises(ConfigError):
-            StackelbergConfig.from_env_args({"unknown_key": True})
 
 
 class TestVVCConfigFromEnvArgs:

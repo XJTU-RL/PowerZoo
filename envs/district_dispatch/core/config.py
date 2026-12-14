@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field, asdict
 import math
-from envs.powergrid.config import DataConfig
+from envs.grid_common.config import DataConfig
 
 
 @dataclass

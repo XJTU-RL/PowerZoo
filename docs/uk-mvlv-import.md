@@ -80,7 +80,7 @@ lines/loads.dss`（MV 网）与 `redirect_lv_ntwx.dss`（75 个 LV **slave** 子
   15 次迭代 / 1e-4 容差，静态控制模式）。
 - **A2**：同引擎编译后显式对齐 DSSSession 求解设置（snapshot、controlmode=
   static、maxiterations=100、tolerance=1e-8）再求解——与 B 严格同口径。
-- **B**：`envs/powergrid.DSSSession` 加载同一模型（临时副本 + 全文件 SHA-256
+- **B**：`envs/grid_common.DSSSession` 加载同一模型（临时副本 + 全文件 SHA-256
   身份 `model_sha256`），`solve(native_controls=True)` **保留原生 RegControl**
   参与求解（会话默认路径关闭控制、由智能体直接改分接，本基线不用）。
 
@@ -131,7 +131,7 @@ lines/loads.dss`（MV 网）与 `redirect_lv_ntwx.dss`（75 个 LV **slave** 子
 上游模型含 75 个编译期即禁用的负荷。引擎对停用元件不构建节点序表，
 `DSSSession.reset()` 原实现读 `NodeOrder` 会报 "Nodes are not initialized"，
 导致合法模型无法加载（9500/8500 无停用元件，从未触发）。扩展
-（`envs/powergrid/session.py`）：启用元件仍读原生 `NodeOrder`（存量行为
+（`envs/grid_common/session.py`）：启用元件仍读原生 `NodeOrder`（存量行为
 逐字节不变）；停用元件按 `BusNames` 语义推导节点序（显式相别后缀优先，
 无后缀取 1..NumPhases，不足 NumConductors 补中性导体 0）。该推导已在
 UK/8500/9500 共 70,842 个启用元件上与原生 `NodeOrder` 逐一对拍全等；
@@ -148,7 +148,7 @@ opendssdirect 0.9.4 / numpy 2.2.4 / torch 2.9.1 / pandas 2.3.3 / gymnasium
   往返/篡改拒绝/越界成员拒绝）+ 真实 UK 2 项（清单钉扎值、A2vsB 逐点一致）。
   大数据测试标记 `requires_external_case`，未下载数据时明确 skip 并给出下载
   命令；**CI 无数据即不运行，不假装已跑**。
-- 既有回归：`test_powergrid_session`（含 model_sha256/路径隔离）、
+- 既有回归：`test_grid_common_session`（含 model_sha256/路径隔离）、
   `test_divergence_semantics`、`test_observation_projection`、
   `test_large_systems`（8500/9500/bal 构造+单步+投影，即既有算例固定动作
   单步回放）、`test_configuration_contract/pipeline/unified`：全部通过。
@@ -195,10 +195,10 @@ values={"env":{"observation_neighborhood":2}})` → 构造 15.5 s、reset 8.9 s�
 | --- | --- |
 | `utils/external_cases.py` | 新增：外部算例登记（URL/提交/SHA-256/许可）、下载/校验/定位、manifest |
 | `scripts/download_external_case.py` | 新增：下载 CLI |
-| `envs/powergrid/case_inventory.py` | 新增：依赖闭包、引擎清单、A/B 对照 |
+| `envs/grid_common/case_inventory.py` | 新增：依赖闭包、引擎清单、A/B 对照 |
 | `scripts/inspect_external_case.py` | 新增：清单 CLI（JSON 报告） |
 | `scripts/check_uk_mvlv.py` | 新增：A1/A2/B 基线对照 + 性能探针 |
-| `envs/powergrid/session.py` | 修改：停用元件节点序推导（§6，唯一共享层改动） |
+| `envs/grid_common/session.py` | 修改：停用元件节点序推导（§6，唯一共享层改动） |
 | `configs/systems/UKMVLV_HVUG.yaml`、`_registry.yaml` | 新增/登记：系统配置 |
 | `tests/test_external_cases.py`、`tests/conftest.py`、`pytest.ini` | 新增测试与 marker |
 | `.gitignore` | 忽略 `data/external/` |

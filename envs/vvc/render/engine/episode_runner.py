@@ -1,6 +1,6 @@
 """VVC回放使用与训练相同的任务、真实设备动作空间及公共物理快照。"""
 
-from envs.powergrid.episode_runner import DeviceEpisodeRunner
+from envs.grid_common.episode_runner import DeviceEpisodeRunner
 
 
 class VVCEpisodeRunner(DeviceEpisodeRunner):

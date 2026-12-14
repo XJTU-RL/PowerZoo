@@ -1,6 +1,6 @@
 """区域actor局部观测、全局critic状态、共享团队收益的薄适配器。"""
 
-from envs.powergrid.adapters import DeviceMARLAdapter
+from envs.grid_common.adapters import DeviceMARLAdapter
 from envs.district_dispatch.core.config import DistrictDispatchConfig
 from envs.district_dispatch.core.dispatch_core import DistrictDispatchCore
 

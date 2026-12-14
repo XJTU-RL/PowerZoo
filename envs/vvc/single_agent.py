@@ -1,6 +1,6 @@
 """经典VVC的Gymnasium集中控制基线，共享同一任务实例和物理路径。"""
 
-from envs.powergrid.adapters import CentralizedAdapter
+from envs.grid_common.adapters import CentralizedAdapter
 from envs.vvc.vvc.env_register import make_base_env
 
 

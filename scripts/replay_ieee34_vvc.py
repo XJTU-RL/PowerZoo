@@ -46,8 +46,8 @@ def prepare_replay(output, data_seed):
     """Stage the registered case and keep every generated input under output."""
     import yaml
 
-    from envs.powergrid.config import DataConfig
-    from envs.powergrid.scenario import generate_dataset
+    from envs.grid_common.config import DataConfig
+    from envs.grid_common.scenario import generate_dataset
     from scripts.vvc_case_library import stage_reference
     from utils.config_pipeline import ConfigLoader
 
