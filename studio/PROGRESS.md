@@ -31,6 +31,10 @@
 
 基于 `origin/sheldon123z/studio`（`ca1153e9`）打通 SVG（静止无功发生器）单条端到端链路：临时实例建模事务新增 `Generator.<name>` 并经 Core `DSSSession(svg_elements=...)` 原生绑定，统一输出 `device_type="svg"`，前端提取 SVG 双柜与 Q 方向牌绘制及实测 Q 展示。IEEE13Bus 三相/单相 OpenDSS 定向回归与真实求解器无头 Chrome 检查通过（覆盖零初态、+60 kvar 发出、−60 kvar 吸收、请求 100 kvar 触发额定相电流限幅实测 90.84 kvar 及恢复原模型，0 浏览器错误）。未修改原始 DSS、录制和 Core 接口；Q(V) 下垂控制、34Bus/123Bus 浏览器检查及远端 CI 未覆盖。
 
+## 可变负荷 24 h 曲线切片 · 2026-12-14
+
+SheldonPC 在 `13Bus` 临时实例打通可变负荷端到端链路（`studio/device_data.py`、`equipment.py`、`modeling.py`、`simulation.py` 与前端地图/详情/曲线编辑）：建模事务通过 OpenDSS `LoadShape` 写入 24 点逐小时倍率（1 h 间隔，以铭牌 kW/kvar 为基准按固定功率因数等比例缩放），统一标为 `device_type="variable_load"`，经真实求解后回读端口实测 P/Q 展示于地图与详情；低谷（`T + 3 h`）与高峰（`T + 19 h`）与独立 OpenDSS 上下文对拍通过，非法曲线拒绝无半成品残留。未改原始算例或扩展需求响应/优化控制。
+
 ## S22 显示切片 · 2026-12-13
 
 Mac Studio 在基线 `d99750b9` 实现天气来源、逐小时质量和场景/潮流输入区分。Chrome 无头定向检查通过，覆盖实测标记、2 小时连续填补、未知标记和终点预览；使用合成样例，未接入任何外部观测或变更求解器。完整应用、真实潮流、全量测试与远端 CI 尚未验收。
