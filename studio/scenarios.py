@@ -8,6 +8,8 @@ from datetime import datetime, timedelta
 from hashlib import sha256
 import json
 
+from studio.device_data import IRRADIANCE_W_M2, PANEL_TEMPERATURES
+
 OPTIONAL = {
     "direction": (0, 359),
     "cloud": (0, 100),
@@ -17,7 +19,7 @@ OPTIONAL = {
     "sunset": (13, 23),
 }
 BOUNDS = {
-    "sun": (0, 1200),
+    "sun": IRRADIANCE_W_M2,
     "ambient": (-20, 50),
     "speed": (0, 35),
     "spread": (0, 100),
@@ -207,7 +209,7 @@ class WeatherSeries:
         rows = data["samples"]
         if not isinstance(rows, list) or not 2 <= len(rows) <= 169:
             raise ValueError("需要 2–169 个边界样本")
-        limits = dict(BOUNDS, panel=(-50, 110))
+        limits = dict(BOUNDS, panel=PANEL_TEMPERATURES)
         for i, row in enumerate(rows):
             if (
                 not isinstance(row, list)

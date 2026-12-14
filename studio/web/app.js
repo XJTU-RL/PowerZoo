@@ -1180,7 +1180,19 @@ function detail() {
         ? metric("电压不平衡度 %", r.vuf_pct, old?.vuf_pct, 4)
         : row("电压不平衡度", "缺序分量或不适用"));
   if (r.loading_pu != null) html += gauge(r.loading_pu, 1);
-  html += diagnostics(r, frame.interval?.[key]?.energy, { row, num, percent, gauge });
+  html += diagnostics(
+    r,
+    frame.interval?.[key]?.energy,
+    { row, num, percent, gauge },
+    key === pv
+      ? {
+          ...model.parameters?.[key],
+          kva: d.kva,
+          pmpp: d.pmpp,
+          panel: frame.weather?.panel,
+        }
+      : null,
+  );
   if (r.soc != null) {
     html +=
       gauge(r.soc, 1) +

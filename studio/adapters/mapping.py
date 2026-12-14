@@ -2,7 +2,7 @@
 
 from math import isfinite, hypot
 
-from .equipment import storage_metrics, transformer_metrics
+from .equipment import pv_metrics, storage_metrics, transformer_metrics
 from envs.powergrid.topology import is_closed, reachable_phases, source_nodes
 
 
@@ -134,6 +134,8 @@ def element_reading(session, key, desc, state):
     if kind == "Storage":
         data["soc"] = state.storage_soc[name]
         data["storage"] = storage_metrics(obj)
+    if kind == "PVSystem":
+        data["pv"] = pv_metrics(obj)
     if kind == "Transformer" and branch:
         data.update(transformer_metrics(session.native,key,data))
     if kind == "Capacitor":

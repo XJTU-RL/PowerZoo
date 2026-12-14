@@ -71,8 +71,9 @@ def read_windings(circuit, key):
     return values
 
 
-def read_curve(session, key):
-    name = session.read_property(key, "EffCurve").strip()
+def read_curve(session, key, prop="EffCurve", check=check_curve):
+    """读取设备引用的 XYCurve 点；check 为 None 时只读不校验。"""
+    name = session.read_property(key, prop).strip()
     if not name:
         return []
     curves = session.native.XYCurves
@@ -80,7 +81,8 @@ def read_curve(session, key):
     points = [
         list(pair) for pair in zip(curves.Xarray.tolist(), curves.Yarray.tolist())
     ]
-    check_curve(points)
+    if check:
+        check(points)
     return points
 
 
@@ -101,10 +103,10 @@ def read_load_curve(session, key):
     return points
 
 
-def curve_command(points, key, number):
-    check_curve(points)
+def curve_command(points, key, number, kind="eff", check=check_curve):
+    check(points)
     x, y = zip(*points)
-    name = f"studio_eff_{key.split('.')[1]}_{number}"
+    name = f"studio_{kind}_{key.split('.')[1]}_{number}"
     return (
         f"New XYCurve.{name} npts={len(points)} xarray={vector(x)} yarray={vector(y)}",
         name,
@@ -136,18 +138,38 @@ def transformer_metrics(circuit, key, row):
     return dict(result, windings=windings)
 
 
-def storage_metrics(obj):
+def state_metrics(obj, fields):
+    """从同一解的状态变量取值；缺失或非有限量记为 None，不填零。"""
     values = dict(zip(obj.AllVariableNames, obj.AllVariableValues))
-    fields = dict(
-        stored_kwh="kWh",
-        dc_kw="DCkW",
-        loss_kw="kWTotalLosses",
-        inverter_kw="kWInvLosses",
-        idle_kw="kWIdlingLosses",
-        cell_kw="kWChDchLosses",
-        efficiency="InvEff",
-    )
     return {
         k: float(values[v]) if v in values and isfinite(values[v]) else None
         for k, v in fields.items()
     }
+
+
+def storage_metrics(obj):
+    return state_metrics(
+        obj,
+        dict(
+            stored_kwh="kWh",
+            dc_kw="DCkW",
+            loss_kw="kWTotalLosses",
+            inverter_kw="kWInvLosses",
+            idle_kw="kWIdlingLosses",
+            cell_kw="kWChDchLosses",
+            efficiency="InvEff",
+        ),
+    )
+
+
+def pv_metrics(obj):
+    """光伏功率路径：组件直流、温度倍率、逆变效率与限幅前的期望交流输出。"""
+    return state_metrics(
+        obj,
+        dict(
+            dc_kw="PanelkW",
+            temperature_factor="P_TFactor",
+            efficiency="Efficiency",
+            desired_kw="kW_out_desired",
+        ),
+    )

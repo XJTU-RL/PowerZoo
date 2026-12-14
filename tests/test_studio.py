@@ -221,7 +221,8 @@ def test_edit_one_native_parameter_per_device_type():
     try:
         edits = {
             "Vsource.source": {"pu": 1.01},
-            "PVSystem.solar": {"Pmpp": 320},
+            # 平台效率曲线止于 1.2，最高温度倍率按外推为 1.6：Pmpp 240 时最大直流 1.152 pu。
+            "PVSystem.solar": {"Pmpp": 240},
             "Generator.wind": {"kVA": 560},
             "Transformer.sub": {"XHL": 0.009},
             "Capacitor.cap1": {"kvar": 550},
@@ -238,7 +239,7 @@ def test_edit_one_native_parameter_per_device_type():
             for key, values in edits.items():
                 assert values.items() <= m.parameters[key].items()
             assert m.devices["Generator.wind"]["kva"] == 560
-            assert m.devices["PVSystem.solar"]["pmpp"] == 320
+            assert m.devices["PVSystem.solar"]["pmpp"] == 240
         finally:
             m.close()
     finally:
