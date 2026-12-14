@@ -4,7 +4,7 @@ import { editor } from "./modeling.js";
 import { renderLineEditor } from "./line_editor.js";
 import { analysisPanel } from "./analysis.js";
 import { playback } from "./replay.js";
-import { Scene, names, phases, category } from "./scene.js";
+import { Scene, names, phases, category, displayKind, deviceStatus } from "./scene.js";
 const $ = (id) => document.getElementById(id);
 const icons = {
   list: "M8 6h13M8 12h13M8 18h13M3 6h.5M3 12h.5M3 18h.5",
@@ -57,9 +57,13 @@ let pauseReplay,
 let assets;
 const scene = new Scene($("city"), $("motion"), hover, select);
 const isBus = (id) => model.devices[id].kind === "Bus";
-const title = (id) =>
-  model.devices[id].switch ? "开关线" : model.devices[id].profile || names[model.devices[id].kind];
-const firstP = (r) => r.powers?.[0]?.[0];
+function title(id) {
+  const d = model.devices[id];
+  if (d.switch) return "开关线";
+  if (displayKind(id, d) === "SVG") return "SVG 静止无功发生器";
+  return d.profile || names[d.kind];
+}
+const firstP = (r) => r.powers?.[0]?.[0] ?? undefined;
 const peak = (r) => (r.currents_a?.length ? Math.max(...r.currents_a) : null);
 const minV = (r) =>
   Object.values(r.voltage).length ? Math.min(...Object.values(r.voltage)) : null;
@@ -70,6 +74,9 @@ const alertsFor = (r) =>
 const all = "Load.*";
 function brief(id, f = frame) {
   const r = f.readings[id];
+  const d = model.devices[id];
+  const status = deviceStatus(displayKind(id, d), d, r);
+  if (status) return status.text;
   if (r.enabled === false) return "停用";
   if (r.voltage) return num(minV(r), 3) + " pu " + alertsFor(r).join(" ");
   if (r.tap != null) return "Tap " + num(r.tap, 5);
@@ -136,7 +143,8 @@ async function run(op, args = {}) {
     } else if (data.token !== token || data.frame.version <= frame.version) return;
     if (op === "model") {
       const last = args.plan.changes.at(-1);
-      const added = last?.kind ? last.kind + "." + last.name : null;
+      const addedKind = last?.kind === "SVG" ? "Generator" : last?.kind;
+      const added = addedKind ? addedKind + "." + last.name : null;
       const target = added || key;
       model = data.model;
       previous = reference = null;
@@ -363,7 +371,7 @@ function item(id) {
     '<button class="item" data-id="' +
     esc(id) +
     '"><span>' +
-    title(id) +
+    esc(title(id)) +
     " · " +
     esc(id.split(".")[1]) +
     "</span><small>" +
@@ -957,11 +965,12 @@ function detail() {
     r = frame.readings[key],
     ref = reference || previous,
     old = ref?.readings[key];
+  const kind = displayKind(key, d);
   const editable = model.controls[key],
     tr = frame.trace[key];
   let html =
     '<div class="flex"><strong>' +
-    title(key) +
+    esc(title(key)) +
     " · " +
     esc(brief(key)) +
     '</strong><button id="locate">定位</button></div>' +
@@ -970,7 +979,7 @@ function detail() {
     " 帧 · " +
     (editable
       ? "手动控制"
-      : frame.weather && [pv, turbine].includes(key)
+      : frame.weather && (key === pv || (key === turbine && kind !== "SVG"))
         ? "天气驱动"
         : !manual && model.parameters?.[key]
           ? "可编辑固有属性"
@@ -996,11 +1005,28 @@ function detail() {
       row("高于保留线的电量", num(Math.max(0, r.soc - d.reserve) * d.max_kwh) + " kWh") +
       row("实测功率 · 放正充负", num(-firstP(r)) + " kW");
   }
+  if (kind === "SVG") {
+    const qActual = r.powers?.[0] ? -r.powers[0][1] : null;
+    const oldQ = old?.powers?.[0] ? -old.powers[0][1] : undefined;
+    html +=
+      metric("实测无功注入 kvar", qActual, oldQ) +
+      row("无功口径", "流出为发出(+)，流入为吸收(−)") +
+      row(
+        "容量 / 额定电流",
+        "−" +
+          num(d.kvar_max_abs, 1) +
+          " ~ +" +
+          num(d.kvar_max, 1) +
+          " kvar / " +
+          num(d.rated_current_a, 2) +
+          " A",
+      );
+  }
   if (r.state != null)
     html +=
       metric("无功注入 kvar", -r.powers[0][1], old && -old.powers[0][1]) +
       row("开关状态", r.state ? "投入" : "切除");
-  if ([pv, turbine].includes(key)) {
+  if (key === pv || (key === turbine && kind !== "SVG")) {
     html += metric("实际发出 kW", output(key), output(key, ref)) + gauge(output(key), d.kva);
     if (frame.weather) {
       const w = frame.weather;
@@ -1067,7 +1093,7 @@ function detail() {
       (manual
         ? row("负荷来源", "回放场景")
         : row("时段与温度系数", num(frame.multipliers[d.profile] ?? 1, 3)));
-  if (d.kind === "Generator")
+  if (d.kind === "Generator" && kind !== "SVG")
     html +=
       '<p class="note">' +
       esc(d.buses[0]) +
