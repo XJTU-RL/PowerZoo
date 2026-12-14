@@ -254,3 +254,92 @@ export function curveEditor(section, curve, spec, params) {
     return true;
   };
 }
+
+const SAMPLE_LOAD_CURVE = [
+  0.45, 0.42, 0.4, 0.38, 0.42, 0.55, 0.72, 0.9,
+  1.05, 1.15, 1.2, 1.18, 1.12, 1.1, 1.15, 1.22,
+  1.32, 1.48, 1.62, 1.7, 1.55, 1.25, 0.9, 0.62,
+];
+
+export function drawLoadCurve(canvas, points, activeHour = null) {
+  const ctx = canvas.getContext("2d");
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.font = "16px sans-serif";
+  ctx.fillStyle = "#356073";
+  ctx.strokeStyle = "#b4cfda";
+  ctx.lineWidth = 1;
+  const padL = 44;
+  const padR = 14;
+  const padT = 12;
+  const padB = 22;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const maxY = 3.0;
+  for (const val of [0, 1, 2, 3]) {
+    const y = padT + plotH * (1 - val / maxY);
+    ctx.fillText(val + "×", 4, y + 5);
+    ctx.fillRect(padL, y, plotW, 1);
+  }
+  if (!Array.isArray(points) || points.length < 2 || points.some((v) => !Number.isFinite(v))) return;
+  const xAt = (i) => padL + (plotW * i) / (points.length - 1);
+  const yAt = (v) => padT + plotH * (1 - Math.max(0, Math.min(maxY, v)) / maxY);
+  ctx.beginPath();
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = "#0b6f6a";
+  points.forEach((v, i) => (i ? ctx.lineTo(xAt(i), yAt(v)) : ctx.moveTo(xAt(i), yAt(v))));
+  ctx.stroke();
+  if (Number.isInteger(activeHour) && activeHour >= 0 && activeHour < points.length) {
+    ctx.beginPath();
+    ctx.fillStyle = "#dc5c24";
+    ctx.arc(xAt(activeHour), yAt(points[activeHour]), 5.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+export function loadCurveEditor(section, curve) {
+  const block = document.createElement("details");
+  block.id = "loadCurveBox";
+  block.innerHTML =
+    '<summary>24 小时负荷倍率曲线</summary>' +
+    '<small>规则：24 个逐小时无量纲倍率（0–3.0，1 h 间隔），以铭牌 kW/kvar 为基准，固定功率因数（Q 同倍率缩放）。用空格或逗号分隔。</small>' +
+    '<textarea id="loadCurvePoints" rows="3" aria-label="24小时负荷倍率"></textarea>' +
+    '<canvas id="loadCurvePreview" width="500" height="140"></canvas>' +
+    '<button type="button" id="fillLoadCurve">填入 24 h 峰谷示例</button>' +
+    '<small id="loadCurveError" class="alert"></small>';
+  const field = block.querySelector("#loadCurvePoints");
+  const canvas = block.querySelector("#loadCurvePreview");
+  const hint = block.querySelector("#loadCurveError");
+  const parse = () => {
+    const tokens = field.value.trim().split(/[\s,，]+/).filter(Boolean);
+    return tokens.map((t) => Number(t));
+  };
+  field.value = Array.isArray(curve) ? curve.join(" ") : "";
+  const initial = field.value;
+  const draw = () => {
+    hint.textContent = "";
+    const pts = field.value.trim() ? parse() : [];
+    drawLoadCurve(canvas, pts);
+  };
+  field.oninput = draw;
+  block.querySelector("#fillLoadCurve").onclick = () => {
+    field.value = SAMPLE_LOAD_CURVE.join(" ");
+    draw();
+  };
+  draw();
+  section.append(block);
+  return (values) => {
+    if (field.value !== initial) {
+      const tokens = field.value.trim().split(/[\s,，]+/).filter(Boolean);
+      const parsed = tokens.map((t) => Number(t));
+      if (parsed.some((v) => !Number.isFinite(v))) {
+        block.open = true;
+        hint.textContent = "负荷曲线包含非数字项，请填写 24 个 0 至 3.0 的有限数值。";
+        return false;
+      }
+      values.load_curve = parsed;
+    }
+    return true;
+  };
+}

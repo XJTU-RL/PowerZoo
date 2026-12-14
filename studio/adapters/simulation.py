@@ -8,8 +8,9 @@ from studio.device_data import WINDINGS, balance, discharge_limit
 from .equipment import storage_metrics
 from .mapping import capture, catalog, native_properties
 from .matrices import MATRICES
-from .modeling import FIELDS, TEMPLATES, read_fields
+from .modeling import DEVICE_FIELDS, FIELDS, TEMPLATES, read_fields
 from studio.scenarios import BOUNDS, OPTIONAL, Weather, WeatherSeries, generate
+from studio.weather_csv import parse_weather_csv
 from .weather import PV, WIND, apply_generation, factors, load_profile
 
 ALL = "Load.*"
@@ -17,6 +18,16 @@ ALL = "Load.*"
 
 def control(low, high, step, value, label):
     return dict(min=low, max=high, step=step, initial=value, label=label)
+
+
+def _svg_step(low_abs, high):
+    for step in (1, 0.1, 0.01, 0.001):
+        if all(
+            math.isclose(v / step, round(v / step), rel_tol=0, abs_tol=1e-7)
+            for v in (low_abs, high)
+        ):
+            return step
+    return 0.001
 
 
 def controls(session, devices):
@@ -51,7 +62,17 @@ def controls(session, devices):
         result[key] = control(
             -battery.max_kw, battery.max_kw, step, 0, "充 − / 放 + · kW"
         )
-    if WIND in devices:
+    for name, svg in session.svgs.items():
+        key = "Generator." + name
+        step = _svg_step(svg.kvar_max_abs, svg.kvar_max)
+        result[key] = control(
+            -svg.kvar_max_abs,
+            svg.kvar_max,
+            step,
+            0,
+            "吸收 − / 发出 + · kvar",
+        )
+    if WIND in devices and "wind" not in session.svgs:
         kva = float(session.read_property(WIND, "kVA"))
         devices[WIND]["kva"] = kva
         if PV in devices:
@@ -106,6 +127,8 @@ def device_request(session, key, value):
         return dict(state=value)
     if kind == "Storage":
         return dict(kw=value)
+    if kind == "Generator" and name in session.svgs:
+        return dict(kvar=value)
     raise ValueError("设备不支持独立调节")
 
 
@@ -169,40 +192,77 @@ def dispatch(session, point, devices):
             load = session.loads[name]
             scale = value * multipliers.get(devices[key]["profile"], 1)
             requests[key] = dict(kw=scale * load.kw, kvar=scale * load.kvar)
-        elif kind in {"RegControl", "Capacitor", "Storage"}:
+        elif kind in {"RegControl", "Capacitor", "Storage"} or (
+            kind == "Generator" and name in session.svgs
+        ):
             requests[key] = device_request(session, key, value)
+    for key, dev in devices.items():
+        if dev.get("device_type") == "variable_load" and dev.get("enabled"):
+            name = key.split(".", 1)[1]
+            load = session.loads[name]
+            hour = round(point.seconds / session.step_seconds) % 24
+            mult = dev["load_curve"][hour]
+            requests[key] = dict(kw=mult * load.kw, kvar=mult * load.kvar)
     limited = limit_discharge(
         session.batteries, session.step_seconds, devices, requests
     )
     trace = session.apply(requests)
     for key, requested in limited.items():
         trace[key].update(requested=requested, limit_reason="逆变器效率与可用放电能量")
-    if weather or WIND in values:
-        # 仅此处允许向独立 overlay 的普通 Generator 写入经过白名单验证的数值。
-        kw = (
-            apply_generation(session, weather, devices[WIND]["kva"])
-            if weather
-            else values[WIND]
+    has_pv = PV in devices and devices[PV].get("enabled", True)
+    has_wind = (
+        WIND in devices
+        and "wind" not in session.svgs
+        and devices[WIND].get("enabled", True)
+    )
+    if weather:
+        kw = apply_generation(
+            session,
+            weather,
+            devices[WIND]["kva"] if has_wind else None,
+            has_pv=has_pv,
+            has_wind=has_wind,
         )
+        if kw is not None:
+            session.command(f"Edit Generator.wind kW={kw:.12g} kvar=0")
+            trace[WIND] = dict(requested=dict(kw=kw), applied=dict(kw=kw))
+    elif WIND in values and has_wind:
+        # 仅此处允许向独立 overlay 的普通 Generator 写入经过白名单验证的数值。
+        kw = values[WIND]
         session.command(f"Edit Generator.wind kW={kw:.12g} kvar=0")
         trace[WIND] = dict(requested=dict(kw=kw), applied=dict(kw=kw))
     return trace, weather, multipliers
 
 
+LIMIT_REASONS = {"phase_current": "SVG 额定相电流限幅"}
+
+
 def measured(trace, readings):
     for key, entry in trace.items():
         data = readings[key]
-        if "powers" in data and "kw" in entry["requested"]:
+        if "powers" in data and (
+            "kw" in entry["requested"] or "kvar" in entry["requested"]
+        ):
             sign = 1 if key.startswith("Load.") else -1
             p, q = data["powers"][0]
             entry["measured"] = dict(kw=sign * p, kvar=sign * q)
         else:
             entry["measured"] = {k: data[k] for k in entry["requested"]}
-        if entry["requested"] != entry["applied"]:
-            entry.setdefault("limit_reason", "储能 SOC 与区间能量限制")
+        if entry.get("limit_reason") in LIMIT_REASONS:
+            entry["limit_reason"] = LIMIT_REASONS[entry["limit_reason"]]
+        elif entry["requested"] != entry["applied"]:
+            default = (
+                "SVG 无功容量限幅"
+                if key.startswith("Generator.") and "kvar" in entry["requested"]
+                else "储能 SOC 与区间能量限制"
+            )
+            entry.setdefault("limit_reason", default)
 
 
 def describe(session, devices, limits, network, specs):
+    has_wind = WIND in devices and "wind" not in session.svgs
+    has_pv = PV in devices
+    preset = "hybrid" if (has_pv and has_wind) else "wind" if has_wind else "base"
     return dict(
         devices=devices,
         controls=specs,
@@ -210,9 +270,11 @@ def describe(session, devices, limits, network, specs):
         step=session.step_seconds,
         sha=session.model_sha256,
         master=session.master,
-        wind=WIND in devices,
+        wind=has_wind,
+        pv=has_pv,
+        preset=preset,
         network=network,
-        weather_bounds=BOUNDS if PV in devices else None,
+        weather_bounds=BOUNDS,
         overlays=session.overlays,
     )
 
@@ -230,6 +292,20 @@ class Sandbox:
                 self.devices[key].update(
                     inverter_curve=params["inverter_curve"], kva=params["kVA"]
                 )
+            if params.get("load_curve"):
+                self.devices[key].update(
+                    device_type="variable_load",
+                    load_curve=params["load_curve"],
+                    load_curve_meta=dict(
+                        rule="multiplier",
+                        interval_s=3600,
+                        points=24,
+                        q_mode="fixed_pf",
+                        base_kw=self.devices[key]["kw"],
+                        base_kvar=self.devices[key]["kvar"],
+                    ),
+                )
+                self.specs.pop(key, None)
         self.plan = dict(schema=1, base=session.model_sha256, changes=[])
         self.initial = Point(
             {k: v["initial"] for k, v in self.specs.items() if k != ALL},
@@ -252,6 +328,7 @@ class Sandbox:
             plan=self.plan,
             parameters=self.parameters,
             fields=FIELDS,
+            device_fields=DEVICE_FIELDS,
             matrices=MATRICES,
             winding_fields=WINDINGS,
             templates=TEMPLATES,
@@ -285,6 +362,9 @@ class Sandbox:
             if WIND in interval:
                 interval[WIND]["measured"] = dict(zip(("kw", "kvar"), -s.powers(WIND)))
             settle_energy(s, self.devices, point.soc, interval)
+            for entry in interval.values():
+                if entry.get("limit_reason") in LIMIT_REASONS:
+                    entry["limit_reason"] = LIMIT_REASONS[entry["limit_reason"]]
             point = replace(
                 point, seconds=s.time_s, soc={k: d.soc for k, d in s.batteries.items()}
             )
@@ -293,6 +373,18 @@ class Sandbox:
         s.solve()
         data = capture(s, self.devices, self.limits)
         measured(trace, data["readings"])
+        for key, dev in self.devices.items():
+            if dev.get("device_type") == "variable_load" and dev.get("enabled"):
+                hour = round(point.seconds / s.step_seconds) % 24
+                mult = dev["load_curve"][hour]
+                load = s.loads[key.split(".", 1)[1]]
+                data["readings"][key]["variable_load"] = dict(
+                    hour=hour,
+                    seconds=point.seconds,
+                    multiplier=mult,
+                    scheduled_kw=mult * load.kw,
+                    scheduled_kvar=mult * load.kvar,
+                )
         frame = dict(
             data,
             values=point.values,
@@ -314,17 +406,36 @@ class Sandbox:
 
     def run(self, op, **args):
         history = self.history.copy()
+        report = None
         if op == "preview" and args.keys() == {"key", "value"}:
             history.append(change(history[-1], self.specs, **args))
         elif (
             op == "weather"
-            and self.initial.weather
             and args.keys() - {"cycle", "start_hour"} - OPTIONAL.keys()
             == ((BOUNDS.keys() - OPTIONAL.keys()) | {"schedule"})
         ):
             history.append(replace(history[-1], weather=Weather(**args)))
-        elif op == "scenario" and self.initial.weather and args.keys() == {"series"}:
+        elif op == "weather_off" and not args:
+            history.append(replace(history[-1], weather=None))
+        elif op == "scenario" and args.keys() == {"series"}:
             source = WeatherSeries(args["series"], self.session.step_seconds)
+            history.append(replace(history[-1], weather=source))
+        elif (
+            op == "scenario_csv"
+            and {"csv_text", "site", "source", "kind"}
+            <= args.keys()
+            <= {
+                "csv_text",
+                "site",
+                "source",
+                "kind",
+                "tz_offset",
+                "missing",
+                "settings",
+            }
+        ):
+            series, report = parse_weather_csv(**args)
+            source = WeatherSeries(series, self.session.step_seconds)
             history.append(replace(history[-1], weather=source))
         elif op == "group" and args.keys() == {"profile", "value"}:
             group = {
@@ -347,4 +458,6 @@ class Sandbox:
         self.history = history[-101:]
         self.version += 1
         self.frame = dict(frame, version=self.version, undo=len(self.history) > 1)
+        if report is not None:
+            return dict(self.frame, import_report=report)
         return self.frame

@@ -99,6 +99,15 @@ Mac Studio、DSS-Python 0.15.7。Studio 事务写入温度曲线 [(-50,1.3), (25
 | panel_c | 组件温度 −50–110 °C，直接送光伏温度特性 |
 | quality | 每行与 kind 一致，外部已插补行填 imputed。缺测须在数据处理阶段显式解决，不能留空。来源标签由提供者声明，不等于本项目核验过真实性 |
 
+### 气象 CSV 导入 v1 约定
+
+入口模块 `studio/weather_csv.py`（命令行 `python -m studio.weather_csv`）和沙盘面板均直接映射至 `powerzoo.weather/1`，不新建第二套气象 schema。合成小样例见 [weather_sample.csv](examples/weather_sample.csv)（非真实观测）。
+
+- **必填列**：`timestamp`（整点 ISO-8601；若行内无时区偏移必须显式提供 `tz_offset`，禁止静默猜测）、辐照（`poa_w_m2` 或 `poa_kw_m2`）、气温（`air_c`、`air_k` 或 `air_f`）、风速（`wind_m_s`、`wind_km_h` 或 `wind_mph`）。同一物理量禁止重复列，未登记单位或列名一律报错。
+- **可选列与纯视觉边界**：`panel_c`/`panel_k`/`panel_f`（省略时按 `air_c + 0.03 × poa_w_m2` 派生）、`quality`（须为当前 `kind` 或 `imputed`）；`wind_from_deg`、`cloud_pct`、`rain_mm_h` 仅作画面显示，绝不进入潮流求解。
+- **缺测策略**：默认 `missing="reject"` 直接拒绝空值/`NA`/`nan`；显式选择 `missing="interpolate"` 时仅对内部缺测做线性插补并强制将该行 `quality` 标为 `imputed`，首末边界行缺测一律拒绝。
+- **连续性与终点**：时间必须严格递增且步长为 3600 s，重复或断档报错；最后一行仅用于终点预览，不计入有效区间。
+
 ### 合成与物理响应
 
 - 手动设置 sun、ambient、speed 为中心。随机扰动分别使用对称三角分布，最大幅度为 400 W/m²、6 °C、6 m/s 乘 spread/100。按 seed 和区间编号生成。相邻平滑取权重 p=persistence/200，使用 (1−p)×本期扰动+p×前期扰动，再裁到范围。平滑会降低方差，不是经拟合的气象随机过程。

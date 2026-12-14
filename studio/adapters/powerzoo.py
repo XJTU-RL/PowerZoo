@@ -39,16 +39,16 @@ def create(wind=False, network="13Bus", weather=False, plan=None):
     if plan is None:
         return base
     try:
-        commands, checks, ids = compile_plan(plan, base)
+        commands, checks, ids, svg_elements = compile_plan(plan, base)
     except Exception:
         base.close()
         raise
     if not commands:
         return base
     base.close()
-    candidate = _build(network, wind, weather, commands)
+    candidate = _build(network, wind, weather, commands, svg_elements=svg_elements)
     try:
-        verify_model(candidate, checks, ids)
+        verify_model(candidate, checks, ids, svg_elements=svg_elements)
         candidate.plan = plan
         return candidate
     except Exception:
@@ -56,7 +56,7 @@ def create(wind=False, network="13Bus", weather=False, plan=None):
         raise
 
 
-def _build(network, wind, weather, commands):
+def _build(network, wind, weather, commands, svg_elements=()):
     experiment, wind_bus, solar_bus, solar_kv = NETWORKS[network]
     loader = ConfigLoader()
     args = loader.load(experiment=f"configs/experiments/{experiment}.yaml").env_args
@@ -74,7 +74,11 @@ def _build(network, wind, weather, commands):
             (folder / "studio.dss").write_text("\n".join(commands), encoding="utf-8")
             overlays.append("studio.dss")
         session = DSSSession(
-            folder, args["dss_file"], overlays, args["data"]["step_seconds"]
+            folder,
+            args["dss_file"],
+            overlays,
+            args["data"]["step_seconds"],
+            svg_elements=svg_elements,
         )
     try:
         return Sandbox(session, [args["voltage_min"], args["voltage_max"]], network)

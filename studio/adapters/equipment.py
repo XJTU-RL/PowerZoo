@@ -1,13 +1,31 @@
 """OpenDSS 绕组、逆变器和同帧诊断的薄适配。"""
 
 from math import isfinite, sqrt
-from studio.device_data import WINDINGS, check_curve, check_windings
+from studio.device_data import (
+    SVG_DEFAULTS,
+    WINDINGS,
+    check_curve,
+    check_load_curve,
+    check_windings,
+)
 
 ARRAYS = dict(rated_kv="kVs", rated_kva="kVAs", r_pct="%Rs", tap_pu="Taps")
 
 
 def vector(values):
     return "[" + " ".join(f"{v:.15g}" for v in values) + "]"
+
+
+def svg_template(key, bus, nodes, kv):
+    """零有功 Model=1 稳态 SVG 教学模板（发出为正，吸收为负）。"""
+    terminal = bus[4:] + "." + ".".join(map(str, nodes))
+    initial = dict(SVG_DEFAULTS)
+    cmd = (
+        f"New {key} bus1={terminal} phases={len(nodes)} conn=wye kV={kv:.12g} "
+        f"kW=0 kvar=0 model=1 vminpu=0.01 vmaxpu=2 status=fixed "
+        f"kVA={initial['kVA']} maxkvar={initial['maxkvar']} minkvar={initial['minkvar']}"
+    )
+    return cmd, initial, terminal
 
 
 def transformer_template(key, bus, primary_kv, count, devices):
@@ -65,6 +83,23 @@ def read_curve(session, key, prop="EffCurve", check=check_curve):
     ]
     if check:
         check(points)
+    return points
+
+
+def load_curve_command(values, key, number):
+    check_load_curve(values)
+    name = f"studio_load_{key.split('.', 1)[1]}_{number}"
+    return f"New LoadShape.{name} npts=24 interval=1 mult={vector(values)}", name
+
+
+def read_load_curve(session, key):
+    name = session.read_property(key, "daily").strip()
+    if not name or not name.lower().startswith("studio_load_"):
+        return None
+    shapes = session.native.LoadShapes
+    shapes.Name = name
+    points = [float(v) for v in shapes.Pmult.tolist()]
+    check_load_curve(points)
     return points
 
 

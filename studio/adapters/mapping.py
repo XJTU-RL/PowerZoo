@@ -41,6 +41,15 @@ def catalog(session):
         transformer = "Transformer." + reg.transformer
         devices[key].update(link=transformer, **vars(reg))
         devices[transformer]["link"] = key
+    for name, svg in session.svgs.items():
+        key = "Generator." + name
+        devices[key].update(
+            device_type="svg",
+            kva=svg.kva,
+            kvar_max=svg.kvar_max,
+            kvar_max_abs=svg.kvar_max_abs,
+            rated_current_a=svg.rated_current_a,
+        )
     return devices
 
 

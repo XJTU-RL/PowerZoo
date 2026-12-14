@@ -1,7 +1,7 @@
 // 固有参数操作创建新模型，运行指令留在原来的手动控制面板。
-import { windingEditor, curveEditor, CURVE_SPECS } from "./equipment.js";
+import { windingEditor, curveEditor, CURVE_SPECS, loadCurveEditor } from "./equipment.js";
 const $ = (id) => document.getElementById(id);
-export function editor(el, model, key, apply, presets = []) {
+export function editor(el, model, key, apply, presets = [], onOpenLineEditor = null) {
   const d = model.devices[key],
     current = model.parameters[key];
   const patch = (change) => apply({ ...model.plan, changes: [...model.plan.changes, change] });
@@ -11,8 +11,9 @@ export function editor(el, model, key, apply, presets = []) {
     '<summary>设备建模 · 固有属性</summary><p class="note">在副本中重编译。成功后从零时刻开始，清空运行历史。原始文件保持不变。</p>';
   el.append(section);
   if (current) {
+    const fieldSpec = model.device_fields?.[d.device_type] || model.fields[d.kind];
     const inputs = [];
-    for (const [field, [label, unit, min, max]] of Object.entries(model.fields[d.kind])) {
+    for (const [field, [label, unit, min, max]] of Object.entries(fieldSpec)) {
       if (!Number.isFinite(current[field])) continue;
       const line = document.createElement("label");
       line.className = "row";
@@ -33,6 +34,7 @@ export function editor(el, model, key, apply, presets = []) {
     const curves = (CURVE_SPECS[d.kind] ?? []).map((spec) =>
       curveEditor(section, current[spec.key], spec, current),
     );
+    const loadCurve = d.kind === "Load" ? loadCurveEditor(section, current.load_curve) : () => true;
     const matrices = new Map();
     for (const [name, unit] of Object.entries(model.matrices)) {
       if (!current[name]) continue;
@@ -67,7 +69,7 @@ export function editor(el, model, key, apply, presets = []) {
     save.textContent = "重新建模并求解";
     save.onclick = () => {
       const values = {};
-      if (!windings(values) || curves.some((read) => !read(values))) return;
+      if (!windings(values) || curves.some((read) => !read(values)) || !loadCurve(values)) return;
       for (const input of inputs) {
         if (!input.reportValidity()) return;
         const name = input.dataset.field;
@@ -91,11 +93,18 @@ export function editor(el, model, key, apply, presets = []) {
     for (const kind of Object.keys(model.templates))
       $("addKind").add(
         new Option(
-          { Load: "负荷", Capacitor: "电容", Storage: "储能", Transformer: "配电变压器" }[kind] ||
-            kind,
+          {
+            Load: "负荷",
+            Capacitor: "电容",
+            Storage: "储能",
+            Transformer: "配电变压器",
+            SVG: "SVG 静止无功发生器",
+            VariableLoad: "可变负荷（24 h 曲线）",
+          }[kind] || kind,
           kind,
         ),
       );
+    if (onOpenLineEditor) $("addKind").add(new Option("双端线路", "Line"));
     const count = document.createElement("select");
     count.id = "windings";
     count.setAttribute("aria-label", "绕组数");
@@ -119,21 +128,36 @@ export function editor(el, model, key, apply, presets = []) {
     };
     preset.onchange = () => {
       const kind = $("addKind").value;
+      const line = kind === "Line";
       const transformer = kind === "Transformer";
       count.hidden = !transformer;
-      $("addPhase").disabled = transformer;
+      $("addPhase").hidden = line;
+      $("addName").hidden = line;
+      $("addPhase").disabled = transformer || line;
+      $("addDevice").textContent = line ? "打开双端线路编辑" : "接入并求解";
+      if (line) {
+        hints.textContent =
+          "需在沙盘选择起端与终端母线、共同可用相别和长度（km）。点击下方按钮进入双端线路编辑。";
+        return;
+      }
       if (transformer) {
         $("addPhase").value = "123";
         hints.textContent =
           "需 ABC 三相。新增 500 kVA 变压器，自动生成 0.48 kV 母线 名称_lv，三绕组另建 名称_aux。点击新母线可接入负荷或储能。";
         return;
       }
+      if (kind === "VariableLoad") {
+        hints.textContent =
+          "基准 60 kW / 20 kvar（Model=1），挂接 24 点逐小时倍率曲线（1 h 间隔，固定功率因数 Q 同倍率缩放）。接入后可在设备详情调整基准与曲线。";
+        return;
+      }
       const fields = presets[preset.value]?.values;
+      const fieldSpec = model.device_fields?.[kind.toLowerCase()] || model.fields[kind] || {};
       hints.textContent =
         Object.entries({ ...model.templates[kind], ...fields })
-          .filter(([k]) => model.fields[kind][k])
+          .filter(([k]) => fieldSpec[k])
           .map(([k, v]) => {
-            const [label, unit] = model.fields[kind][k];
+            const [label, unit] = fieldSpec[k];
             return label + " " + v + " " + unit;
           })
           .join(" · ") + "。接入后可在设备详情中调整。";
@@ -143,6 +167,10 @@ export function editor(el, model, key, apply, presets = []) {
     for (const n of ns) $("addPhase").add(new Option("ABC"[n - 1] + " 相", n));
     $("addKind").onchange();
     $("addDevice").onclick = () => {
+      if ($("addKind").value === "Line" && onOpenLineEditor) {
+        onOpenLineEditor(key);
+        return;
+      }
       const device = {
         kind: $("addKind").value,
         name: $("addName").value.trim(),

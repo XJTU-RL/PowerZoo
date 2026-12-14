@@ -1,9 +1,10 @@
 import { weatherPlot } from "./weather.js";
-import { diagnostics } from "./equipment.js";
+import { diagnostics, drawLoadCurve } from "./equipment.js";
 import { editor } from "./modeling.js";
+import { renderLineEditor } from "./line_editor.js";
 import { analysisPanel } from "./analysis.js";
 import { playback } from "./replay.js";
-import { Scene, names, phases, category } from "./scene.js";
+import { Scene, names, phases, category, displayKind, deviceStatus } from "./scene.js";
 const $ = (id) => document.getElementById(id);
 const icons = {
   list: "M8 6h13M8 12h13M8 18h13M3 6h.5M3 12h.5M3 18h.5",
@@ -50,14 +51,30 @@ let pauseReplay,
   busy = false,
   page = "",
   key = "",
+  lineDraft = null,
   alerts = [],
   query = "";
+let csvDraft = {
+  kind: "synthetic",
+  site: "",
+  source: "",
+  tz_offset: "",
+  missing: "reject",
+  open: false,
+  error: "",
+};
+let csvReport = null;
 let assets;
 const scene = new Scene($("city"), $("motion"), hover, select);
 const isBus = (id) => model.devices[id].kind === "Bus";
-const title = (id) =>
-  model.devices[id].switch ? "开关线" : model.devices[id].profile || names[model.devices[id].kind];
-const firstP = (r) => r.powers?.[0][0];
+function title(id) {
+  const d = model.devices[id];
+  if (d.switch) return "开关线";
+  if (displayKind(id, d) === "SVG") return "SVG 静止无功发生器";
+  if (displayKind(id, d) === "VariableLoad") return "可变负荷";
+  return d.profile || names[d.kind];
+}
+const firstP = (r) => r.powers?.[0]?.[0] ?? undefined;
 const peak = (r) => (r.currents_a?.length ? Math.max(...r.currents_a) : null);
 const minV = (r) =>
   Object.values(r.voltage).length ? Math.min(...Object.values(r.voltage)) : null;
@@ -68,7 +85,16 @@ const alertsFor = (r) =>
 const all = "Load.*";
 function brief(id, f = frame) {
   const r = f.readings[id];
+  const d = model.devices[id];
+  const dk = displayKind(id, d);
+  const status = deviceStatus(dk, d, r);
+  if (status) return status.text;
   if (r.enabled === false) return "停用";
+  if (dk === "VariableLoad") {
+    if (!f.converged) return "未收敛";
+    if (!Number.isFinite(firstP(r)) || !Number.isFinite(r.powers?.[0]?.[1])) return "读数缺失";
+    return num(firstP(r), 1) + " kW / " + num(r.powers[0][1], 1) + " kvar";
+  }
   if (r.voltage) return num(minV(r), 3) + " pu " + alertsFor(r).join(" ");
   if (r.tap != null) return "Tap " + num(r.tap, 5);
   if (r.state != null) return r.state ? "已投入" : "已切除";
@@ -93,11 +119,16 @@ function hover(id, x, y) {
   el.style.top = Math.max(0, Math.min(y + 16, innerHeight - el.offsetHeight - 8)) + "px";
 }
 async function api(data, endpoint = "/api") {
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+  } catch {
+    throw Error("无法连接本地 Studio 服务，请确认后端服务仍在运行后刷新页面");
+  }
   const result = await response.json();
   if (!response.ok) throw Error(result.error || "请求被拒绝");
   return result;
@@ -128,13 +159,28 @@ async function run(op, args = {}) {
       token = data.token;
       model = data.model;
       frame = previous = reference = null;
+      csvReport = null;
+      csvDraft.error = "";
       query = "";
       hide();
       scene.home();
     } else if (data.token !== token || data.frame.version <= frame.version) return;
+    if (op === "scenario_csv") {
+      csvDraft.error = "";
+      csvReport = data.frame.import_report || null;
+    } else if (["weather", "weather_off", "scenario", "reset"].includes(op)) {
+      csvReport = null;
+      csvDraft.error = "";
+    }
     if (op === "model") {
       const last = args.plan.changes.at(-1);
-      const added = last?.kind ? last.kind + "." + last.name : null;
+      const addedKind =
+        last?.kind === "SVG"
+          ? "Generator"
+          : last?.kind === "VariableLoad"
+            ? "Load"
+            : last?.kind;
+      const added = addedKind ? addedKind + "." + last.name : null;
       const target = added || key;
       model = data.model;
       previous = reference = null;
@@ -150,12 +196,20 @@ async function run(op, args = {}) {
     refresh();
   } catch (e) {
     $("status").textContent = frame ? "上次有效帧" : "加载失败";
+    if (op === "scenario_csv") {
+      csvDraft.error = e.message;
+      csvDraft.open = true;
+      if (page === "sky") show("sky");
+    } else if (op === "model" && page === "line" && lineDraft) {
+      lineDraft.serverError = e.message;
+      show("line");
+    }
     error(e.message);
   } finally {
     busy = false;
     $("network").value = model?.network || "13Bus";
     $("network").disabled = false;
-    $("case").value = model?.weather_bounds ? "hybrid" : model?.wind ? "wind" : "base";
+    $("case").value = model?.preset || (model?.pv ? "hybrid" : model?.wind ? "wind" : "base");
     $("case").disabled = false;
   }
 }
@@ -255,12 +309,30 @@ function counts() {
 }
 function hide() {
   page = key = "";
+  lineDraft = null;
+  scene.draftLine = null;
   panel.hidden = true;
   scene.panelFit(false);
   scene.selected = null;
   scene.draw();
 }
 function select(id, locate = false) {
+  if (page === "line" && lineDraft?.picking) {
+    if (!id) return;
+    if (model.devices[id]?.kind === "Bus") {
+      const slot = lineDraft.picking;
+      lineDraft[slot] = id;
+      lineDraft.serverError = "";
+      lineDraft.pickNote = "";
+      if (slot === "bus1" && !lineDraft.bus2) lineDraft.picking = "bus2";
+      else lineDraft.picking = null;
+      show("line");
+    } else {
+      lineDraft.pickNote = "请点击母线对象（" + id + " 不是母线）。";
+      show("line");
+    }
+    return;
+  }
   if (!id) {
     hide();
     return;
@@ -271,6 +343,34 @@ function select(id, locate = false) {
   if (locate || scene.covered(id)) scene.focus(id);
   else scene.draw();
   show("detail");
+}
+function openLineEditor(initialBus1 = "") {
+  if (!model?.plan || manual) return;
+  lineDraft = {
+    bus1: initialBus1,
+    bus2: "",
+    phases: "",
+    name: "",
+    length: "0.25",
+    unit: "km",
+    normAmps: "",
+    picking: initialBus1 ? "bus2" : "bus1",
+    serverError: "",
+    pickNote: "",
+    attempted: false,
+  };
+  show("line");
+}
+function linePanel() {
+  if (!lineDraft) return hide();
+  renderLineEditor(content, model, lineDraft, {
+    onDraftChange: (draftState) => {
+      scene.draftLine = draftState;
+      scene.motion();
+    },
+    onSubmit: (change) => run("model", { plan: { ...model.plan, changes: [...model.plan.changes, change] } }),
+    onCancel: hide,
+  });
 }
 function show(which) {
   if (!frame) return;
@@ -286,11 +386,12 @@ function show(which) {
     detail: key,
     sky: "风光与天气",
     loads: "负荷分类",
+    line: "新增双端线路",
   };
   $("panelHead").querySelector("strong").textContent = labels[page];
   const scroll = same ? panel.scrollTop : 0;
   panel.hidden = false;
-  scene.panelFit(["loads", "sky", "scale", "compare"].includes(which));
+  scene.panelFit(["loads", "sky", "scale", "compare", "line"].includes(which));
   const views = {
     list: () => list(false),
     issues: () => list(true),
@@ -300,6 +401,7 @@ function show(which) {
     compare,
     scale: () => edit(all),
     detail,
+    line: linePanel,
   };
   views[page]();
   panel.scrollTop = scroll;
@@ -309,7 +411,7 @@ function item(id) {
     '<button class="item" data-id="' +
     esc(id) +
     '"><span>' +
-    title(id) +
+    esc(title(id)) +
     " · " +
     esc(id.split(".")[1]) +
     "</span><small>" +
@@ -425,11 +527,25 @@ function extreme(f, kind) {
 }
 const pv = "PVSystem.solar",
   turbine = "Generator.wind";
+const hasPv = () => Boolean(model?.devices?.[pv]);
+const hasWind = () =>
+  Boolean(model?.devices?.[turbine] && displayKind(turbine, model.devices[turbine]) !== "SVG");
 const output = (id, f = frame) => (f?.readings[id] ? -firstP(f.readings[id]) : null);
 const weatherIcon =
   '<svg width="36" height="34" viewBox="0 0 42 37"><circle cx="16" cy="15" r="10" fill="#ffb439"/><path d="M16 0v3M1 15h3M5 4l3 3m19-3-3 3M1 25l5-3" stroke="#efa02f" stroke-width="2.6" stroke-linecap="round"/><path d="M14 32a7 7 0 0 1-1-14 10 10 0 0 1 19 1 6.5 6.5 0 0 1 1 13Z" fill="#a9dff3" stroke="#589cbc" stroke-width="1.4"/></svg>';
 function updateSky() {
   const w = frame.weather;
+  const pvPresent = hasPv(),
+    windPresent = hasWind();
+  const powerLine =
+    pvPresent || windPresent
+      ? [
+          pvPresent ? "光伏 " + num(output(pv), 1) + " kW" : "",
+          windPresent ? "风电 " + num(output(turbine), 1) + " kW" : "",
+        ]
+          .filter(Boolean)
+          .join("　")
+      : "无光伏/风机 · 仅昼夜/分时负荷与画面";
   $("sky").innerHTML =
     (w?.rain > 0
       ? "☂"
@@ -444,12 +560,12 @@ function updateSky() {
         num(w.ambient, 1) +
         " °C · " +
         num(w.speed, 1) +
-        " m/s<small>光伏 " +
-        num(output(pv), 1) +
-        " kW　风电 " +
-        num(output(turbine), 1) +
-        " kW</small></span>"
-      : "<span>天气与电源<small>切换到风光工况</small></span>");
+        " m/s<small>" +
+        powerLine +
+        "</small></span>"
+      : "<span>天气与环境<small>" +
+        (pvPresent || windPresent ? "当前未开启天气" : "点击开启（不重置拓扑）") +
+        "</small></span>");
 }
 function gauge(amount, max) {
   return (
@@ -462,12 +578,43 @@ function energy(id) {
 }
 function climate() {
   const w = frame.weather;
+  const pvPresent = hasPv(),
+    windPresent = hasWind();
   if (!w) {
+    const scopeNote =
+      !pvPresent && !windPresent
+        ? "当前算例为原生馈线（不含光伏与风机）。开启后可保留当前全部建模设备，用于昼夜光照、导入气象 CSV 以及勾选「分时负荷与温度响应」时的气温调荷；辐照与风速不会凭空产生发电。"
+        : windPresent && !pvPresent
+          ? "当前算例仅含示例风机、不含光伏。开启后风速将驱动风电出力，且保留当前拓扑。"
+          : "当前算例已含示例风机与光伏，可直接重新开启天气驱动。";
     content.innerHTML =
-      "<p>当前工况未启用天气。切换后将在 " +
-      model.network +
-      ' 的独立副本中加入光伏和风机，重新从初始工况开始。</p><button class="primary" id="hybrid">开启风光与天气</button>';
-    $("hybrid").onclick = () => openCase("hybrid");
+      "<p>当前未启用天气与环境层。</p>" +
+      '<p class="note">' +
+      scopeNote +
+      "</p>" +
+      '<button class="primary" id="enableWeather">在当前馈线开启天气与环境</button>' +
+      (!pvPresent || !windPresent
+        ? '<p class="note">如需体验预设风光发电，可切换含示例风光的底图（会重置当前建模方案）：</p>' +
+          '<button id="hybrid">切换至含示例风光算例</button>'
+        : "");
+    $("enableWeather").onclick = () =>
+      run("weather", {
+        sun: 800,
+        ambient: 24,
+        speed: 9,
+        spread: 0,
+        seed: 34,
+        schedule: false,
+        cycle: false,
+        start_hour: 12,
+        direction: 270,
+        cloud: 0,
+        rain: 0,
+        persistence: 0,
+        sunrise: 6,
+        sunset: 18,
+      });
+    if ($("hybrid")) $("hybrid").onclick = () => openCase("hybrid");
     return;
   }
   const t = w.settings;
@@ -490,11 +637,18 @@ function climate() {
     夜间: [0, 16, 4, 0, 10, 0, 270, 0, 6, 18],
     阵雨: [820, 22, 11, 45, 92, 36, 235, 70, 5.5, 19],
   };
+  const prodCards = [pvPresent ? energy(pv) : "", windPresent ? energy(turbine) : ""]
+    .filter(Boolean)
+    .join("");
+  const notice =
+    !pvPresent && !windPresent
+      ? '<div class="weatherNotice">当前馈线未接入光伏与风机：辐照度（POA）与风速不会改变发电出力；仅在开启「分时负荷与温度响应」时由气温调整负荷，云量/雨强/风向仅影响画面。</div>'
+      : windPresent && !pvPresent
+        ? '<div class="weatherNotice">当前馈线仅含示例风机、未接入光伏：风速驱动风电出力，辐照度（POA）暂不改变发电。</div>'
+        : "";
   content.innerHTML =
-    '<div class="production">' +
-    energy(pv) +
-    energy(turbine) +
-    "</div>" +
+    (prodCards ? '<div class="production">' + prodCards + "</div>" : "") +
+    notice +
     '<p class="note">组件平面辐照（POA） ' +
     num(w.sun, 0) +
     " W/m² · 组件 " +
@@ -502,6 +656,7 @@ function climate() {
     " °C · 风速 " +
     num(w.speed, 1) +
     " m/s</p>" +
+    '<button id="disableWeather" type="button">关闭当前天气（保留拓扑）</button>' +
     '<div class="instrument" id="weatherSeries"><strong>' +
     (w.series ? "载入天气 · " + esc(w.index + "/" + w.series.intervals) + " h" : "人工天气 · 虚拟站点") +
     "</strong>" +
@@ -523,7 +678,50 @@ function climate() {
     '<button id="weatherSave">' +
     (w.series ? "导出当前序列" : "导出 24 h 序列") +
     "</button>" +
-    '<button id="weatherOpen">载入序列</button><input type="file" id="weatherFile" hidden accept=".json"></div>' +
+    '<button id="weatherOpen">载入序列</button><input type="file" id="weatherFile" hidden accept=".json">' +
+    (csvReport && w.series?.sha256 === csvReport.sha256
+      ? '<small id="csvReport">CSV 导入摘要 · ' +
+        [
+          Object.keys(csvReport.conversions || {}).length
+            ? "已换算 " + Object.values(csvReport.conversions).join("、")
+            : "标准协议单位",
+          csvReport.imputed_rows?.length
+            ? "第 " + csvReport.imputed_rows.join(",") + " 行线性插补（已标为填补）"
+            : "无自动插补",
+          csvReport.derived_panel ? "组件温度按空气温度+POA估算" : "",
+          csvReport.visual_only_defaults?.length
+            ? csvReport.visual_only_defaults.join("/") + " 使用中性显示默认值（仅影响画面）"
+            : "",
+        ]
+          .filter(Boolean)
+          .map(esc)
+          .join("；") +
+        "</small>"
+      : "") +
+    '<details id="weatherCsvBox"' +
+    (csvDraft.open ? " open" : "") +
+    '><summary>导入本地气象 CSV</summary>' +
+    '<label class="row">来源类型<select id="csvKind" aria-label="来源类型">' +
+    '<option value="synthetic">合成 (synthetic)</option>' +
+    '<option value="forecast">预报 (forecast)</option>' +
+    '<option value="reanalysis">再分析 (reanalysis)</option>' +
+    '<option value="observed">实测 (observed)</option>' +
+    "</select></label>" +
+    '<label class="row">站点名称<input id="csvSite" placeholder="例如 sample_site"></label>' +
+    '<label class="row">来源声明<input id="csvSource" placeholder="合成样例请注明非真实观测"></label>' +
+    '<label class="row">显式时区偏移<input id="csvTz" placeholder="留空需自带偏移，如 +08:00"></label>' +
+    '<label class="row">缺测策略<select id="csvMissing" aria-label="缺测策略">' +
+    '<option value="reject">拒绝缺测（不自动填零）</option>' +
+    '<option value="interpolate">仅内部缺测线性插补并标为填补</option>' +
+    "</select></label>" +
+    '<p class="note">必填列：timestamp（整点 ISO 含偏移或指定时区）、poa_w_m2/poa_kw_m2、air_c/air_k/air_f、wind_m_s/wind_km_h/wind_mph。可选：panel_c/k/f、quality、wind_from_deg、cloud_pct、rain_mm_h（后三项仅影响画面，不改潮流）。</p>' +
+    '<button id="weatherCsvOpen" type="button">选择 CSV 文件并导入</button>' +
+    '<input type="file" id="weatherCsvFile" hidden accept=".csv,text/csv">' +
+    '<div id="csvError" class="alert" role="alert"' +
+    (csvDraft.error ? "" : " hidden") +
+    ">" +
+    esc(csvDraft.error) +
+    "</div></details></div>" +
     (w.series
       ? '<p class="note">当前按导入样本求解。下方为合成器设置，预览将退出序列模式。</p>'
       : "") +
@@ -584,6 +782,7 @@ function climate() {
     .catch((err) => {
       if (canvas.isConnected) error(err.message);
     });
+  $("disableWeather").onclick = () => run("weather_off");
   $("weatherOpen").onclick = () => $("weatherFile").click();
   $("weatherFile").onchange = async (e) => {
     try {
@@ -595,6 +794,50 @@ function climate() {
       error(err.message);
     }
     e.target.value = "";
+  };
+  $("csvKind").value = csvDraft.kind;
+  $("csvSite").value = csvDraft.site;
+  $("csvSource").value = csvDraft.source;
+  $("csvTz").value = csvDraft.tz_offset;
+  $("csvMissing").value = csvDraft.missing;
+  $("weatherCsvBox").ontoggle = () => (csvDraft.open = $("weatherCsvBox").open);
+  $("csvKind").onchange = () => (csvDraft.kind = $("csvKind").value);
+  $("csvSite").oninput = () => (csvDraft.site = $("csvSite").value);
+  $("csvSource").oninput = () => (csvDraft.source = $("csvSource").value);
+  $("csvTz").oninput = () => (csvDraft.tz_offset = $("csvTz").value);
+  $("csvMissing").onchange = () => (csvDraft.missing = $("csvMissing").value);
+  $("weatherCsvOpen").onclick = () => {
+    csvDraft.error = "";
+    $("csvError").hidden = true;
+    if (!csvDraft.site.trim() || !csvDraft.source.trim()) {
+      csvDraft.error = "请先填写站点名称与来源声明（合成样例请注明非真实观测）";
+      $("csvError").textContent = csvDraft.error;
+      $("csvError").hidden = false;
+      return;
+    }
+    $("weatherCsvFile").click();
+  };
+  $("weatherCsvFile").onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      if (file.size > 60000) throw Error("CSV 文件过大，请限制在 60 kB 内");
+      const payload = {
+        csv_text: await file.text(),
+        kind: csvDraft.kind,
+        site: csvDraft.site.trim(),
+        source: csvDraft.source.trim(),
+        missing: csvDraft.missing,
+      };
+      if (csvDraft.tz_offset.trim()) payload.tz_offset = csvDraft.tz_offset.trim();
+      await run("scenario_csv", payload);
+    } catch (err) {
+      csvDraft.error = err.message;
+      $("csvError").textContent = err.message;
+      $("csvError").hidden = false;
+      error(err.message);
+    }
   };
   $("weatherSave").onclick = async () => {
     try {
@@ -633,10 +876,10 @@ function climate() {
 function loads() {
   const groups = {};
   for (const [id, d] of Object.entries(model.devices)) {
-    if (!d.profile) continue;
+    if (!d.profile || d.device_type === "variable_load") continue;
     (groups[d.profile] ??= []).push(id);
   }
-  const total = (ids) => ids.reduce((s, id) => s + firstP(frame.readings[id]), 0);
+  const total = (ids) => ids.reduce((s, id) => s + (firstP(frame.readings[id]) ?? 0), 0);
   content.innerHTML =
     "<strong>实际用电　" +
     num(frame.load, 1) +
@@ -903,11 +1146,12 @@ function detail() {
     r = frame.readings[key],
     ref = reference || previous,
     old = ref?.readings[key];
+  const kind = displayKind(key, d);
   const editable = model.controls[key],
     tr = frame.trace[key];
   let html =
     '<div class="flex"><strong>' +
-    title(key) +
+    esc(title(key)) +
     " · " +
     esc(brief(key)) +
     '</strong><button id="locate">定位</button></div>' +
@@ -916,11 +1160,13 @@ function detail() {
     " 帧 · " +
     (editable
       ? "手动控制"
-      : frame.weather && [pv, turbine].includes(key)
-        ? "天气驱动"
-        : !manual && model.parameters?.[key]
-          ? "可编辑固有属性"
-          : "只读") +
+      : kind === "VariableLoad"
+        ? "24 h 曲线驱动"
+        : frame.weather && (key === pv || (key === turbine && kind !== "SVG"))
+          ? "天气驱动"
+          : !manual && model.parameters?.[key]
+            ? "可编辑固有属性"
+            : "只读") +
     (manual
       ? " · Δ 相对同刻" + (frame.branch ? "原策略" : esc($("rival").selectedOptions[0].text))
       : ref
@@ -954,11 +1200,28 @@ function detail() {
       row("高于保留线的电量", num(Math.max(0, r.soc - d.reserve) * d.max_kwh) + " kWh") +
       row("实测功率 · 放正充负", num(-firstP(r)) + " kW");
   }
+  if (kind === "SVG") {
+    const qActual = r.powers?.[0] ? -r.powers[0][1] : null;
+    const oldQ = old?.powers?.[0] ? -old.powers[0][1] : undefined;
+    html +=
+      metric("实测无功注入 kvar", qActual, oldQ) +
+      row("无功口径", "流出为发出(+)，流入为吸收(−)") +
+      row(
+        "容量 / 额定电流",
+        "−" +
+          num(d.kvar_max_abs, 1) +
+          " ~ +" +
+          num(d.kvar_max, 1) +
+          " kvar / " +
+          num(d.rated_current_a, 2) +
+          " A",
+      );
+  }
   if (r.state != null)
     html +=
       metric("无功注入 kvar", -r.powers[0][1], old && -old.powers[0][1]) +
       row("开关状态", r.state ? "投入" : "切除");
-  if ([pv, turbine].includes(key)) {
+  if (key === pv || (key === turbine && kind !== "SVG")) {
     html += metric("实际发出 kW", output(key), output(key, ref)) + gauge(output(key), d.kva);
     if (frame.weather) {
       const w = frame.weather;
@@ -974,14 +1237,39 @@ function detail() {
     }
   }
   if (r.enabled === false) html += row("状态", "停用，量测不可用");
-  if (r.powers)
+  if (d.kind === "Line") {
+    const lp = model.parameters?.[key];
+    const lineNodes = d.nodes?.slice(0, d.conductors || d.phases || Math.floor(d.nodes.length / 2));
+    const phaseText = lineNodes?.length ? lineNodes.map((n) => phases[n] || "?").join("") : "不可用";
+    const endpointText =
+      d.buses?.length >= 2
+        ? d.buses.join(" → ")
+        : d.parents?.length >= 2
+          ? d.parents.join(" → ")
+          : "不可用";
+    const lenText = Number.isFinite(lp?.Length)
+      ? num(lp.Length, 4) + " " + (lp?.units || "不可用")
+      : "不可用";
+    const p2 = r.powers?.[1];
+    html +=
+      row("线路端点", endpointText) +
+      row("接入相别", phaseText) +
+      row("长度与单位", lenText) +
+      row("端口 2 流入 kW / kvar", p2 ? num(p2[0], 3) + " / " + num(p2[1], 3) : "不可用");
+  }
+  if (r.powers?.[0])
     html +=
       metric("端口 1 流入 kW", firstP(r), old && firstP(old)) +
-      metric("端口 1 kvar", r.powers[0][1], old?.powers?.[0][1]) +
+      metric("端口 1 kvar", r.powers[0][1], old?.powers?.[0]?.[1]) +
       metric("最大电流 A", peak(r), old && peak(old));
+  else if (d.kind === "Line" && r.enabled !== false)
+    html += row("端口 1 流入 kW / kvar", "不可用") + row("最大电流 A", "不可用");
   if (r.losses)
     html +=
-      metric("有功损耗 kW", r.losses[0], old?.losses[0], 4) + row("负载率", percent(r.loading_pu));
+      metric("有功损耗 kW", r.losses[0], old?.losses[0], 4) +
+      row("负载率", r.loading_pu == null ? "不可用（未评级）" : percent(r.loading_pu));
+  else if (d.kind === "Line" && r.enabled !== false)
+    html += row("有功损耗 kW", "不可用") + row("负载率", "不可用");
   if (d.rating_source) html += '<p class="note">' + d.normal_a + " A · " + d.rating_source + "</p>";
   if (r.closed != null) html += row("导通", r.closed ? "闭合" : "存在断开导体");
   if (d.link) html += item(d.link);
@@ -993,14 +1281,44 @@ function detail() {
     html +=
       metric("SOC %", 100 * r.soc, old && 100 * old.soc) +
       row("额定 / 保留", d.max_kwh + " kWh / " + percent(d.reserve));
+  if (d.kind === "Load" && d.device_type === "variable_load") {
+    const vl = r.variable_load;
+    const meta = d.load_curve_meta || {};
+    const pMeas = r.powers?.[0]?.[0];
+    const qMeas = r.powers?.[0]?.[1];
+    const validMeas = frame.converged && Number.isFinite(pMeas) && Number.isFinite(qMeas);
+    const hourText = vl
+      ? `T + ${num(vl.seconds / 3600, 0)} h · 第 ${String(vl.hour).padStart(2, "0")}:00 时`
+      : "不可用";
+    html +=
+      '<section class="instrument" id="variableLoadPanel"><strong>可变负荷 · 24 h 曲线求解结果</strong>' +
+      (!frame.converged
+        ? '<b class="alert">当前潮流未收敛，实测读数不可用</b>'
+        : !validMeas
+          ? '<b class="alert">OpenDSS 端口实测 P/Q 缺失</b>'
+          : "") +
+      row("设备类型", d.device_type) +
+      row("当前时刻", hourText) +
+      row("当前曲线倍率", vl ? "× " + num(vl.multiplier, 3) : "不可用") +
+      row("基准铭牌 kW / kvar", num(meta.base_kw ?? d.kw, 2) + " / " + num(meta.base_kvar ?? d.kvar, 2)) +
+      row(
+        "OpenDSS 实测端口 P / Q",
+        validMeas ? num(pMeas, 3) + " kW / " + num(qMeas, 3) + " kvar" : "不可用",
+      ) +
+      '<canvas id="vloadCurveCanvas" width="500" height="130" aria-label="24 小时负荷倍率曲线"></canvas>' +
+      "<small>规则：24 点逐小时无量纲倍率（1 h 间隔），以铭牌 P/Q 为基准按固定功率因数等比例缩放；上方 P/Q 为 OpenDSS 实测端口流入功率。</small>" +
+      "</section>";
+  }
   if (d.kind === "Load")
     html +=
       row("铭牌 kW / kvar", d.kw + " / " + d.kvar) +
       row("原生模型 / 假设用途", d.load_model + " / " + d.profile) +
-      (manual
-        ? row("负荷来源", "回放场景")
-        : row("时段与温度系数", num(frame.multipliers[d.profile] ?? 1, 3)));
-  if (d.kind === "Generator")
+      (d.device_type === "variable_load"
+        ? row("负荷驱动", "24 小时倍率曲线（固定功率因数）")
+        : manual
+          ? row("负荷来源", "回放场景")
+          : row("时段与温度系数", num(frame.multipliers[d.profile] ?? 1, 3)));
+  if (d.kind === "Generator" && kind !== "SVG")
     html +=
       '<p class="note">' +
       esc(d.buses[0]) +
@@ -1011,7 +1329,7 @@ function detail() {
   edit(key);
   if (manual?.experiment && model.interventions?.[key]) trial(key);
   if (!manual && model.plan)
-    editor(content, model, key, (plan) => run("model", { plan }), assets?.presets);
+    editor(content, model, key, (plan) => run("model", { plan }), assets?.presets, openLineEditor);
   html = tr ? trace(tr) : "";
   if (frame.interval?.[key])
     html +=
@@ -1049,6 +1367,9 @@ function detail() {
       .join("") +
     "</details>";
   content.insertAdjacentHTML("beforeend", html);
+  if ($("vloadCurveCanvas") && d.load_curve) {
+    drawLoadCurve($("vloadCurveCanvas"), d.load_curve, r.variable_load?.hour ?? null);
+  }
   $("locate").onclick = () => scene.focus(key);
   if ($("adjustWeather")) $("adjustWeather").onclick = () => show("sky");
   if ($("native"))
@@ -1063,6 +1384,7 @@ function detail() {
 $("panelHead").querySelector("button").onclick = hide;
 for (const id of ["list", "layers", "issues", "compare", "scale", "loads", "sky"])
   $(id).onclick = () => (page === id ? hide() : show(id));
+$("addLine").onclick = () => (page === "line" ? hide() : openLineEditor());
 for (const op of ["undo", "reset", "step"]) $(op).onclick = () => run(op);
 $("fit").onclick = () => {
   hide();
