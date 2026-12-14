@@ -1,0 +1,42 @@
+{
+  "model_sha256": "998ea2976916ab94266b575797cab89ee8285c36e1de8bd3c1583b6c1e600982",
+  "base_mva": 100,
+  "ports": {
+    "IEEE34": {
+      "bus": 8,
+      "blocks": [
+        "load1p",
+        "load1q"
+      ],
+      "sensor": "Power Sensor (Three-Phase)7",
+      "anchor_kw_kvar": [
+        7851.739821876062,
+        12942.530488711882
+      ]
+    },
+    "IEEE13": {
+      "bus": 6,
+      "blocks": [
+        "loadbus6p",
+        "loadbus6q"
+      ],
+      "sensor": "Power Sensor (Three-Phase)2",
+      "anchor_kw_kvar": [
+        90000,
+        30000
+      ]
+    },
+    "IEEE37": {
+      "bus": 5,
+      "blocks": [
+        "loadbus5p1",
+        "loadbus5q1"
+      ],
+      "sensor": "LFC37 branch meter",
+      "anchor_kw_kvar": [
+        20.0,
+        20.0
+      ]
+    }
+  }
+}

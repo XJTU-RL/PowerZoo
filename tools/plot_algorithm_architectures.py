@@ -231,7 +231,7 @@ def create_training_pipeline():
 
 		# 13-16: Environments
 		"PowerZoo VVC",            # 13
-		"SmartGrid",               # 14
+		"DerVVC",               # 14
 		"Stackelberg Game",        # 15
 		"DSR",                     # 16
 

@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from evaluation.baselines import check_vvc_reference, sequential_actions
+from evaluation.baselines import check_vvc_reference
 from evaluation.metrics import EpisodeMetrics
 
 
@@ -55,18 +55,3 @@ def centralized(adapter, model, seeds, on_step=None):
         return obs, reward, terminated or truncated, info
 
     return _collect(adapter.core, seeds, reset, advance, on_step)
-
-
-def sequential(env, seeds, *, baseline=None, predict=None):
-    def advance(obs, first):
-        if predict:
-            leader = predict(0, obs)
-            states = env.publish_price(leader)
-            followers = [predict(i, state) for i, state in enumerate(states, 1)]
-        else:
-            leader, followers = sequential_actions(baseline, env.action_spaces)
-            env.publish_price(leader)
-        obs, utilities, done, info = env.respond(followers)
-        return obs, float(np.sum(utilities)), done, info
-
-    return _collect(env, seeds, lambda i, s: env.reset(load_profile_idx=i, seed=s), advance)

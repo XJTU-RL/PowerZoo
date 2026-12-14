@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from envs.powergrid.session import DSSSession
+from envs.grid_common.session import DSSSession
 
 BASE_KV_LL = 12.66
 

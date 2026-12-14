@@ -94,10 +94,3 @@ def policy_for(name, core, spaces, *, family):
         return actions
 
     return act
-
-
-def sequential_actions(name, spaces):
-    if name not in FIXED_TARGETS:
-        raise ValueError(f"顺序任务不支持的基线：{name}")
-    picks = [int(FIXED_TARGETS[name](space.n)) for space in spaces]
-    return picks[0], picks[1:]

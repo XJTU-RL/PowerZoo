@@ -11,9 +11,9 @@
 
 动作空间声明每台设备的固定槽位。当前 VVC 适配器给出全可用的离散掩码，SOC、功率及其他物理约束由仿真核心处理。算法消费逐帧掩码，并在采样、贪心选择和自举时排除被屏蔽的槽位。QMIX 和 VDN 按 worker 收集完整回合，按回合淘汰，采样时使用一步 TD 更新。自然终止和物理失败切断自举。外部时限截断使用向量环境自动重置前的观测、共享状态和掩码。
 
-## 运行 IEEE 34Bus 冒烟
+## IEEE34 配置检查与短训练
 
-以下命令只检查配置，不加载仿真。
+以下命令只检查[离散动作实验配置](../configs/experiments/vvc_34bus_discrete_marl_quickstart.yaml)，不加载仿真。设备策略的局部输入见[局部观测](scale-local-obs.md)。
 
 ```bash
 python scripts/train.py --config configs/experiments/vvc_34bus_discrete_marl_quickstart.yaml \

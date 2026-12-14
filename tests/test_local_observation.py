@@ -13,8 +13,8 @@ def _build(mode="local", extra=None):
     values = {"env": {"observation_mode": mode, "max_episode_steps": 8}}
     if extra:
         values["env"].update(extra)
-    cfg = ConfigLoader().load("happo", "smartgrid", system_ref="34Bus_PV", values=values)
-    return make_power_env("smartgrid", cfg.env_args, 0, 0)
+    cfg = ConfigLoader().load("happo", "der_vvc", system_ref="34Bus_PV", values=values)
+    return make_power_env("der_vvc", cfg.env_args, 0, 0)
 
 
 def _actions(env):

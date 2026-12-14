@@ -6,7 +6,7 @@ _EXPORTS = {
     "VVCEnv": (".vvc_env", "VVCEnv"),
     "VVCLogger": (".vvc_logger", "VVCLogger"),
     "Env": (".runtime_env", "Env"),
-    "DSSSession": ("envs.powergrid.session", "DSSSession"),
+    "DSSSession": ("envs.grid_common.session", "DSSSession"),
     "make_base_env": (".vvc.env_register", "make_base_env"),
     "remove_parallel_dss": (".vvc.env_register", "remove_parallel_dss"),
 }

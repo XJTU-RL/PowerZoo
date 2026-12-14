@@ -10,18 +10,17 @@ LDCPPO 约束策略优化。
 明说的参数取最接近其语义的默认值，全部记录在
 `docs/pistg-repro-deviations.md`，标定依据可追溯。
 
-**论文原文**：本地 PDF `papers-repro/pistg-ldcpo/arXiv2610.33654v1.pdf`
-（[目录索引](../../papers-repro/README.md)；线上来源 arXiv:2610.33654）。
+[论文原文（arXiv:2610.33654v1）](https://arxiv.org/abs/2610.33654v1)。
 
 ## 论文公式 ↔ 代码映射
 
 | 论文位置 | 内容 | 代码 |
 |---|---|---|
 | Sec. IV-A | IEEE 33-bus、CBESS@6/11/16/31、288×300s | `node_systems/33Bus_CBESS/`（框架 case 库，生成期对拍文献值；`configs/systems/33Bus_CBESS.yaml` 登记） |
-| 式(1a-f) | CBESS 能量动态与约束 | `environment/physics.py` |
+| 式(1a-f) | CBESS 能量动态与约束 | `envs/cbess/physics.py` |
 | 式(2)(3) | PV 弃光与逆变器圆约束 | `physics.map_pv_action` |
-| 式(4)-(6) | DistFlow 网络（OpenDSS 全 AC 求解替代） | `environment/cbes_env.py` + `DSSSession` |
-| 式(7) | 日经济成本+约束预算优化问题 | `config.ScenarioConfig`（预算标定） |
+| 式(4)-(6) | DistFlow 网络（OpenDSS 全 AC 求解替代） | `envs/cbess/cbes_env.py` + `DSSSession` |
+| 式(7) | 日经济成本+约束预算优化问题 | `train.estimate_budgets`（预算标定） |
 | 式(8)(9) | W=12 窗口张量/线路特征 | `train.StateEncoder`、`cbes_env._observation` |
 | 式(10) | PIAM 物理信息邻接 | `models/pistg.physics_informed_adjacency` |
 | 式(11) | GCN×2 传播 | `models/pistg.GCNLayer` |
@@ -31,11 +30,11 @@ LDCPPO 约束策略优化。
 | 式(19) | L_KCL 节点平衡损失 | `piae.loss`（排除松弛母线） |
 | 式(20) | L_VDrop 电压降一致性 | `piae.loss`（p.u. 系统） |
 | 式(21)(22) | L_recon 与 β 加权 | `piae.loss`、`pretrain.py` |
-| 式(23)(24) | CMDP 元素/奖励/三成本 | `environment/cbes_env.py`、`physics.py` |
+| 式(23)(24) | CMDP 元素/奖励/三成本 | `envs/cbess/cbes_env.py`、`physics.py` |
 | 式(25)(26) | SOC 感知动作映射 | `physics.map_cbess_action` |
-| 式(27)-(29) | 折扣回报与约束规划 | `algo/ldcppo.py`（预算机制） |
+| 式(27)-(29) | 折扣回报与约束规划 | `algorithms/centralized/ldcppo.py`（预算机制） |
 | 式(30)-(33) | 逐流 GAE、ζ 标准化、critic 回归 | `ldcppo.compute_gae/update` |
-| 式(34)(35) | 高斯策略与 clipped surrogate | `algo/networks.GaussianActor` |
+| 式(34)(35) | 高斯策略与 clipped surrogate | `algorithms/centralized/networks.py` |
 | 式(36) | 参数更新与乘子对偶上升 | `ldcppo.update` |
 | 表 III/VI/V | 评估口径 | `evaluate.py` |
 
@@ -55,7 +54,7 @@ python -m research.pistg_ldcpo.train --method pistg --episodes 2000 \
     --budget-fraction 0.10
 
 # 3) 评估（100 测试回合，论文表 III/VI/V 口径）
-python -m research.pistg_ldcpo.evaluate --run-dir results/pistg_ldcpo/full_pistg
+python -m research.pistg_ldcpo.evaluate --run-dir results/pistg_ldcpo/v2_pistg
 
 # 全量流水线（PIAE×2 + 训练×3 + 评估×3，约 9-10 小时）
 zsh research/pistg_ldcpo/scripts/run_full.sh
@@ -64,28 +63,7 @@ zsh research/pistg_ldcpo/scripts/run_full.sh
 测试：`python -m pytest tests/test_pistg_repro.py -o addopts="" -q`
 （依赖外部数据的测试在数据未生成时显式 skip 并说明原因）
 
-## 目录
+## 代码与结果
 
-```
-case/               （已迁出）算例在框架 case 库 node_systems/33Bus_CBESS/
-data/               Ausgrid → 5-min 逐日剖面（prepare + 运行时存取）
-environment/        CBESS 环境（CMDP）、物理层纯函数、会话工具
-models/             PISTG 编码器与 PIAE
-algo/               LDCPPO（网络 + 更新规则）
-pretrain.py         Stage 1 编码器预训练
-train.py            Stage 2 训练（含 STG/flat 基线开关）
-evaluate.py         测试期评估
-scripts/run_full.sh 全量流水线
-```
-
-**框架分层（2026-11-21 起）**：环境与算法已按框架规则入库——
-`envs/cbess/`（CBESSConfig/CBESEnv/CBESSTaskEnv，ENVIRONMENTS 注册 "cbess"）与
-`algorithms/centralized/`（LDCPPO + CENTRALIZED_ALGOS）。本目录保留研究入口
-（pretrain/train/evaluate，含 PISTG/PIAE 编码器与 W=12 窗口）与数据管线；
-框架标准入口：`python scripts/train_centralized.py --backend ldcppo --config
-configs/experiments/cbess_ldcppo_quickstart.yaml`（平铺观测口径；PISTG 编码器
-骨干的接入为后续项）。
-
-复现范围（本轮）：PISTG-LDCPPO + LDCPPO（flat）+ STG-LDCPPO 三配置
-（论文表 VIII 消融主线）。TD3/SAC/PISTG-CPO/PI-GR 变体与 69-bus 为
-第二阶段。
+- [CBESS 环境](../../envs/cbess/README.md)和[集中控制算法](../../algorithms/centralized/)由平台维护。标准入口为 `python scripts/train_centralized.py --backend ldcppo --config configs/experiments/cbess_ldcppo_quickstart.yaml`，采用平铺观测。
+- 本目录保留 [PISTG 编码器](models/)、[剖面处理](data/)、预训练、带时间窗口的训练及评估入口。复现范围和偏差见[结果报告](../../docs/pistg-repro-results.md)。

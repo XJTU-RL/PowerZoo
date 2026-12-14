@@ -4,14 +4,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from envs.powergrid.measurements import (
+from envs.grid_common.measurements import (
     line_loading,
     summarize_branch_stats,
     transformer_loading,
     voltage_summary,
 )
-from envs.powergrid.session import DSSSession
-from envs.powergrid.state import GridState
+from envs.grid_common.session import DSSSession
+from envs.grid_common.state import GridState
 
 
 def test_legacy_snapshot_does_not_imply_convergence_or_zero_load():

@@ -22,7 +22,7 @@ def test_research_study_template_structure_and_pinning():
         "src/study_example/__init__.py",
         "src/study_example/wrapper.py",
         "src/study_example/run_study.py",
-        "paper/OVERLEAF.md",
+        "OVERLEAF.md",
     ]
     for rel in required:
         path = TEMPLATE / rel
@@ -30,6 +30,7 @@ def test_research_study_template_structure_and_pinning():
         text = path.read_text(encoding="utf-8")
         assert not PRIVATE_PATH_PATTERN.search(text), f"模板含本机绝对路径：{rel}"
 
+    assert not (TEMPLATE / "paper").exists(), "模板须为 Git 子模块预留空路径"
     pyproject = (TEMPLATE / "pyproject.toml").read_text(encoding="utf-8")
     assert "PowerZoo @ git+https://github.com/XJTU-RL/PowerZoo.git@" in pyproject
 

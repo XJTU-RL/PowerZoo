@@ -1,7 +1,6 @@
 # IEEE34 原生连续储能与 MADDPG／MATD3
 
-这是连续控制接口与离策略采样验证，不引入 SHOM 排序，也不依赖离散
-MARL 基线。默认 VVC 仍允许策略控制原有机械设备和储能。
+[IEEE34 连续控制预设](../configs/experiments/vvc_34bus_continuous_storage_quickstart.yaml)只将两台储能交给策略控制。需要协调机械设备和储能的离散动作时，见[离散 MARL 基线](discrete-marl-vvc.md)。
 
 ## 接口边界
 
@@ -9,7 +8,7 @@ MARL 基线。默认 VVC 仍允许策略控制原有机械设备和储能。
   Storage 对应一个 `Box(-1, 1, (1,))` actor。归一化指令按设备额定功率映射，
   实际限幅、SOC 和时间推进由 OpenDSS 会话处理。
 - IEEE34 的电容器和调压器保持编译后的设置，仍参与仿真和观测，不再占用
-  动作槽位。PV 保持模型设定。新模式必须有原生储能；普通 VVC 的动作路径不变。
+  动作槽位。PV 保持模型设定。这一模式要求模型包含原生储能。
 - MADDPG 和 MATD3 通过公共训练入口采集原生连续动作并更新 replay；MATD3
   保留双 critic 和延迟 actor 更新。仅在新储能模式改变随机预热取样方式；
   其它离策略模式继续使用原有可用动作规则。HADDPG／HATD3 未接入本模式，

@@ -3,8 +3,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from scripts.verify_lfc_platform_evidence import check_loop
-from scripts.check_lfc_platform_witness import verify
+from scripts.lfc.verify_lfc_platform_evidence import check_loop
+from scripts.lfc.check_lfc_platform_witness import verify
 
 
 class EvidenceQualityTest(unittest.TestCase):

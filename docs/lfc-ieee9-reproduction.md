@@ -16,7 +16,7 @@
 在仓库根目录运行。需要已安装的 MATLAB 和对应 Python Engine、有许可证的 Simulink/Simscape Electrical（含所用模块）、DSS-Python 与项目 Python 依赖。本次在 Linux、MATLAB R2025b 上验证；无桌面会话时可使用 Xvfb。
 
 ```bash
-xvfb-run -a python scripts/check_lfc.py --matlab
+xvfb-run -a python scripts/checks/check_lfc.py --matlab
 ```
 
 预期出现 `[PASS] matlab` 和 `LFC_CHECK_RESULT=OK`。不传 `--matlab` 时不得将结构和 OpenDSS 检查视为联合仿真通过。

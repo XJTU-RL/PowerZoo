@@ -181,25 +181,18 @@ def test_ci_wires_the_conventions_and_simulation_input_guards():
 
 
 def test_scripts_index_names_every_script_and_nothing_else():
-    """scripts/README.md 是入口索引：点名的脚本必须存在，目录里的脚本也必须被点名或被通配覆盖。"""
-    from fnmatch import fnmatch
-
-    readme = (ROOT / "scripts" / "README.md").read_text(encoding="utf-8")
-    named, missing = set(), []
-    for token in sorted(set(re.findall(r"[\w./-]*[\w.-]+\.py\b", readme))):
-        path = ROOT / token if "/" in token else ROOT / "scripts" / token
-        if not path.is_file():
-            missing.append(token)
-        elif path.parent == ROOT / "scripts":
-            named.add(path.name)
-    assert not missing, f"scripts/README.md 点名了不存在的脚本：{missing}"
-    patterns = [token.strip() for token in re.findall(r"`([^`\n]+)`", readme) if "*" in token]
-    unlisted = sorted(
-        path.name
-        for path in (ROOT / "scripts").glob("*.py")
-        if path.name not in named and not any(fnmatch(path.name, pattern) for pattern in patterns)
+    """按仓库相对路径逐项核对，防止子目录脚本漏登记或同名误判。"""
+    scripts = ROOT / "scripts"
+    readme = (scripts / "README.md").read_text(encoding="utf-8")
+    named = set(re.findall(r"\bscripts/[\w./-]+\.(?:py|ps1)\b", readme))
+    actual = {
+        path.relative_to(ROOT).as_posix()
+        for path in scripts.rglob("*")
+        if path.is_file() and path.suffix in {".py", ".ps1"}
+    }
+    assert named == actual, (
+        f"未登记脚本：{sorted(actual - named)}；无效入口：{sorted(named - actual)}"
     )
-    assert not unlisted, f"scripts/README.md 未登记这些脚本：{unlisted}"
 
 
 def test_tests_readme_only_uses_registered_markers():
@@ -220,16 +213,8 @@ def test_tests_readme_only_uses_registered_markers():
 
 TOP_LEVEL = frozenset(
     "configs docs envs scripts tests utils runners algorithms models common node_systems "
-    "scenarios data examples research archive .github .claude training_ui tools "
+    "scenarios data examples research archive .github .claude tools "
     "huggingface_spaces papers-repro constraints".split()
-)
-# 计划、实施与验证记录描述的是当时的文件布局，允许引用后来移除的文件；参考文档不允许。
-HISTORICAL_RECORDS = frozenset(
-    "agent-text-audit configuration-audit development-discipline-source pr60-followup-validation "
-    "rework-review-fixes scale-local-obs uk-mvlv-import smart-ds-import "
-    "merge-validation-2026-11-06 redundancy-cleanup physics-refactor-progress "
-    "physical-consistency-plan lfc-123-transfer-calibration training-entrypoints "
-    "windows-runtime review-remediation-4d8af3b5 pistg-repro-results".split()
 )
 EXTERNAL_PATHS = ("data/external", ".claude/worktrees")
 
@@ -238,8 +223,6 @@ def test_reference_docs_only_mention_existing_repo_paths():
     """参考文档里写出的仓库路径必须存在：文档复述代码时最容易在这里腐烂。"""
     violations = []
     for doc in sorted((ROOT / "docs").rglob("*.md")):
-        if "plans" in doc.relative_to(ROOT / "docs").parts or doc.stem in HISTORICAL_RECORDS:
-            continue
         for path in sorted(repo_paths(doc.read_text(encoding="utf-8"))):
             if path.startswith(EXTERNAL_PATHS) or path.split("/")[0] not in TOP_LEVEL:
                 continue
@@ -258,3 +241,34 @@ def test_pull_request_template_lists_the_four_sections():
 def test_roadmap_records_no_machine_specific_paths():
     roadmap = (ROOT / "docs/development-roadmap.html").read_text(encoding="utf-8")
     assert not MACHINE_PATH.findall(roadmap), "路线图不应记录本机路径"
+
+
+def test_docs_links_and_showcase_assets_exist():
+    """检查相对链接和 Pages 指回主分支的链接，不向外部站点发送请求。"""
+    from urllib.parse import unquote, urlsplit
+
+    docs = ROOT / "docs"
+    sources = [ROOT / "README.md", ROOT / "PowerZoo环境说明.md", *docs.rglob("*.md")]
+    sources.extend([docs / "index.html", docs / "zh/index.html", docs / "development-roadmap.html"])
+    missing = []
+    for source in sources:
+        text = source.read_text(encoding="utf-8")
+        if source.suffix == ".md":
+            links = re.findall(r"\]\(([^)\s]+)\)", text)
+        else:
+            links = re.findall(r'(?:src=|href=|"url":\s*)"([^"]+)"', text)
+        for link in links:
+            url = urlsplit(link)
+            target = unquote(url.path)
+            if not target:
+                continue
+            if url.netloc or url.scheme:
+                match = re.fullmatch(r"/XJTU-RL/PowerZoo/(?:blob|tree)/main/(.+)", target)
+                if url.netloc != "github.com" or not match:
+                    continue
+                path = ROOT / match.group(1)
+            else:
+                path = source.parent / target
+            if not path.resolve().is_relative_to(ROOT) or not path.exists():
+                missing.append(f"{source.relative_to(ROOT)} -> {link}")
+    assert not missing, "\n".join(missing)

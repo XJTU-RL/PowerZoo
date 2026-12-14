@@ -260,7 +260,7 @@ class ConfigLoader:
         check(
             system.get("constraints", {}), {"voltage_min", "voltage_max"}, "constraints"
         )
-        weights = environment_class("smartgrid")().reward_weights
+        weights = environment_class("der_vvc")().reward_weights
         check(system.get("default_rewards", {}), asdict(weights), "default_rewards")
         devices = system.get("devices", {})
         check(devices, {"regulators", "batteries", "pv_systems"}, "devices")
@@ -280,7 +280,7 @@ class ConfigLoader:
             values["system_name"] = info["name"]
         if "max_steps" in system.get("episode", {}):
             values["max_episode_steps"] = system["episode"]["max_steps"]
-        if family in ("vvc", "smartgrid"):
+        if family in ("vvc", "der_vvc"):
             values["environment_specific"] = {
                 "devices": system.get("devices", {}),
                 "reward_weights": system.get("default_rewards", {}),
@@ -423,7 +423,7 @@ class ConfigLoader:
         if experiment_data:
             profiles.append((experiment_data, experiment_source))
         if values:
-            profiles.append((values, "Python / UI overrides"))
+            profiles.append((values, "Python overrides"))
 
         # 先确定最终引用，再展开一次，避免系统切换后残留上一系统的派生字段。
         final_system, final_training = system_ref, None
@@ -602,15 +602,6 @@ class ConfigLoader:
         name = config.main_args["algo"]
         if name in DISCRETE_VVC_ALGORITHMS:
             validate_discrete_vvc(name, family, algo, env)
-        sequential = name == "sequential_ppo"
-        if (family == "stackelberg") != sequential:
-            raise ConfigError(
-                "Stackelberg顺序非合作任务只使用sequential_ppo；同步协作任务不能使用该训练器"
-            )
-        if sequential:
-            from envs.stackelberg.training import validate_settings
-
-            validate_settings(config)
         if env.get("dss_act") and not algo["render"]["use_render"]:
             raise ConfigError(
                 "env.dss_act=true 会启用 DSS 自动控制，使 RL 动作无效；训练时请关闭"

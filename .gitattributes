@@ -4,8 +4,15 @@ archive/physics_refactor_vvc/** -text -diff
 archive/physics_refactor_district/** -text -diff
 archive/physics_refactor_dsr/** -text -diff
 
-archive/physics_refactor_stackelberg/** -text -diff
+# 保持文本行尾规范
 
 # Circuit models and scenario overlays verify exact bytes (SHA-256) across platforms.
 node_systems/** -text
 scenarios/** -text
+
+# LFC receiver verification reads these exact Python source bytes on every OS.
+scripts/lfc_bus8_exchange.py text eol=lf
+scripts/lfc_bus8_receiver.py text eol=lf
+scripts/check_lfc_123_coupling.py text eol=lf
+envs/lfc/native_feeder_123.py text eol=lf
+envs/lfc/receiver_123.py text eol=lf

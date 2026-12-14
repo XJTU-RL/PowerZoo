@@ -22,7 +22,7 @@ from utils.external_cases import (
     external_root,
     verify,
 )
-from envs.powergrid.case_inventory import dependency_closure
+from envs.grid_common.case_inventory import dependency_closure
 
 pytestmark = [pytest.mark.requires_opendss]
 
@@ -141,8 +141,8 @@ def test_closure_reports_missing_datafile_with_line(smartds_like_model):
 
 
 def _session_and_series(smartds_like_model):
-    from envs.powergrid.session import DSSSession
-    from envs.powergrid.smartds_timeseries import SmartDSTimeseries
+    from envs.grid_common.session import DSSSession
+    from envs.grid_common.smartds_timeseries import SmartDSTimeseries
 
     session = DSSSession(smartds_like_model, "feeder/Master.dss")
     series = SmartDSTimeseries(smartds_like_model, "feeder/Master.dss").bind(session)
@@ -181,8 +181,8 @@ def test_timeseries_pv_units_and_temperature(smartds_like_model):
 
 def test_timeseries_rejects_broken_peak(smartds_like_model, tmp_path):
     _profile(smartds_like_model / "profiles" / "com_kw_1_pu.csv", np.full(POINTS, 0.4))
-    from envs.powergrid.smartds_timeseries import SmartDSTimeseries
-    from envs.powergrid.session import DSSSession
+    from envs.grid_common.smartds_timeseries import SmartDSTimeseries
+    from envs.grid_common.session import DSSSession
 
     session = DSSSession(smartds_like_model, "feeder/Master.dss")
     try:
@@ -237,7 +237,7 @@ def test_loadmult_guard_rejects_double_counting(tmp_path):
         "new circuit.t\nedit vsource.source basekV=1.0\nnew load.l1 bus1=sourcebus"
         " kW=1\nset loadmult=1.5\nsolve\n",
     )
-    from envs.powergrid.session import DSSSession
+    from envs.grid_common.session import DSSSession
 
     with pytest.raises(RuntimeError, match="LoadMult"):
         DSSSession(root, "model.dss")
@@ -249,8 +249,8 @@ def test_loadmult_guard_rejects_double_counting(tmp_path):
 
 
 def test_invcontrol_bindings_strip_class_prefix(smartds_like_model):
-    from envs.powergrid.session import DSSSession
-    from envs.powergrid.devices import invcontrol_bindings
+    from envs.grid_common.session import DSSSession
+    from envs.grid_common.devices import invcontrol_bindings
 
     session = DSSSession(smartds_like_model, "feeder/Master.dss")
     try:
@@ -260,7 +260,7 @@ def test_invcontrol_bindings_strip_class_prefix(smartds_like_model):
 
 
 def test_pv_command_request_modes():
-    from envs.powergrid.devices import PVDevice, pv_command_request
+    from envs.grid_common.devices import PVDevice, pv_command_request
 
     pv = PVDevice(pmpp=2.0, kva=2.0, kvar_max=1.1, kvar_max_abs=0.6, pt_curve="")
     pq = pv_command_request(pv, fraction=0.5, qcommand=1.0, available_kw=1.0)
@@ -383,15 +383,15 @@ _SMARTDS_REPORT = verify("smart_ds_sfo_p4udt4")
 _SMARTDS_READY = _SMARTDS_REPORT is not None and _SMARTDS_REPORT["status"] == "ok"
 requires_smartds = pytest.mark.skipif(
     not _SMARTDS_READY,
-    reason="外部算例 smart_ds_sfo_p4udt4 未下载：python scripts/download_external_case.py --case smart_ds_sfo_p4udt4",
+    reason="外部算例 smart_ds_sfo_p4udt4 未下载：python scripts/cases/download_external_case.py --case smart_ds_sfo_p4udt4",
 )
 
 
 @pytest.mark.slow
 @requires_smartds
 def test_smartds_p4udt4_inventory_and_timeseries():
-    from envs.powergrid.session import DSSSession
-    from envs.powergrid.smartds_timeseries import SmartDSTimeseries
+    from envs.grid_common.session import DSSSession
+    from envs.grid_common.smartds_timeseries import SmartDSTimeseries
     from utils.external_cases import locate_entry
 
     folder, master = locate_entry("smart_ds_sfo_p4udt4", "solar_high_none")
@@ -446,9 +446,9 @@ def test_smartds_pv_control_modes_end_to_end():
             }
         }
         cfg = ConfigLoader().load(
-            "happo", "smartgrid", system_ref="SMARTDS_P4UDT4", values=values
+            "happo", "der_vvc", system_ref="SMARTDS_P4UDT4", values=values
         )
-        return make_power_env("smartgrid", cfg.env_args, 0, 0)
+        return make_power_env("der_vvc", cfg.env_args, 0, 0)
 
     env = build("rl")
     try:
@@ -488,15 +488,15 @@ _RDT_REPORT = verify("smart_ds_gso_rdt1534")
 _RDT_READY = _RDT_REPORT is not None and _RDT_REPORT["status"] == "ok"
 requires_rdt = pytest.mark.skipif(
     not _RDT_READY,
-    reason="外部算例 smart_ds_gso_rdt1534 未下载：python scripts/download_external_case.py --case smart_ds_gso_rdt1534",
+    reason="外部算例 smart_ds_gso_rdt1534 未下载：python scripts/cases/download_external_case.py --case smart_ds_gso_rdt1534",
 )
 
 
 @pytest.mark.slow
 @requires_rdt
 def test_smartds_rdt1534_loads_and_timeseries():
-    from envs.powergrid.session import DSSSession
-    from envs.powergrid.smartds_timeseries import SmartDSTimeseries
+    from envs.grid_common.session import DSSSession
+    from envs.grid_common.smartds_timeseries import SmartDSTimeseries
     from utils.external_cases import locate_entry
 
     folder, master = locate_entry("smart_ds_gso_rdt1534", "solar_high_none")
@@ -522,8 +522,8 @@ def test_probe_restores_fixed_pf_semantics():
     pf 必须保持 -0.95，且辐照变化时无功按 pf 跟随有功（而非钉在探测期
     导出的 kvar 值）。
     """
-    from envs.powergrid.session import DSSSession
-    from envs.powergrid.smartds_timeseries import SmartDSTimeseries
+    from envs.grid_common.session import DSSSession
+    from envs.grid_common.smartds_timeseries import SmartDSTimeseries
     from utils.external_cases import locate_entry
 
     folder, master = locate_entry("smart_ds_sfo_p4udt4", "solar_high_none")
@@ -567,7 +567,7 @@ def test_probe_restores_explicit_kvar_for_controlled_pv():
     """RL 显式写 kvar 的 PV：探测恢复显式 kvar（pf 已被接管覆盖）。"""
     import numpy as np
 
-    from envs.powergrid.session import DSSSession
+    from envs.grid_common.session import DSSSession
 
     from pathlib import Path
     import tempfile

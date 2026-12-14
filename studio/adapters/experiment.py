@@ -2,7 +2,7 @@
 
 from math import isclose
 
-from envs.powergrid.measurements import voltage_summary
+from envs.grid_common.measurements import voltage_summary
 from .mapping import capture
 from .simulation import Point, change, device_request
 

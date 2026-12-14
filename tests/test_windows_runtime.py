@@ -40,20 +40,20 @@ def test_dataset_respects_another_process_lock(tmp_path, monkeypatch):
     import json
     import time
     from filelock import FileLock
-    from envs.smartgrid.base_env.env_config import DataConfig
-    from envs.smartgrid.data_process import dataset
+    from envs.der_vvc.base_env.env_config import DataConfig
+    from envs.der_vvc.data_process import dataset
 
     cfg = DataConfig(episodes_per_split=6)
     key = hashlib.sha256(
         json.dumps(dataset._generation(cfg, 24), sort_keys=True).encode()
     ).hexdigest()[:20]
-    folder = tmp_path / "results/powergrid_data" / key
+    folder = tmp_path / "results/grid_common_data" / key
     folder.parent.mkdir(parents=True)
     marker = tmp_path / "waiting"
     code = """import sys
 from pathlib import Path
-from envs.smartgrid.data_process import dataset
-from envs.smartgrid.base_env.env_config import DataConfig
+from envs.der_vvc.data_process import dataset
+from envs.der_vvc.base_env.env_config import DataConfig
 dataset.ROOT=Path(sys.argv[1])
 original=dataset.FileLock
 class SignalingLock(original):
@@ -167,7 +167,8 @@ def test_gitattributes_preserves_exact_circuit_and_scenario_bytes(tmp_path):
 def test_benchmark_and_uk_mvlv_scripts_peak_rss_cross_platform(monkeypatch):
     """POSIX-only resource import must not break Windows; missing backend returns None."""
     import math
-    from scripts import benchmark_scale, check_uk_mvlv
+    from scripts.benchmarks import benchmark_scale
+    from scripts.cases import check_uk_mvlv
 
     for module in (benchmark_scale, check_uk_mvlv):
         rss = module._peak_rss_gb()
@@ -183,7 +184,8 @@ def test_peak_rss_helpers_report_gib_on_linux(monkeypatch):
     """两个脚本的峰值内存都按 GiB 报告；Linux 的 ru_maxrss 单位是 KiB。"""
     import types
 
-    from scripts import benchmark_scale, check_uk_mvlv
+    from scripts.benchmarks import benchmark_scale
+    from scripts.cases import check_uk_mvlv
 
     stub = types.SimpleNamespace(
         RUSAGE_SELF=0,

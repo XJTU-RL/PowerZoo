@@ -44,13 +44,6 @@
       "sha256_lf": "a53ff2ea3f675bca4111c88064e3cfc2338975ce0be080ce4cb157cd03eef16d"
     },
     {
-      "original": "examples/multi_agent/scripts/train_stackelberg.py",
-      "archived": "archive/legacy-training/examples/multi_agent/scripts/train_stackelberg.py.txt",
-      "reason": "仅封装环境默认名，统一入口可由实验配置选择环境",
-      "replacement": "scripts/train.py --config <experiment.yaml>",
-      "sha256_lf": "1ff07453a5dd4c5b052648e3f2da210e180791a5c962e71a520a1ab9eac0164b"
-    },
-    {
       "original": "examples/multi_agent/scripts/train_dsr_aggregation.py",
       "archived": "archive/legacy-training/examples/multi_agent/scripts/train_dsr_aggregation.py.txt",
       "reason": "仅封装环境默认名，统一入口可由实验配置选择环境",

@@ -8,11 +8,11 @@
 
 ```sh
 out="$(mktemp -d)"
-python -m scripts.replay_ieee34_vvc run "$out/native"
-python -m scripts.replay_ieee34_vvc check "$out/native/trace.json"
+python -m scripts.cases.replay_ieee34_vvc run "$out/native"
+python -m scripts.cases.replay_ieee34_vvc check "$out/native/trace.json"
 ```
 
-[回放脚本](../../../scripts/replay_ieee34_vvc.py)用 [#70 算例登记](../../../scenarios/vvc/cases.yaml)的 `stage_reference("ieee34", ...)` 生成底板、独立储能叠加层和既有 [vvc_reference_smoke 预设](../../../configs/experiments/vvc_reference_smoke.yaml)，再经 `ConfigLoader` 和 `make_power_env("vvc", ..., rank=0, seed=17)` 走正式构造、`reset`、`step` 和关闭路径。生成的 `replay.yaml` 含该次运行的模型与数据绝对路径，可供同一目录上的对照接口直接使用。换机器时需要重新生成目录。
+[回放脚本](../../../scripts/cases/replay_ieee34_vvc.py)用 [#70 算例登记](../../../scenarios/vvc/cases.yaml)的 `stage_reference("ieee34", ...)` 生成底板、独立储能叠加层和既有 [vvc_reference_smoke 预设](../../../configs/experiments/vvc_reference_smoke.yaml)，再经 `ConfigLoader` 和 `make_power_env("vvc", ..., rank=0, seed=17)` 走正式构造、`reset`、`step` 和关闭路径。生成的 `replay.yaml` 含该次运行的模型与数据绝对路径，可供同一目录上的对照接口直接使用。换机器时需要重新生成目录。
 
 - **数据。** 公共合成器，种子 `118603`、噪声 `0.0`、每个划分 8 日。读取 `validation` 中唯一的 `sunny` 日 `validation_000`，逐日 CSV SHA-256 为 `9471639a529f1662ad2c84dca8f9514ca207de50b6ae964397ac100442b87ef8`。环境用 DSS 负荷铭牌及既有分组映射，模型无 PV。时钟从 0 秒开始，负荷输入按左端取样，最后区间于 86400 秒自然终止。
 - **初态。** 复位种子 `17`。C844 和 C848 均投入，六个执行绕组均在 1.0 p.u.，两台储能均为 50% SOC。底板、叠加层、动作与观测清单、解析后的环境配置和负荷分组均在轨迹头绑定摘要。
@@ -43,11 +43,11 @@ python -m scripts.replay_ieee34_vvc check "$out/native/trace.json"
 
 ```sh
 sed '2s/^0,0,/0,1,/' docs/case-studies/vvc-ieee34/fixed-actions.csv > "$out/changed-actions.csv"
-python -m scripts.replay_ieee34_vvc run "$out/changed-action" --actions "$out/changed-actions.csv"
-python -m scripts.replay_ieee34_vvc check "$out/changed-action/trace.json"
+python -m scripts.cases.replay_ieee34_vvc run "$out/changed-action" --actions "$out/changed-actions.csv"
+python -m scripts.cases.replay_ieee34_vvc check "$out/changed-action/trace.json"
 
-python -m scripts.replay_ieee34_vvc run "$out/changed-seed" --data-seed 118604
-python -m scripts.replay_ieee34_vvc check "$out/changed-seed/trace.json"
+python -m scripts.cases.replay_ieee34_vvc run "$out/changed-seed" --data-seed 118604
+python -m scripts.cases.replay_ieee34_vvc check "$out/changed-seed/trace.json"
 ```
 
 ## 用同一动作表对拍 PettingZoo
@@ -63,7 +63,7 @@ from pathlib import Path
 import sys
 
 from envs.vvc.parallel_adapter import VVCParallelAdapter
-from scripts.replay_ieee34_vvc import (
+from scripts.cases.replay_ieee34_vvc import (
     ACTIONS, RESET_SEED, read_actions, record_interval, snapshot, trace_header, write_trace,
 )
 from utils.config_pipeline import ConfigLoader
@@ -93,7 +93,7 @@ with closing(VVCParallelAdapter(wrapper)) as env:
     assert not env.agents
 write_trace(output / "parallel.json", header, initial, intervals)
 PY
-python -m scripts.replay_ieee34_vvc check "$out/native/parallel.json"
+python -m scripts.cases.replay_ieee34_vvc check "$out/native/parallel.json"
 ```
 
 第三方训练验收的优先顺序是先用公共工厂重复该全天对拍，再冻结同权限的有序观测、动作、馈线、数据划分及工件摘要。随后使用有明确许可的第三方算法，小预算验证一次真实参数更新、保存及独立进程重载，并用单独保留的多日场景做最终评估。算法性能比较需明确预测信息、执行权限和动作时序。旧 IEEE13 PPO 的 `legacy_physics_only` 契约继续由[既有验收说明](../../vvc-acceptance-contract.md)维护。

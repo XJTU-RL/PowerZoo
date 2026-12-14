@@ -162,8 +162,7 @@ def test_split_conflicts_and_missing_smartds_days_are_rejected_before_simulation
     [
         ("dsr_13bus", "qualified_served_kwh"),
         ("district_dispatch", "total_cost_yuan"),
-        ("smartgrid_synthetic", "pv_output_kwh"),
-        ("stackelberg_13bus", "retail_revenue_yuan"),
+        ("der_vvc_synthetic", "pv_output_kwh"),
     ],
 )
 def test_real_task_ledger_fields(config, metric):

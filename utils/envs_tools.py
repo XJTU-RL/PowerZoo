@@ -70,8 +70,6 @@ def _vector_env(env_name, seed, n_threads, env_args, evaluation=False):
     from utils.config_validation import environment_family
 
     family = environment_family(env_name)
-    if family == "stackelberg":
-        raise ValueError("顺序任务不能使用同步MARL worker；请用sequential_ppo")
     from utils.environment_registry import environment_spec
 
     if environment_spec(family).interaction == "centralized":
@@ -79,7 +77,7 @@ def _vector_env(env_name, seed, n_threads, env_args, evaluation=False):
             f"{family} 家族为集中控制形态，请走单智能体入口"
             "（utils/centralized_cli.py --backend）；MARL 适配为后续研究线"
         )
-    if family in ("smartgrid", "vvc", "district_dispatch", "dsr"):
+    if family in ("der_vvc", "vvc", "district_dispatch", "dsr"):
         import copy
 
         env_args = copy.deepcopy(env_args)
@@ -171,11 +169,9 @@ def get_num_agents(env, env_args, envs):
     """Get the number of agents in the environment."""
     if env in ("vvc", "powerzoo", "PowerZoo"):  # powerzoo/PowerZoo are backward compat
         return envs.n_agents
-    elif env == "smartgrid":
+    elif env == "der_vvc":
         return envs.n_agents
     elif env == "dsr":
-        return envs.n_agents
-    elif env.startswith("stackelberg"):
         return envs.n_agents
     elif env.startswith("district_dispatch"):
         return envs.n_agents
@@ -191,7 +187,7 @@ def get_num_agents(env, env_args, envs):
 #         return envs.update_orders
 def get_ordered_agents_pairs(env, env_args, envs):
     """Get the update_orders of agents in the environment."""
-    if env in ("vvc", "powerzoo", "smartgrid", "dsr"):  # powerzoo is backward compat
+    if env in ("vvc", "powerzoo", "der_vvc", "dsr"):  # powerzoo is backward compat
         if env_args.get("useS", False):
             return envs.ordered_agents_pairs
         else:
@@ -202,7 +198,7 @@ def get_ordered_agents_pairs(env, env_args, envs):
 
 def get_agents_bus(env, env_args, envs):
     """Get the agents_bus mapping in the environment."""
-    if env in ("vvc", "powerzoo", "smartgrid", "dsr"):  # powerzoo is backward compat
+    if env in ("vvc", "powerzoo", "der_vvc", "dsr"):  # powerzoo is backward compat
         if env_args.get("useS", False):
             return envs.agents_bus
         else:

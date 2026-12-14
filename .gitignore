@@ -4,7 +4,6 @@ docs/archive/
 # 论文原始材料（LaTeX 源、实验数据、投稿存档）不进版本库，不上传 GitHub
 papers/
 .VSCodeCounter/
-training_ui/.cache/
 # 本地工具产物（ZCode 会话目录、video-agent-kit 工作目录）
 .zcode/
 .video_agent/
@@ -493,7 +492,7 @@ node_systems/**/loadshape/data_with_gaussian_noise/[0-9][0-9][0-9]/
 .claude/worktrees/
 runs/
 
-# External OpenDSS cases (license unclear upstream; never commit, fetch via scripts/download_external_case.py)
+# External OpenDSS cases (license unclear upstream; never commit, fetch via scripts/cases/download_external_case.py)
 # 无尾斜杠规则覆盖符号链接形态（链接到已有数据目录做只读测试）
 data/external
 data/external/

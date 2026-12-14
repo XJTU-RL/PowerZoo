@@ -16,7 +16,7 @@ from utils.envs_tools import make_power_env
 pytestmark = [pytest.mark.requires_opendss]
 
 
-def _build(system, family="smartgrid", extra=None, light=False):
+def _build(system, family="der_vvc", extra=None, light=False):
     values = {"env": {"light_state_read": light}}
     if extra:
         values["env"].update(extra)
@@ -139,7 +139,7 @@ def test_exclusive_step_ms_dedups_nested_branch_state():
     复现数据：9500 full 步均 295.967ms，分段和 392.845ms——
     read 204.990 含 branch 145.897 被双计。
     """
-    from scripts.benchmark_scale import exclusive_step_ms
+    from scripts.benchmarks.benchmark_scale import exclusive_step_ms
 
     breakdown = {
         "step.apply": [50.0, 50.0],
@@ -157,7 +157,7 @@ def test_exclusive_step_ms_dedups_nested_branch_state():
 
 def test_step_residual_not_clamped_and_flags_anomaly():
     """other 余量保留原始值；分段和超墙钟时显式标记异常而非钳零掩盖。"""
-    from scripts.benchmark_scale import step_residual
+    from scripts.benchmarks.benchmark_scale import step_residual
 
     # 正常：墙钟 400ms，互斥分段和 343ms → 余量 +57ms
     residual, anomaly = step_residual(400.0, 342.99)
@@ -223,8 +223,8 @@ def test_info_reads_solved_frame_without_second_native_power_query(monkeypatch):
 @pytest.mark.parametrize("exception", [True, False])
 def test_scale_benchmark_reports_failures_without_fake_latency(monkeypatch, tmp_path, exception):
     import json
-    from scripts import benchmark_scale
-    from envs.powergrid.adapters import DeviceMARLAdapter
+    from scripts.benchmarks import benchmark_scale
+    from envs.grid_common.adapters import DeviceMARLAdapter
 
     def fail_step(self, actions):
         if exception:

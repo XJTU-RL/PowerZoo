@@ -1,0 +1,37 @@
+system_ref: 13Bus
+env:
+  env_name: 13Bus_wind
+  pv_plan: "none"
+  pv_control_enabled: false
+  pv_control_mode: fixed
+  max_episode_steps: 24
+  use_lagrangian_reward: true
+  data:
+    source: synthetic
+    seed: 2026
+    step_seconds: 60
+    episodes_per_split: 6
+  components:
+    - id: wtg_680
+      type: wind_turbine
+      attach:
+        bus: "680"
+        kv: 4.16
+        phases: 3
+        conn: wye
+      control_mode: rl
+      action_mode: pq
+      params:
+        rated_kw: 500.0
+        rated_kva: 550.0
+        cut_in_ms: 3.0
+        rated_ms: 11.4
+        cut_out_ms: 25.0
+        ref_air_density: 1.225
+        physics_level: power_curve
+      exogenous:
+        kind: synthetic
+        mean_ms: 8.5
+        std_ms: 2.0
+        correlation: 0.94
+        seed: 2026

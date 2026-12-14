@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from envs.powergrid.multi_session import (
+from envs.grid_common.multi_session import (
     FeederSpec,
     MultiFeederSessionManager,
     read_feeder_summary,

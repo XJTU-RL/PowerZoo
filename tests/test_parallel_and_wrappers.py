@@ -1,11 +1,11 @@
-"""通用 PowerGridParallelAdapter 多环境物理对拍与四大科研 Wrapper 原语回归测试。"""
+"""通用 GridCommonParallelAdapter 多环境物理对拍与四大科研 Wrapper 原语回归测试。"""
 
 from contextlib import closing
 import numpy as np
 import pytest
 
-from envs.powergrid.parallel_adapter import PowerGridParallelAdapter
-from envs.powergrid.wrappers import (
+from envs.grid_common.parallel_adapter import GridCommonParallelAdapter
+from envs.grid_common.wrappers import (
     ActionMaskWrapper,
     CustomRewardWrapper,
     LocalGraphObservationWrapper,
@@ -26,13 +26,13 @@ def _mid_action(space):
     "experiment",
     [
         "configs/experiments/vvc_13bus_smoke.yaml",
-        "configs/experiments/smartgrid_synthetic_smoke.yaml",
+        "configs/experiments/der_vvc_synthetic_smoke.yaml",
         "configs/experiments/dsr_small_smoke.yaml",
         "configs/experiments/district_dispatch_smoke.yaml",
     ],
 )
 def test_parallel_adapter_matches_native_physics_across_four_env_families(experiment):
-    """通用 Parallel 适配器在 VVC / SmartGrid / DSR / DistrictDispatch 与原生入口物理零偏差。"""
+    """通用 Parallel 适配器在 VVC / DerVVC / DSR / DistrictDispatch 与原生入口物理零偏差。"""
     loaded = ConfigLoader().load(
         experiment=experiment,
         values={"env": {"max_episode_steps": 3}},
@@ -42,7 +42,7 @@ def test_parallel_adapter_matches_native_physics_across_four_env_families(experi
 
     native = make_power_env(env_name, loaded.env_args, rank=0, seed=5)
     wrapped_inner = make_power_env(env_name, loaded.env_args, rank=0, seed=5)
-    adapter = PowerGridParallelAdapter(wrapped_inner)
+    adapter = GridCommonParallelAdapter(wrapped_inner)
 
     with closing(native), closing(adapter):
         native.seed(5)

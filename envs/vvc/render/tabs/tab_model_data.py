@@ -85,7 +85,7 @@ def _load_model(
     checkpoint_dir = best["path"]
 
     try:
-        from envs.powergrid.checkpoint import load_checkpoint
+        from envs.grid_common.checkpoint import load_checkpoint
 
         engine = load_checkpoint(checkpoint_dir, expected_family="vvc")
 

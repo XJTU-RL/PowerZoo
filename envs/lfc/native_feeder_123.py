@@ -143,7 +143,7 @@ class Native123Feeder:
         if not isinstance(equilibrium_target, PQ):
             raise TypeError("supply the explicit t0 transmission demand as PQ")
         if _session_factory is None:
-            from envs.powergrid.session import DSSSession
+            from envs.grid_common.session import DSSSession
 
             _session_factory = DSSSession
         spec, self.scenario_sha256 = stock_probe_spec()

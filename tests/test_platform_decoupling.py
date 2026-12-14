@@ -9,7 +9,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 PLATFORM_PACKAGES = (
-    "envs", "algorithms", "models", "runners", "utils", "common",
+    "powerzoo", "envs", "algorithms", "models", "runners", "utils", "common",
     "scripts", "evaluation", "benchmarks",
 )
 PRIVATE_PATH_PATTERN = re.compile(

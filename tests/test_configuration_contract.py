@@ -24,16 +24,14 @@ def write(path, data):
     "env",
     [
         "vvc",
-        "smartgrid",
+        "der_vvc",
         "dsr",
         "dsr_13bus",
-        "stackelberg_13bus",
-        "stackelberg",
         "district_dispatch",
     ],
 )
 def test_profile_roundtrip(env, tmp_path):
-    original = ConfigLoader().load("sequential_ppo" if env.startswith("stackelberg") else "happo", env)
+    original = ConfigLoader().load("happo", env)
     snapshot = tmp_path / "resolved.yaml"
     original.save(snapshot)
     replay = ConfigLoader().load(experiment=snapshot)
@@ -124,8 +122,8 @@ def test_missing_ref_and_duplicate_yaml(tmp_path):
         read_yaml(path)
 
 
-def test_algorithm_catalog_can_be_read_by_training_ui():
-    """One malformed optional profile must not prevent UI catalog discovery."""
+def test_algorithm_profiles_are_valid_yaml():
+    """所有算法配置均须通过公共 YAML 读取器的严格校验。"""
     profiles = sorted((ROOT / "configs/algos_cfgs").glob("*.yaml"))
     assert profiles
     for path in profiles:
@@ -159,19 +157,19 @@ def test_frozen_snapshot_does_not_reload_system(tmp_path):
     assert replay.env_args["regions"][2]["controls"][0] == "PVSystem.pv_d2_1"
 
 
-def test_ui_preview_and_training_read_identical_values(tmp_path, monkeypatch):
-    from training_ui.core import config_builder
-
-    monkeypatch.setattr(config_builder, "CACHE_DIR", tmp_path)
+def test_python_preview_and_training_read_identical_values(tmp_path):
     overrides = {
         "system_ref": "34Bus",
         "env": {"voltage_min": 0.93},
         "model": {"lr": 0.0002},
     }
-    preview = config_builder.resolve_config("happo", "vvc", "ui", overrides)
-    path, document = config_builder.build_config("happo", "vvc", "ui", overrides)
+    preview = ConfigLoader().load("happo", "vvc", exp_name="preview", values=overrides)
+    path = tmp_path / "preview.yaml"
+    preview.save(path)
+    document = read_yaml(path)
     replay = ConfigLoader().load(experiment=path)
-    assert preview.to_dict() == document == replay.to_dict()
+    assert document == {"config_kind": "resolved", **preview.to_dict()}
+    assert preview.to_dict() == replay.to_dict()
 
 
 def test_legacy_ui_envelope(tmp_path):
@@ -224,26 +222,26 @@ def test_voltage_threshold_changes_actual_reward():
     assert changed[1]["vol_reward"] == 0
 
 
-def test_smartgrid_validates_final_nested_config():
+def test_der_vvc_validates_final_nested_config():
     with pytest.raises(ConfigError):
         ConfigLoader().load(
-            "happo", "smartgrid", values={"env": {"battery": {"action_num": 1}}}
+            "happo", "der_vvc", values={"env": {"battery": {"action_num": 1}}}
         )
     config = ConfigLoader().load(
-        "happo", "smartgrid", values={"env": {"lambda_lr": 0.003}}
+        "happo", "der_vvc", values={"env": {"lambda_lr": 0.003}}
     )
-    from envs.smartgrid.base_env.env_config import SmartGridConfig
+    from envs.der_vvc.base_env.env_config import DerVVCConfig
 
     assert (
-        build_dataclass(SmartGridConfig, config.env_args).to_info_dict()["lambda_lr"]
+        build_dataclass(DerVVCConfig, config.env_args).to_info_dict()["lambda_lr"]
         == 0.003
     )
 
 
-def test_smartgrid_weights_reach_reward_formula():
+def test_der_vvc_weights_reach_reward_formula():
     from types import SimpleNamespace
-    from envs.smartgrid.base_env.env_config import SmartGridConfig
-    from envs.smartgrid.rewards.vvc_reward import VVCReward
+    from envs.der_vvc.base_env.env_config import DerVVCConfig
+    from envs.der_vvc.rewards.vvc_reward import VVCReward
 
     fake = SimpleNamespace(
         obs={"power_loss_ratio": 0.02}, cap_num=1, reg_num=0, pv_num=0
@@ -252,7 +250,7 @@ def test_smartgrid_weights_reach_reward_formula():
     def reward(weight):
         resolved = ConfigLoader().load(
             "happo",
-            "smartgrid",
+            "der_vvc",
             values={
                 "env": {
                     "reward_weights": {"power_loss": weight, "capacitor": weight},
@@ -262,7 +260,7 @@ def test_smartgrid_weights_reach_reward_formula():
                 }
             },
         )
-        info = build_dataclass(SmartGridConfig, resolved.env_args).to_info_dict()
+        info = build_dataclass(DerVVCConfig, resolved.env_args).to_info_dict()
         return VVCReward(fake, info)
 
     first, second = reward(1), reward(2)
@@ -285,16 +283,6 @@ def test_district_rejects_duplicate_capacity_and_uses_market_override():
             "happo",
             "district_dispatch",
             overrides={"env.district_devices.2.storage_capacity_kwh": 400},
-        )
-
-
-@pytest.mark.parametrize(
-    "field", ["tou_config", "tier_config", "reward_weights", "n1_security"]
-)
-def test_unsupported_stackelberg_features_are_explicit(field):
-    with pytest.raises(ConfigError, match="未知参数"):
-        ConfigLoader().load(
-            "sequential_ppo", "stackelberg_13bus", values={"env": {field: {"enable": True}}}
         )
 
 
@@ -324,24 +312,10 @@ def test_district_consumes_market_costs_and_native_bindings():
         core.close()
 
 
-def test_pricing_config_reaches_native_task_once():
-    from envs.stackelberg.pricing_env import SequentialPricingEnv
-    from envs.stackelberg.stackelberg_config import StackelbergConfig
-    cfg = ConfigLoader().load('sequential_ppo', 'stackelberg', values={'env': {'network_cost_yuan_per_hour': 77.0}})
-    typed = build_dataclass(StackelbergConfig, cfg.env_args)
-    env = SequentialPricingEnv(typed)
-    try:
-        assert env.config is typed
-        assert env.config.network_cost_yuan_per_hour == 77.0
-        assert env.groups == [['household'], ['business']]
-    finally:
-        env.close()
-
-
 def test_preview_has_no_runtime_imports():
     code = (
         "from utils.config_pipeline import ConfigLoader; import sys; "
-        "[ConfigLoader().load('sequential_ppo' if e.startswith('stackelberg') else 'happo', e) for e in ('vvc','smartgrid','dsr','district_dispatch','stackelberg_13bus')]; "
+        "[ConfigLoader().load('happo', e) for e in ('vvc','der_vvc','dsr','district_dispatch')]; "
         "assert not {'torch', 'dss', 'opendssdirect', 'gradio'} & set(sys.modules)"
     )
     subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True, timeout=20)

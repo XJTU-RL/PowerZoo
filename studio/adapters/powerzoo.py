@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
 
-from envs.powergrid.session import DSSSession
+from envs.grid_common.session import DSSSession
 from utils.config_pipeline import ConfigLoader
 
 from .reference import reference_input, ratings

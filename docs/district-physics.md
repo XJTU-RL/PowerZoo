@@ -15,7 +15,7 @@
 | midstream | pv_d1_1、pv_d1_2、ess_d1、svg_mid | 6 |
 | downstream | pv_d2_1、ess_d2 | 3 |
 
-PV每台两个动作：`available_command`通过`(a+1)/2`换算原生可用AC有功削减比例，另一维控制双向Q。
+PV每台两个动作：`available_command`通过`(a+1)/2`换算原生可用 AC 有功保留比例，另一维控制双向Q。
 Storage正动作放电、负动作充电；SVG正动作发无功、负动作吸无功。实际容量/能量/电流限额由公共设备层处理。
 原生RegControl/CapControl作为内层自动控制；没有第二个actor覆盖它们。未验收的设备或其他自动控制器明确拒绝。
 
@@ -91,14 +91,14 @@ HAPPO与集中PPO共用同一核心。集中PPO只改变控制组织，动作相
 
 ```powershell
 python -m pip check
-python scripts/check_runtime.py --train --require-cuda
-python scripts/check_district.py --train --require-cuda
-python -m pytest -o addopts='' -p no:faulthandler -q tests/test_district_physics.py tests/test_powergrid_session.py
+python scripts/check_runtime.py --train
+python scripts/checks/check_district.py --train
+python -m pytest -o addopts='' -p no:faulthandler -q tests/test_district_physics.py tests/test_grid_common_session.py
 python scripts/train.py --config configs/experiments/district_dispatch_smoke.yaml
 python scripts/train.py --env district_dispatch --algo happo --set env.market.base_price_yuan_kwh=0.7 --explain env.market.base_price_yuan_kwh
 ```
 
-结果写入`results/validation/district/report.json`，原始训练日志也在同目录。
+CUDA 验证需另加 `--require-cuda`。结果写入`results/validation/district/report.json`，原始训练日志也在同目录。
 全天检查包含固定DER控制（原生调压保持启用）与TOU/电压规则两种控制器×六场景×96步，
 逐步检查全网有功、区域有功/无功账本及86400秒原生时钟。
 另验收双worker跨reset、CPU/CUDA各240步10次更新与各12个validation回合、
@@ -109,7 +109,4 @@ python scripts/train.py --env district_dispatch --algo happo --set env.market.ba
 晚高峰最低约0.905pu，固定控制约0.908pu。不能只凭总成本改善认定规则安全。
 报告保留原始账单、各代理代价、购售电量、峰值、电压越限、热负载率及最终能量，不调整数据掩盖越限。
 
-64个旧源/配置/页面文件按原始提交字节归档于`archive/physics_refactor_district/`，manifest记录原路径和SHA256。
-退役虚拟交换、旧量测兜底、重复配置投影及固定动作标签。旧Gradio区域页面依赖这些假设，已随源文件归档；
-当前正式支持训练、公共原生快照、绑定清单的手动动作和无头回放，不宣称原八页GUI已迁移。
-可视化可从公共快照重建，不能重新启用旧数据提取器来填充正常量测。
+可用公共快照、动作清单和无头回放追踪各区控制。遇到缺失的实测量时，应检查设备和输入数据，保留缺测标记。

@@ -425,7 +425,7 @@ def build_app() -> gr.Blocks:
 							"""
 							**🏗️ 4 Environments**
 							- PowerZoo VVC (Volt-VAR Control)
-							- SmartGrid (PV Integration)
+							- DerVVC (PV Integration)
 							- Stackelberg Game (Market)
 							- DSR (Fault Recovery)
 							"""

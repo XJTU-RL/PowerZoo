@@ -11,7 +11,7 @@ import pytest
 
 from envs.distribution_sandbox.__main__ import Sessions, create
 from envs.distribution_sandbox.mapping import phase_status
-from envs.powergrid.measurements import line_loading
+from envs.grid_common.measurements import line_loading
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = ROOT / "node_systems/13Bus"

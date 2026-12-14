@@ -6,11 +6,13 @@
 
 ## 1. 核心设计原则：平台核与科研线彻底解耦
 
+平台维护通用科研能力，研究仓负责算法创新与科学验证，论文子仓负责理论表达和成果呈现。成果经核验后回归 PowerZoo 案例库，须能追溯到论文、算法版本和原始实验证据。接口变更不得改变科学问题、评价口径和已有验证结论；如出现差异，先定位原因，再决定是否迁移。
+
 平台线（`XJTU-RL/PowerZoo`）追求接口稳定、配置驱动、跨平台可复现；科研线需要快速试错、冻结特定时间点的仿真协议，并独立维护论文。
 
 
 1. **单向依赖**：科研代码依赖固定版本（Git Tag 或 Commit SHA）的平台；平台核心包（`envs/`、`algorithms/`、`runners/`、`utils/`、`common/`、`scripts/`）不得导入 `research/`，由 `tests/test_platform_decoupling.py` 守卫。
-2. **一科研线一独立仓库，一论文一独立 Overleaf 项目**：平台仓只维护通用底座；新建科研仓可直接复制脚手架模板 [templates/research-study-template/](../templates/research-study-template/README.md)；绑定 Overleaf 的论文仓库只放 LaTeX 源码，不放入平台或实验代码库，不同科研线不共用 Overleaf 项目。
+2. **一个共享平台、一个研究仓库、一条核心算法主线、一个明确的科学问题、一篇目标论文、一个可复现的科研案例。** 复制[研究模板](../templates/research-study-template/README.md)后，在独立研究仓中通过 [paper 子模块](../templates/research-study-template/OVERLEAF.md)锁定稿件版本。论文和 Overleaf 单独维护，平台、实验和公开案例都不依赖论文权限。
 3. **短命分支 + 标签冻结**：PR 合并后及时删除远端分支；历史快照、封存实验基线与发布里程碑用 Git Tag（如 `vX.Y.Z`、`archive/*`）冻结。
 4. **单向精选回流（Research → Platform）**：科研过程中沉淀的通用算例、标准适配器、稳定算法基线或诊断工具，剥离论文硬编码、补齐配置契约与物理回归后，以独立 PR 回流平台；一次性实验脚本与审稿补实验的临时改动留在各自科研仓。
 
@@ -20,11 +22,11 @@
 
 | 架构层 | 仓库路径 | 职责与边界 |
 | :--- | :--- | :--- |
-| **物理仿真底座** | `envs/powergrid/`、`node_systems/` | OpenDSS 会话封装（`DSSSession`）、电路静态模型、依赖闭包与 SHA-256 校验；运行期不得改写受版本控制的原始 DSS 文件。 |
+| **物理仿真底座** | `envs/grid_common/`、`node_systems/` | OpenDSS 会话封装（`DSSSession`）、电路静态模型、依赖闭包与 SHA-256 校验；运行期不得改写受版本控制的原始 DSS 文件。 |
 | **场景与配置层** | `scenarios/`、`configs/`、`utils/config_pipeline.py`、`utils/config_validation.py` | 叠加层（overlay）、数据契约、统一配置加载、覆盖优先级、未知字段拦截与最终配置快照。 |
-| **任务环境与协议层** | `envs/<family>/`、`utils/environment_registry.py`、`envs/vvc/parallel_adapter.py` | VVC、SmartGrid、DSR、District Dispatch、Stackelberg、LFC 等任务环境及 Gymnasium / PettingZoo Parallel 适配器。 |
+| **任务环境与协议层** | `envs/<family>/`、`utils/environment_registry.py`、`envs/vvc/parallel_adapter.py` | VVC、DerVVC、DSR、District Dispatch、LFC 等任务环境及 Gymnasium / PettingZoo Parallel 适配器。 |
 | **算法与训练入口** | `algorithms/`、`runners/`、`scripts/train.py`、`scripts/train_centralized.py`、`utils/train_cli.py` | 公共 MARL 入口与集中控制入口、能力预检（preflight）、策略更新、checkpoint 保存与重载回放。 |
-| **验收与诊断层** | `scripts/check_*.py`、`scripts/benchmark_scale.py`、`tests/` | 运行时自检、物理一致性对照、性能剖析与自动化回归测试。 |
+| **验收与诊断层** | [脚本索引](../scripts/README.md)、`scripts/checks/`、`scripts/cases/`、`scripts/benchmarks/`、`scripts/lfc/`、`tests/` | 运行时自检、物理一致性对照、性能剖析与自动化回归测试。 |
 
 ---
 
@@ -32,13 +34,17 @@
 
 平台侧新增能力优先落在三个扩展点，科研线无需复制改写平台源码。
 
+### 命名与现有入口
+
+`PowerZoo` 是分发包名。科研接口建议使用 `powerzoo.api` 作为公共命名空间，具体论文使用自己的包名（例如 `lfc_study`）。[Research API v1](research-api.md) 已提供三馈线接入、配对实验、独立回放和导出。`scenarios/` 只放场景数据，`powerzoo.api` 只提供公开调用接口，物理实现位于 `envs/lfc/`，实验与导出实现位于 `common/`、`evaluation/`。现有研究可用[环境包装器示例](../templates/research-study-template/src/study_example/wrapper.py)和训练入口的 `--plugin 模块名:注册函数` 接入。专项核验命令见[脚本索引](../scripts/README.md)，避免将其私有函数作为新的长期依赖。
+
 ### 3.1 新增算例与工况（配置驱动）
 1. 在 `node_systems/<case>/` 放置静态 DSS 入口与依赖，不在运行时重写设备定义；`.gitattributes` 对 `node_systems/**` 与 `scenarios/**` 保持 `-text`，保证跨平台精确字节与 SHA-256 一致。
 2. 场景叠加层放入 `scenarios/<family>/<case>/`，在算例清单（如 `scenarios/vvc/cases.yaml`）中记录上游来源、摘要与能力边界（例如线间电压口径、是否具备线路热限）。
 3. 在 `configs/envs_cfgs/` 与 `configs/experiments/` 组合最小实验配置，不把特定算例的细节写进 `scripts/train.py`。
 
 ### 3.2 新增任务环境或外部接口（Wrapper 优先）
-1. 新任务优先组合 `envs/powergrid/session.py`（`DSSSession`）与 `DeviceControlEnv`，不强行继承某一特定任务的奖励设计。
+1. 新任务优先组合 `envs/grid_common/session.py`（`DSSSession`）与 `DeviceControlEnv`，不强行继承某一特定任务的奖励设计。
 2. 在 `utils/environment_registry.py` 登记配置 dataclass、包装器与交互类型（同步协作 vs 顺序非合作）。
 3. 新增外部框架接口（如 PettingZoo Parallel、Gymnasium 单智能体封装）必须通过**同初态、同动作序列的物理一致性对照**，确认适配器不改变节点电压、设备出力与终止语义。
 
@@ -79,3 +85,10 @@
 - [ ] 附带不依赖外部私有数据的最小回归测试（含负例测试）及 L2 物理动作响应验证；
 - [ ] 通过 `tests/test_platform_decoupling.py`、相关 `pytest` 套件及 `scripts/check_runtime.py --train`；
 - [ ] 仅在对应范围变更时，于 `docs/development-roadmap.html` 对应泳道追加一条简短客观节点。
+
+
+### 当前范围和后续案例库
+
+第一阶段交付数据回放案例与论文表格，沿用现有证据和输入完整性检查。暂缓案例状态分级、自动发布和 Studio 界面。导出的回放不能证明论文已发表、可重新训练或已独立复验。
+
+Studio 建设时可在“科研案例库 → 负荷频率控制 → 多配网协同调频”下展示论文、数学模型、算法结构、系统拓扑、实验配置、结果和交互回放。仅在具备原生环境、权重和授权输入后才提供复现实验入口。Studio 读取平台接口和可公开的数据包，不读取私有论文仓。

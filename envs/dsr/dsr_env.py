@@ -1,6 +1,6 @@
 """同步恢复控制组适配器：共享全局观测、团队收益及实际可行动作掩码。"""
 
-from envs.powergrid.adapters import DeviceMARLAdapter
+from envs.grid_common.adapters import DeviceMARLAdapter
 from envs.dsr.core.config import DSRConfig
 from envs.dsr.core.dsr_core import DSRCoreEnv
 

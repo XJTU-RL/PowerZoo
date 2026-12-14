@@ -4,7 +4,7 @@
 
 - `powerzoo/`：英文主站，原 `huggingface_space/` 的相同内容已合并至此。
 - `powerzoo-zh/`：中文主站。
-- `powerzoo-{vvc,smartgrid,dsr,stackelberg,district-dispatch}/`：各环境英文应用。
+- `powerzoo-{vvc,der-vvc,dsr,district-dispatch}/`：各环境英文应用。
 - 对应 `-zh/` 子目录：各环境中文应用。
 
 `.github/workflows/sync-hf-space.yml` 先校验共享资源，再同步已配置发布目标的主站。

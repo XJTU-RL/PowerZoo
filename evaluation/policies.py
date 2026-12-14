@@ -240,29 +240,3 @@ def frozen(modules, rollout):
     if before != parameter_digest(modules):
         raise RuntimeError("回放期间模型参数发生变化，违反固定权重独立回放契约")
     return rows, before
-
-
-@contextmanager
-def pricing_policy(checkpoint, manifest, env):
-    from envs.stackelberg.training import _space_env, sample
-    from stable_baselines3 import PPO
-
-    expected = json.loads((checkpoint / "physics_manifest.json").read_text(encoding="utf-8"))
-    if manifest != expected:
-        raise ValueError("sequential_ppo checkpoint 物理/经济契约与当前环境不一致")
-    with ExitStack() as stack:
-        models = []
-        for index, (obs, act) in enumerate(
-            zip(env.observation_spaces, env.action_spaces, strict=True)
-        ):
-            model = PPO.load(
-                checkpoint / f"agent_{index}.zip", env=_space_env(obs, act), device="cpu"
-            )
-            stack.callback(model.get_env().close)
-            model.policy.set_training_mode(False)
-            models.append(model)
-
-        def predict(index, obs):
-            return sample(models[index], obs, deterministic=True)[0]
-
-        yield predict, [m.policy for m in models]
