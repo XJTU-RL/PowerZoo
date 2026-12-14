@@ -5,7 +5,7 @@ import json
 import pytest
 
 from benchmarks.vvc import CASES, DAYS, PROTOCOL, _complete
-from scripts.benchmark_vvc import main
+from scripts.benchmarks.benchmark_vvc import main
 
 
 def test_standard_benchmark_replays_all_arms_and_protects_existing_outputs(tmp_path):

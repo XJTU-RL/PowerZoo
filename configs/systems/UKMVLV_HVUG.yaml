@@ -1,5 +1,5 @@
 # 外部算例：英国 33/11kV 电缆中压网 + 75 个 LV 子网联合模型（HV_UG 版）。
-# 数据不在仓库内：先运行 python scripts/download_external_case.py --case uk_mvlv_hv_ug
+# 数据不在仓库内：先运行 python scripts/cases/download_external_case.py --case uk_mvlv_hv_ug
 # 下载到 data/external/（或设 POWERZOO_EXTERNAL_CASES 指向已有目录）。
 # 上游无 LICENSE，压缩包与展开模型不得再分发；来源登记见 utils/external_cases.py。
 #

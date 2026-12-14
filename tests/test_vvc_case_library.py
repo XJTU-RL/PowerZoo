@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from scripts.vvc_case_library import (
+from scripts.cases.vvc_case_library import (
     ROOT,
     load_catalog,
     reference_inputs,
@@ -88,7 +88,7 @@ def test_compatibility_entry_does_not_materialize_external_assets(tmp_path):
 
 
 def test_verify_source_compares_original_bytes(monkeypatch, tmp_path):
-    from scripts import vvc_case_library
+    from scripts.cases import vvc_case_library
 
     upstream = b"! original\r\n"
     file = tmp_path / "stock.dss"

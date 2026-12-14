@@ -12,7 +12,7 @@ dss-python 0.15.7 / C-API 0.14.5，torch 2.9.1 CPU。单进程顺序量测；
 reset.compile/connections/discover/topology/cache_hit、step.apply/probe/
 solve/branch_state/read_state）+ 步外层计时，首步一次性开销剔除；策略推理
 用固定 2×64 MLP 前向参考（非实际网络）。内存=进程单调峰值 ru_maxrss。
-复现：`python scripts/benchmark_scale.py --cases <...> --steps 12`，
+复现：`python scripts/benchmarks/benchmark_scale.py --cases <...> --steps 12`，
 结果 JSON：`results/validation/external/scale_benchmark.json`。
 
 ## 2. 优化前基线（先测量）
@@ -161,7 +161,7 @@ InvControl 停用 1 个。**该短训练仅为链路验收，不构成收敛或�
 | `runners/on_policy_base_runner.py` | `share_param=group` 分组共享；混合空间异构 buffer 判定；avail 逐 agent 提取修复 |
 | `utils/config_pipeline.py` | share_param 的 group 枚举放行 |
 | `utils/external_cases.py` | SMART-DS 第三条派生补丁（compile 期全年求解注释） |
-| `scripts/benchmark_scale.py` | 分算例分阶段基准（新增 light 变体 preset） |
+| `scripts/benchmarks/benchmark_scale.py` | 分算例分阶段基准（新增 light 变体 preset） |
 | `configs/systems/SMARTDS_RDT1534.yaml`、`_registry.yaml` | rdt1534 系统登记 |
 | `configs/experiments/der_vvc_p4udt4_local_smoke.yaml` | 局部观测+分组共享冒烟实验 |
 | `tests/test_scale_optimizations.py`、`tests/test_local_observation.py` | 等价性与信息边界测试 |

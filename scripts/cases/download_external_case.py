@@ -3,10 +3,10 @@
 zip 算例（uk_mvlv_hv_ug）整体下载校验；文件清单算例（smart_ds_*）按仓库内
 清单逐文件下载，只取被引用的最小子集，不下载完整区域。示例：
 
-    python scripts/download_external_case.py --case uk_mvlv_hv_ug
-    python scripts/download_external_case.py --case smart_ds_sfo_p4udt4
-    python scripts/download_external_case.py --case smart_ds_sfo_p4udt4 --verify
-    python scripts/download_external_case.py --case smart_ds_sfo_p4udt4 --discover
+    python scripts/cases/download_external_case.py --case uk_mvlv_hv_ug
+    python scripts/cases/download_external_case.py --case smart_ds_sfo_p4udt4
+    python scripts/cases/download_external_case.py --case smart_ds_sfo_p4udt4 --verify
+    python scripts/cases/download_external_case.py --case smart_ds_sfo_p4udt4 --discover
         # --discover 需联网：从上游列举生成文件清单 JSON（含逐文件 SHA-256），
         # 供审查后提交仓库；日常下载只依赖已提交清单。
 """
@@ -18,7 +18,7 @@ import json
 import re
 import sys
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from utils.external_cases import (  # noqa: E402
@@ -110,7 +110,7 @@ def _discover(case_id):
         "source_base": base,
         "upstream": {"dataset_url": case.dataset_url, "publisher": "NREL via OEDI"},
         "generator": (
-            f"python scripts/download_external_case.py --case {case_id} --discover"
+            f"python scripts/cases/download_external_case.py --case {case_id} --discover"
         ),
         "files": [
             {"path": rel, **info} for rel, info in sorted(files.items())

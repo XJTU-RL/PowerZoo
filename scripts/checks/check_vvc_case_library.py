@@ -15,7 +15,7 @@ from envs.grid_common.scenario import COLUMNS, UNITS, VERSION
 from envs.grid_common.session import DSSSession
 from envs.vvc.vvc.env_register import make_base_env
 from envs.vvc.vvc.vvc_config import VVCConfig
-from scripts.vvc_case_library import ROOT, load_catalog, stage_reference
+from scripts.cases.vvc_case_library import ROOT, load_catalog, stage_reference
 from utils.config_pipeline import ConfigLoader
 
 

@@ -21,7 +21,7 @@
   - `smart_ds_gso_rdt1534`：GSO rural 的 rhs0_1247 变电站 **rdt1534** 馈线
     （12.47kV 农村馈线，472 台 PV）；452 文件
     （`configs/external/smart_ds_gso_rdt1534_files.json`）。
-- 下载/发现/校验：`scripts/download_external_case.py --case <id> [--discover]`。
+- 下载/发现/校验：`scripts/cases/download_external_case.py --case <id> [--discover]`。
   `--discover` 联网从 S3 列举+解析 LoadShape 引用自动生成最小清单（不含未被
   引用的曲线与兄弟馈线）；日常下载只依赖已提交清单，逐文件校验 SHA-256，
   篡改即报错。**不下载完整区域。**
@@ -39,7 +39,7 @@
 
 ## 2. 模型结构与官方指标交叉核对（以实际编译清单为准）
 
-引擎实测（solar_high_batteries_none 变体，`scripts/inspect_external_case.py`
+引擎实测（solar_high_batteries_none 变体，`scripts/cases/inspect_external_case.py`
 同款清单机制）：
 
 | 项 | p4udt4 | rdt1534 |
@@ -121,7 +121,7 @@
 
 ## 5. 24 小时基线（p4udt4，2017-01-01，96×15min，四模式）
 
-`python scripts/check_smartds.py`（输出
+`python scripts/cases/check_smartds.py`（输出
 `results/validation/external/smart_ds_sfo_p4udt4_day0_baseline.json`）。
 四模式同一时序、同一引擎；RL 两模式为**示例固定策略**（q_only：满可用功率
 +Q 命令 +0.5；pq：有功分数 0.75、Q 命令 -0.3），仅验证控制权与物理链路，
@@ -186,9 +186,9 @@ native/fixed 的 PV 实际发电一致（1480.6），同样源于 §5.1 的引�
   留待审查后与变电站级扩展一并做。
 - 复现命令：
   ```bash
-  python scripts/download_external_case.py --case smart_ds_sfo_p4udt4
-  python scripts/download_external_case.py --case smart_ds_gso_rdt1534
-  python scripts/check_smartds.py                 # 24h 四模式基线
+  python scripts/cases/download_external_case.py --case smart_ds_sfo_p4udt4
+  python scripts/cases/download_external_case.py --case smart_ds_gso_rdt1534
+  python scripts/cases/check_smartds.py                 # 24h 四模式基线
   python -m pytest tests/test_smartds_import.py -o addopts="" -q
   ```
 
@@ -197,7 +197,7 @@ native/fixed 的 PV 实际发电一致（1480.6），同样源于 §5.1 的引�
 | 文件 | 内容 |
 | --- | --- |
 | `utils/external_cases.py` | 新增 FileSetCase/FilePatch/CaseEntry、文件清单下载校验、S3 listing；两算例登记 |
-| `scripts/download_external_case.py` | 文件清单下载 + `--discover` 清单发现 |
+| `scripts/cases/download_external_case.py` | 文件清单下载 + `--discover` 清单发现 |
 | `configs/external/smart_ds_{sfo_p4udt4,gso_rdt1534}_files.json` | 提交仓库的逐文件 SHA-256 清单 |
 | `envs/grid_common/case_inventory.py` | 依赖闭包扩展 LoadShape `file=` 数据依赖（kind=datafile） |
 | `envs/grid_common/smartds_timeseries.py` | 新增：SMART-DS 忠实时序接口（逐负荷 P/Q、逐 PV 辐照/温度、中心抽头口径、单位/时间基准记录） |
@@ -206,7 +206,7 @@ native/fixed 的 PV 实际发电一致（1480.6），同样源于 §5.1 的引�
 | `envs/grid_common/control_env.py` | PV 三态控制权 + q_only + 接管名单 + InvControl 守卫（legacy 零回归）；manifest pv_control 段 |
 | `envs/der_vvc/base_env/{env_config,runtime_env,env_register}.py` | 三态参数透传与校验；非 34Bus_PV 系统 pv_plan 守卫 |
 | `configs/systems/SMARTDS_P4UDT4.yaml`、`_registry.yaml` | 系统登记（布局根 + 馈线相对入口） |
-| `scripts/check_smartds.py` | 24h 四模式基线 |
+| `scripts/cases/check_smartds.py` | 24h 四模式基线 |
 | `tests/test_smartds_import.py` | 合成+真实测试 |
 | `docs/smart-ds-import.md` | 本文档 |
 

@@ -5,10 +5,10 @@ from unittest.mock import Mock, call, patch
 
 from envs.lfc.native_123_availability import DeviceDispatchMismatch, OperatingPoint, envelope
 from envs.lfc.native_feeder_123 import PQ, StorageReading
-from scripts.check_lfc_123_availability_dynamic import _hold, trial
+from scripts.lfc.check_lfc_123_availability_dynamic import _hold, trial
 
 
-MOD = "scripts.check_lfc_123_availability_dynamic."
+MOD = "scripts.lfc.check_lfc_123_availability_dynamic."
 
 
 class TestDynamicTrial(unittest.TestCase):

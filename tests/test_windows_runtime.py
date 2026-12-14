@@ -167,7 +167,8 @@ def test_gitattributes_preserves_exact_circuit_and_scenario_bytes(tmp_path):
 def test_benchmark_and_uk_mvlv_scripts_peak_rss_cross_platform(monkeypatch):
     """POSIX-only resource import must not break Windows; missing backend returns None."""
     import math
-    from scripts import benchmark_scale, check_uk_mvlv
+    from scripts.benchmarks import benchmark_scale
+    from scripts.cases import check_uk_mvlv
 
     for module in (benchmark_scale, check_uk_mvlv):
         rss = module._peak_rss_gb()
@@ -183,7 +184,8 @@ def test_peak_rss_helpers_report_gib_on_linux(monkeypatch):
     """两个脚本的峰值内存都按 GiB 报告；Linux 的 ru_maxrss 单位是 KiB。"""
     import types
 
-    from scripts import benchmark_scale, check_uk_mvlv
+    from scripts.benchmarks import benchmark_scale
+    from scripts.cases import check_uk_mvlv
 
     stub = types.SimpleNamespace(
         RUSAGE_SELF=0,

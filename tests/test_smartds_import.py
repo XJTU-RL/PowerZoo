@@ -383,7 +383,7 @@ _SMARTDS_REPORT = verify("smart_ds_sfo_p4udt4")
 _SMARTDS_READY = _SMARTDS_REPORT is not None and _SMARTDS_REPORT["status"] == "ok"
 requires_smartds = pytest.mark.skipif(
     not _SMARTDS_READY,
-    reason="外部算例 smart_ds_sfo_p4udt4 未下载：python scripts/download_external_case.py --case smart_ds_sfo_p4udt4",
+    reason="外部算例 smart_ds_sfo_p4udt4 未下载：python scripts/cases/download_external_case.py --case smart_ds_sfo_p4udt4",
 )
 
 
@@ -488,7 +488,7 @@ _RDT_REPORT = verify("smart_ds_gso_rdt1534")
 _RDT_READY = _RDT_REPORT is not None and _RDT_REPORT["status"] == "ok"
 requires_rdt = pytest.mark.skipif(
     not _RDT_READY,
-    reason="外部算例 smart_ds_gso_rdt1534 未下载：python scripts/download_external_case.py --case smart_ds_gso_rdt1534",
+    reason="外部算例 smart_ds_gso_rdt1534 未下载：python scripts/cases/download_external_case.py --case smart_ds_gso_rdt1534",
 )
 
 

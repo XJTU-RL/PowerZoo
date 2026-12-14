@@ -22,28 +22,28 @@ a34="${LFC34_ARCHIVED_LOOP:?需要 IEEE34 原始物理验收记录}"
 a123="${LFC123_ARCHIVED_LOOP:?需要 IEEE123 原始物理验收记录}"
 w="${LFC_ARCHIVED_WITNESSES:?需要已归档的工程自检目录}"
 d=$(mktemp -d "$HOME/exps/lfc-platform-check.XXXXXX") || exit
-"$py" -m scripts.verify_lfc_platform_evidence --archived --loop34 "$a34" --loop123 "$a123" --reference34 "$ref" --open123 "$open" --storage "$w/fresh-storage.jsonl" --out "$d/archive.json" || exit
-"$py" -m scripts.check_lfc_platform_witness verify "$w/integrated-123-retry.jsonl" || exit
-"$py" -m scripts.check_lfc_platform_witness verify "$w/integrated-34.jsonl"
+"$py" -m scripts.lfc.verify_lfc_platform_evidence --archived --loop34 "$a34" --loop123 "$a123" --reference34 "$ref" --open123 "$open" --storage "$w/fresh-storage.jsonl" --out "$d/archive.json" || exit
+"$py" -m scripts.lfc.check_lfc_platform_witness verify "$w/integrated-123-retry.jsonl" || exit
+"$py" -m scripts.lfc.check_lfc_platform_witness verify "$w/integrated-34.jsonl"
 ```
 
 重新采集只需下面这些工程脚本。前两项只用原生 DSS，通常数秒。双馈线工程自检一次仅启一个新引擎，每个约 2–3 分钟，超时 360 s。正负 17 kW 外部脉冲只施加于 Bus8；继电反馈仅使用写入前的实测 Bus8 频率。静置参考取写入前两秒内两次通信边界的最新真实频率，完整波形和 RoCoF 仍使用原生 0.2 s 序列。两方向实际 PCC 支援均需超过 1.5 kW，PCC 与 2 kW 指令的差限 0.75 kW，Bus8 实测增量与目标增量各通道差限 1.5 kW/kvar。时钟、设备保护或测量失效即停止。该小自检独立检验集成工作树接线，断链因果则由另有独立对照的原生记录检验。
 
 ```sh
 "$py" -m scripts.check_lfc34_flexible_load "$ref" "$d/34-flex.jsonl" || exit
-"$py" -m scripts.check_lfc123_storage_absorption "$d/storage.jsonl" || exit
-"$py" -m scripts.score_lfc123_storage_absorption "$d/storage.jsonl" "$d/storage-score" || exit
-timeout --kill-after=15s 360s xvfb-run -a "$py" -m scripts.check_lfc_platform_witness run "$d/witness-123.jsonl" --feeder 123 || exit
-timeout --kill-after=15s 360s xvfb-run -a "$py" -m scripts.check_lfc_platform_witness run "$d/witness-34.jsonl" --feeder 34 --reference34 "$ref"
+"$py" -m scripts.lfc.check_lfc123_storage_absorption "$d/storage.jsonl" || exit
+"$py" -m scripts.lfc.score_lfc123_storage_absorption "$d/storage.jsonl" "$d/storage-score" || exit
+timeout --kill-after=15s 360s xvfb-run -a "$py" -m scripts.lfc.check_lfc_platform_witness run "$d/witness-123.jsonl" --feeder 123 || exit
+timeout --kill-after=15s 360s xvfb-run -a "$py" -m scripts.lfc.check_lfc_platform_witness run "$d/witness-34.jsonl" --feeder 34 --reference34 "$ref"
 ```
 
 如需重新采集原物理验收的完整对照（约 35–50 分钟，串行），从同一工作树执行下列命令。生成数据使用对应来源进行完整性、窗口、断链、连续交付和顺序复核；`--archived` 另要求与旧归档逐指标及 SHA-256 完全匹配，只用于原件。整个过程没有算法性能晋级入口。
 
 ```sh
-timeout --kill-after=15s 2100s xvfb-run -a "$py" -m scripts.check_lfc34_bus8_loop "$PWD" "$ref" "$d/full-34.jsonl" || exit
-timeout --kill-after=15s 1500s xvfb-run -a "$py" -m scripts.check_lfc_123_transfer --report "$d/open-123.jsonl" || exit
-timeout --kill-after=15s 1080s xvfb-run -a "$py" -m scripts.check_lfc_123_feedback_engineering "$d/open-123.jsonl" "$d/full-123.jsonl" || exit
-"$py" -m scripts.verify_lfc_platform_evidence --loop34 "$d/full-34.jsonl" --loop123 "$d/full-123.jsonl" --reference34 "$ref" --open123 "$d/open-123.jsonl" --storage "$d/storage.jsonl" --out "$d/full-evidence.json"
+timeout --kill-after=15s 2100s xvfb-run -a "$py" -m scripts.lfc.check_lfc34_bus8_loop "$PWD" "$ref" "$d/full-34.jsonl" || exit
+timeout --kill-after=15s 1500s xvfb-run -a "$py" -m scripts.lfc.check_lfc_123_transfer --report "$d/open-123.jsonl" || exit
+timeout --kill-after=15s 1080s xvfb-run -a "$py" -m scripts.lfc.check_lfc_123_feedback_engineering "$d/open-123.jsonl" "$d/full-123.jsonl" || exit
+"$py" -m scripts.lfc.verify_lfc_platform_evidence --loop34 "$d/full-34.jsonl" --loop123 "$d/full-123.jsonl" --reference34 "$ref" --open123 "$d/open-123.jsonl" --storage "$d/storage.jsonl" --out "$d/full-evidence.json"
 ```
 
 评分器拒绝未完成、带失败标记、不可用数值、来源不匹配、时钟未对齐、读数不新鲜以及无实际回传的记录。归档候选在南洋通过 13 项相关轻量测试。线路热额定缺少独立来源，ACE 未定义；设备或绕组的模型内检查不能补足这些缺口。工程候选不包含未通过的协调算法，不提供任何算法优越性、全域频率稳定性或外部部署结论。原始报告、引擎日志与模型副本留在南洋私有目录。

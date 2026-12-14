@@ -6,7 +6,7 @@ topology、step.apply/probe/solve/branch_state/read_state）分解耗时；观�
 与奖励/日志为步内其余部分；策略推理用固定 MLP 前向量级（2×64 隐层）作为
 参考。峰值内存 ru_maxrss（进程单调）。结果写 JSON 并打印表。
 
-    python scripts/benchmark_scale.py --cases 34Bus_PV 9500Node UKMVLV_HVUG SMARTDS_P4UDT4 --steps 12
+    python scripts/benchmarks/benchmark_scale.py --cases 34Bus_PV 9500Node UKMVLV_HVUG SMARTDS_P4UDT4 --steps 12
 
 口径：单进程顺序量测；固定动作不含学习；耗时供优化前后对照，不是训练吞吐。
 """
@@ -24,7 +24,7 @@ try:
 except ImportError:
     resource = None
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 CASE_PRESETS = {

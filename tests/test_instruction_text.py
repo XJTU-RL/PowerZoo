@@ -181,25 +181,18 @@ def test_ci_wires_the_conventions_and_simulation_input_guards():
 
 
 def test_scripts_index_names_every_script_and_nothing_else():
-    """scripts/README.md 是入口索引：点名的脚本必须存在，目录里的脚本也必须被点名或被通配覆盖。"""
-    from fnmatch import fnmatch
-
-    readme = (ROOT / "scripts" / "README.md").read_text(encoding="utf-8")
-    named, missing = set(), []
-    for token in sorted(set(re.findall(r"[\w./-]*[\w.-]+\.py\b", readme))):
-        path = ROOT / token if "/" in token else ROOT / "scripts" / token
-        if not path.is_file():
-            missing.append(token)
-        elif path.parent == ROOT / "scripts":
-            named.add(path.name)
-    assert not missing, f"scripts/README.md 点名了不存在的脚本：{missing}"
-    patterns = [token.strip() for token in re.findall(r"`([^`\n]+)`", readme) if "*" in token]
-    unlisted = sorted(
-        path.name
-        for path in (ROOT / "scripts").glob("*.py")
-        if path.name not in named and not any(fnmatch(path.name, pattern) for pattern in patterns)
+    """按仓库相对路径逐项核对，防止子目录脚本漏登记或同名误判。"""
+    scripts = ROOT / "scripts"
+    readme = (scripts / "README.md").read_text(encoding="utf-8")
+    named = set(re.findall(r"\bscripts/[\w./-]+\.(?:py|ps1)\b", readme))
+    actual = {
+        path.relative_to(ROOT).as_posix()
+        for path in scripts.rglob("*")
+        if path.is_file() and path.suffix in {".py", ".ps1"}
+    }
+    assert named == actual, (
+        f"未登记脚本：{sorted(actual - named)}；无效入口：{sorted(named - actual)}"
     )
-    assert not unlisted, f"scripts/README.md 未登记这些脚本：{unlisted}"
 
 
 def test_tests_readme_only_uses_registered_markers():

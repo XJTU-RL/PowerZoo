@@ -54,7 +54,7 @@ pytest tests/test_vvc_physics.py
 pytest tests/envs/der_vvc/
 
 # LFC (OHASAC) physics tests — MATLAB-free layers only; the co-simulation
-# layer runs via `python scripts/check_lfc.py --matlab`
+# layer runs via `python scripts/checks/check_lfc.py --matlab`
 pytest tests/test_lfc_physics.py
 
 # Specific test function

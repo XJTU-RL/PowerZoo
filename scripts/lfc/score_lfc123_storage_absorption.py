@@ -5,7 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from scripts.check_lfc123_storage_absorption import PROTOCOL
+from scripts.lfc.check_lfc123_storage_absorption import PROTOCOL
 
 
 def summarize(report):

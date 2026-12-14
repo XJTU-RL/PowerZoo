@@ -6,14 +6,14 @@ import json
 from pathlib import Path
 
 from envs.lfc.diagnostics.ieee34_bus8 import ObservedReference
-from scripts.check_lfc34_bus8_loop import MANIFEST
+from scripts.lfc.check_lfc34_bus8_loop import MANIFEST
 from scripts.check_lfc34_flexible_load import DESIGN as FLEX
-from scripts.check_lfc_123_feedback_engineering import PROTOCOL, SOURCE, open_gate
-from scripts.check_lfc_bus8_return_order import assess
-from scripts.score_lfc123_storage_absorption import summarize as absorption
-from scripts.summarize_lfc_bus8_calibration import summarize
+from scripts.lfc.check_lfc_123_feedback_engineering import PROTOCOL, SOURCE, open_gate
+from scripts.lfc.check_lfc_bus8_return_order import assess
+from scripts.lfc.score_lfc123_storage_absorption import summarize as absorption
+from scripts.lfc.summarize_lfc_bus8_calibration import summarize
 
-ROOT=Path(__file__).resolve().parents[1]
+ROOT=Path(__file__).resolve().parents[2]
 ARCHIVE=ROOT/"docs/lfc-results"
 
 

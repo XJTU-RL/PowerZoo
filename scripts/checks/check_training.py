@@ -1,4 +1,4 @@
-"""五类电力环境从公共 CLI 启动真实短训练/评估；使用模型副本，失败汇总后返回非零。"""
+"""四类电力环境从公共 CLI 启动真实短训练/评估；使用模型副本，失败汇总后返回非零。"""
 
 import argparse
 import json
@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 PROFILES = {
     "vvc": "vvc_13bus_smoke",

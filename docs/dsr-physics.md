@@ -84,7 +84,7 @@ DSR观测按固定编译相顺序输出，并为每相提供in_solution状态位
 ## 验收
 
 ```powershell
-python scripts/check_dsr.py --train --require-cuda
+python scripts/checks/check_dsr.py --train --require-cuda
 python -m pytest -o addopts='' -p no:faulthandler -q tests/test_dsr_physics.py tests/test_grid_common_session.py
 python scripts/train.py --config configs/experiments/dsr_small_smoke.yaml
 python scripts/train.py --config configs/experiments/dsr_13bus_smoke.yaml

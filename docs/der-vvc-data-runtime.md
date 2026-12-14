@@ -14,7 +14,7 @@
 conda activate powerzoo-win
 python -m pip install --no-deps -e .
 python scripts/train.py --config configs/experiments/der_vvc_synthetic_smoke.yaml
-python scripts/check_der_vvc.py --train --require-cuda
+python scripts/checks/check_der_vvc.py --train --require-cuda
 ```
 
 第一条训练为 CPU HAPPO，19个智能体，240步/10次更新。去掉验收命令的
@@ -99,7 +99,7 @@ DerVVC 的字段、数据和奖励类型集中在 `envs/der_vvc/base_env/env_con
 ## 显式生成与文件重放
 
 ```powershell
-python scripts/generate_der_vvc_data.py --output results/datasets/der_vvc_day --steps 1440 --seed 0
+python scripts/cases/generate_der_vvc_data.py --output results/datasets/der_vvc_day --steps 1440 --seed 0
 python scripts/train.py --env der_vvc --set env.max_episode_steps=1440 --set env.data.source=files --set env.data.path=results/datasets/der_vvc_day/manifest.json
 ```
 

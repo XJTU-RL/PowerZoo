@@ -6,12 +6,12 @@
 ## 静态预检
 
 ```sh
-python scripts/check_capabilities.py --list
-python scripts/check_capabilities.py --config configs/experiments/vvc_13bus_smoke.yaml \
+python scripts/checks/check_capabilities.py --list
+python scripts/checks/check_capabilities.py --config configs/experiments/vvc_13bus_smoke.yaml \
   --backend sb3_ppo --checkpoint policy_reload --independent-replay \
   --checkpoint-contract legacy_physics_only
-python scripts/check_capabilities.py --env vvc --algo matd3
-python scripts/check_capabilities.py --env vvc --mask feasible
+python scripts/checks/check_capabilities.py --env vvc --algo matd3
+python scripts/checks/check_capabilities.py --env vvc --mask feasible
 ```
 
 后两条命令应以非零状态退出。集中式检查点默认按当前训练入口的 `binding_v1` 预检：VVC、DSR 允许相同场景重载，不支持验证集独立回放。上例显式选择 IEEE13 参考验收程序实际保存的旧式 PPO（仅物理伴随文件）。这一选项只描述工件，不改变加载器校验。预检使用 `ConfigLoader` 解析同一套实验配置。
@@ -64,7 +64,7 @@ VVC/DSR 以当前包装器的实际物理设备和空间复核后再构造集中
 下列命令用于隔离的南洋源码目录，输出路径必须是新目录。
 
 ```sh
-OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python scripts/check_vvc_acceptance.py /path/to/new-report
+OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python scripts/checks/check_vvc_acceptance.py /path/to/new-report
 ```
 
 参考脚本使用 IEEE13 和 SB3 PPO，复用现有 VVC 工厂、集中控制适配器和物理绑定检查。

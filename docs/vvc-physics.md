@@ -74,9 +74,9 @@ HAPPO与SB3 PPO都已实际恢复并回放。旧检查点缺少清单或包含�
 ```powershell
 python -m pip check
 python scripts/check_runtime.py --train --require-cuda
-python scripts/check_vvc.py --train --require-cuda
-python scripts/check_der_vvc.py --train --require-cuda
-python scripts/check_der_vvc.py --config configs/experiments/der_vvc_svg_smoke.yaml --output results/validation/der_vvc_svg --train --require-cuda
+python scripts/checks/check_vvc.py --train --require-cuda
+python scripts/checks/check_der_vvc.py --train --require-cuda
+python scripts/checks/check_der_vvc.py --config configs/experiments/der_vvc_svg_smoke.yaml --output results/validation/der_vvc_svg --train --require-cuda
 ```
 
 | 案例 | 原生设备：电容/调压器/Storage | 双worker观测形状 | 实际训练及回放 |

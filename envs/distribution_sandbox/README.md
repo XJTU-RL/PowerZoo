@@ -8,4 +8,4 @@
 python -m envs.distribution_sandbox
 ```
 
-浏览器端到端验收脚本见 `scripts/check_distribution_sandbox_browser.py`，设计说明见 `docs/plans/2026-12-13-distribution-sandbox.md`。
+浏览器端到端验收脚本见 `scripts/checks/check_distribution_sandbox_browser.py`，设计说明见 `docs/plans/2026-12-13-distribution-sandbox.md`。

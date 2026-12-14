@@ -1,6 +1,6 @@
 # 外部算例：NREL SMART-DS v1.0（2017）SFO/P4U 场景 p4udt4 馈线（4kV 城市馈线）。
 # 数据不在仓库内：先运行
-#   python scripts/download_external_case.py --case smart_ds_sfo_p4udt4
+#   python scripts/cases/download_external_case.py --case smart_ds_sfo_p4udt4
 # 下载到 data/external/（或设 POWERZOO_EXTERNAL_CASES）。许可 CC BY 4.0（OEDI
 # submission 2981），来源/补丁记录见 utils/external_cases.py 与 manifest。
 #

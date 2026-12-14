@@ -24,8 +24,8 @@
 或 `--data-dir` 改到仓库外）：
 
 ```bash
-python scripts/download_external_case.py --case uk_mvlv_hv_ug          # 下载+校验+解压+写 manifest
-python scripts/download_external_case.py --case uk_mvlv_hv_ug --verify # 复核
+python scripts/cases/download_external_case.py --case uk_mvlv_hv_ug          # 下载+校验+解压+写 manifest
+python scripts/cases/download_external_case.py --case uk_mvlv_hv_ug --verify # 复核
 ```
 
 下载脚本逐成员检查压缩包路径（拒绝绝对路径与 `..`），校验 SHA-256 与字节数，
@@ -50,9 +50,9 @@ lines/loads.dss`（MV 网）与 `redirect_lv_ntwx.dss`（75 个 LV **slave** 子
 - 联合网络经主入口引用 LV 子网：引擎实测 75 个 slave 网全部进同一电路
   （Generator 计数 0 印证 generators.dss 未被引用）。
 
-## 3. 结构清单（引擎实测，见 `scripts/inspect_external_case.py`）
+## 3. 结构清单（引擎实测，见 `scripts/cases/inspect_external_case.py`）
 
-运行 `python scripts/inspect_external_case.py --case uk_mvlv_hv_ug`，报告写入
+运行 `python scripts/cases/inspect_external_case.py --case uk_mvlv_hv_ug`，报告写入
 `results/validation/external/uk_mvlv_hv_ug_inventory.json`。要点：
 
 | 项 | 值 |
@@ -74,7 +74,7 @@ lines/loads.dss`（MV 网）与 `redirect_lv_ntwx.dss`（75 个 LV **slave** 子
 声明（本阶段登记调压器 `action_num: 20`——NumTaps=19 为素数，动作间隔必须
 整除 19，故 20 档；无电容/储能/PV 可控项）。
 
-## 4. 原生基线与 A/B 对照（`scripts/check_uk_mvlv.py`）
+## 4. 原生基线与 A/B 对照（`scripts/cases/check_uk_mvlv.py`）
 
 - **A1**：DSS 引擎按模型原文编译（入口自带 solve；求解器为引擎默认
   15 次迭代 / 1e-4 容差，静态控制模式）。
@@ -194,10 +194,10 @@ values={"env":{"observation_neighborhood":2}})` → 构造 15.5 s、reset 8.9 s�
 | 文件 | 内容 |
 | --- | --- |
 | `utils/external_cases.py` | 新增：外部算例登记（URL/提交/SHA-256/许可）、下载/校验/定位、manifest |
-| `scripts/download_external_case.py` | 新增：下载 CLI |
+| `scripts/cases/download_external_case.py` | 新增：下载 CLI |
 | `envs/grid_common/case_inventory.py` | 新增：依赖闭包、引擎清单、A/B 对照 |
-| `scripts/inspect_external_case.py` | 新增：清单 CLI（JSON 报告） |
-| `scripts/check_uk_mvlv.py` | 新增：A1/A2/B 基线对照 + 性能探针 |
+| `scripts/cases/inspect_external_case.py` | 新增：清单 CLI（JSON 报告） |
+| `scripts/cases/check_uk_mvlv.py` | 新增：A1/A2/B 基线对照 + 性能探针 |
 | `envs/grid_common/session.py` | 修改：停用元件节点序推导（§6，唯一共享层改动） |
 | `configs/systems/UKMVLV_HVUG.yaml`、`_registry.yaml` | 新增/登记：系统配置 |
 | `tests/test_external_cases.py`、`tests/conftest.py`、`pytest.ini` | 新增测试与 marker |
@@ -207,8 +207,8 @@ values={"env":{"observation_neighborhood":2}})` → 构造 15.5 s、reset 8.9 s�
 复现命令：
 
 ```bash
-python scripts/download_external_case.py --case uk_mvlv_hv_ug
-python scripts/inspect_external_case.py --case uk_mvlv_hv_ug
-python scripts/check_uk_mvlv.py
+python scripts/cases/download_external_case.py --case uk_mvlv_hv_ug
+python scripts/cases/inspect_external_case.py --case uk_mvlv_hv_ug
+python scripts/cases/check_uk_mvlv.py
 python -m pytest tests/test_external_cases.py -o addopts="" -q
 ```

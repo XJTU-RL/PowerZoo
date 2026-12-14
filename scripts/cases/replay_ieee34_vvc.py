@@ -10,7 +10,7 @@ from math import isclose
 from pathlib import Path
 import platform
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 CASE_DOCS = ROOT / "docs/case-studies/vvc-ieee34"
 ACTIONS = CASE_DOCS / "fixed-actions.csv"
 REFERENCE = CASE_DOCS / "native-reference.json"
@@ -48,7 +48,7 @@ def prepare_replay(output, data_seed):
 
     from envs.grid_common.config import DataConfig
     from envs.grid_common.scenario import generate_dataset
-    from scripts.vvc_case_library import stage_reference
+    from scripts.cases.vvc_case_library import stage_reference
     from utils.config_pipeline import ConfigLoader
 
     output.mkdir()

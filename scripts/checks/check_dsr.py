@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 import time
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 
@@ -126,7 +126,7 @@ def check_native(profile):
 def check_training(profile, output, cuda):
     import numpy as np
     import torch
-    from scripts.check_vvc import run_logged
+    from scripts.checks.check_vvc import run_logged
     from envs.grid_common.checkpoint import load_checkpoint
     from envs.dsr.render.engine.episode_runner import DSREpisodeRunner
 
@@ -238,7 +238,7 @@ def main():
     p.add_argument("--train", action="store_true")
     p.add_argument("--require-cuda", action="store_true")
     args = p.parse_args()
-    from scripts.check_der_vvc import check_spawn
+    from scripts.checks.check_der_vvc import check_spawn
 
     root = ROOT / "results/validation/dsr"
     root.mkdir(parents=True, exist_ok=True)

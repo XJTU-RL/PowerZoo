@@ -31,7 +31,7 @@ def test_catalog_is_serializable_and_does_not_import_runtime():
             sys.executable,
             "-c",
             "import json, sys\n"
-            "from scripts.check_capabilities import main\n"
+            "from scripts.checks.check_capabilities import main\n"
             "assert main(['--backend', 'sb3_ppo', '--independent-replay', "
             "'--checkpoint-contract', 'legacy_physics_only']) == 0\n"
             "assert not {'torch', 'dss', 'runners', 'stable_baselines3'} & sys.modules.keys()",

@@ -1,6 +1,6 @@
 import unittest
 
-from scripts.summarize_lfc_bus8_calibration import frequency_metrics
+from scripts.lfc.summarize_lfc_bus8_calibration import frequency_metrics
 
 
 class FrequencyMetrics(unittest.TestCase):

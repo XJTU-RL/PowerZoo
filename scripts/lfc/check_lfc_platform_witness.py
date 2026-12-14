@@ -12,13 +12,13 @@ import tempfile
 
 from envs.lfc.native_123_availability import collect, envelope, _assert_parity
 from envs.lfc.native_feeder_123 import Native123Feeder, PQ
-from scripts.check_lfc123_storage_absorption import PROTOCOL as STORAGE, inspect_hold, rating
+from scripts.lfc.check_lfc123_storage_absorption import PROTOCOL as STORAGE, inspect_hold, rating
 from scripts.check_lfc34_flexible_load import DESIGN, FlexibleLoad, native
-from scripts.check_lfc34_bus8_loop import ObservedReference, import_receiver, MANIFEST
+from scripts.lfc.check_lfc34_bus8_loop import ObservedReference, import_receiver, MANIFEST
 from scripts.check_lfc_123_coupling import SCENARIO
 from scripts.lfc_bus8_receiver import _json_default
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT/"scenarios/lfc/platform/witness_v1.json"
 
 
@@ -69,7 +69,7 @@ def power_port(feeder, anchor, reference):
 
 
 def verify(report):
-    from scripts.verify_lfc_platform_evidence import reject_constant
+    from scripts.lfc.verify_lfc_platform_evidence import reject_constant
     with report.open() as stream:
         rows = [json.loads(line,parse_constant=reject_constant) for line in stream]
     cfg = json.loads(CONFIG.read_bytes())

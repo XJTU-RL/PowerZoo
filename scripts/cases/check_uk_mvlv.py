@@ -27,7 +27,7 @@ try:
 except ImportError:
     resource = None
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 SESSION_MAXITER = 100

@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from scripts.check_lfc34_bus8_loop import MANIFEST, support
+from scripts.lfc.check_lfc34_bus8_loop import MANIFEST, support
 
 
 class FlexibleDemandPolicy(unittest.TestCase):

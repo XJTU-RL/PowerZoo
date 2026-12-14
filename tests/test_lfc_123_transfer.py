@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 
 from envs.lfc.receiver_123 import Frequency
-from scripts.check_lfc_123_transfer import deltas, first_run
+from scripts.lfc.check_lfc_123_transfer import deltas, first_run
 
 
 class CalibrationTests(unittest.TestCase):

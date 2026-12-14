@@ -65,7 +65,7 @@ jobs:
           python -m pip check
       - name: Run scale benchmark (34Bus_PV & 9500Node_light)
         run: |
-          python scripts/benchmark_scale.py --cases 34Bus_PV 9500Node_light --steps 6 --output benchmark_scale.json
+          python scripts/benchmarks/benchmark_scale.py --cases 34Bus_PV 9500Node_light --steps 6 --output benchmark_scale.json
       - name: Upload benchmark diagnostic artifact
         uses: actions/upload-artifact@v4
         with:

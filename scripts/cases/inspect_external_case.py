@@ -1,7 +1,7 @@
 """外部算例结构清单：依赖闭包 + 引擎口径盘点，输出可复现 JSON 报告。
 
-    python scripts/inspect_external_case.py --case uk_mvlv_hv_ug
-    python scripts/inspect_external_case.py --case uk_mvlv_hv_ug --structure-only
+    python scripts/cases/inspect_external_case.py --case uk_mvlv_hv_ug
+    python scripts/cases/inspect_external_case.py --case uk_mvlv_hv_ug --structure-only
 
 报告包含：来源（仓库/提交/SHA-256/下载时间）、引擎版本、入口依赖闭包
 （逐文件 SHA-256，缺失精确到 文件:行号）、频率/电压等级/相别/母线与电气
@@ -16,7 +16,7 @@ import platform
 import sys
 import time
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 

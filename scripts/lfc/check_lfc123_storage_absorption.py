@@ -9,10 +9,10 @@ import subprocess
 
 from envs.lfc.native_123_availability import collect, envelope
 from envs.lfc.native_feeder_123 import Native123Feeder, PQ, stock_probe_spec
-from scripts.check_lfc_123_availability_dynamic import _point
+from scripts.lfc.check_lfc_123_availability_dynamic import _point
 from scripts.check_lfc_123_coupling import SCENARIO
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 PROTOCOL = ROOT / "scenarios/lfc/m3/storage_absorption_v1.json"
 
 

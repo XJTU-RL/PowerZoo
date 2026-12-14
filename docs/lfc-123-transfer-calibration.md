@@ -11,7 +11,7 @@
 ```sh
 export PATH="$HOME/matlab_2025b/bin:$PATH" OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 out=$(mktemp -d "$HOME/exps/lfc123-open-v1.XXXXXX") || exit
-timeout --kill-after=15s 1500s xvfb-run -a "$HOME/miniconda3/envs/HARL/bin/python" -u -m scripts.check_lfc_123_transfer --report "$out/observed.jsonl"
+timeout --kill-after=15s 1500s xvfb-run -a "$HOME/miniconda3/envs/HARL/bin/python" -u -m scripts.lfc.check_lfc_123_transfer --report "$out/observed.jsonl"
 ```
 
 ## 南洋原生接收侧结果
@@ -36,9 +36,9 @@ export PATH="$HOME/matlab_2025b/bin:$PATH" OMP_NUM_THREADS=1 OPENBLAS_NUM_THREAD
 py="$HOME/miniconda3/envs/HARL/bin/python"
 open="${LFC123_OPEN_REPORT:?需要已验收的开放标定记录}"
 out=$(mktemp -d "$HOME/exps/lfc123-feedback.XXXXXX") || exit
-timeout --kill-after=15s 1080s xvfb-run -a "$py" -m scripts.check_lfc_123_feedback_engineering "$open" "$out/raw.jsonl"
-"$py" -m scripts.summarize_lfc_bus8_calibration "$out/raw.jsonl" > "$out/metrics.json"
-"$py" -m scripts.plot_lfc_bus8_calibration "$out/raw.jsonl" "$out/paired-frequency.png"
+timeout --kill-after=15s 1080s xvfb-run -a "$py" -m scripts.lfc.check_lfc_123_feedback_engineering "$open" "$out/raw.jsonl"
+"$py" -m scripts.lfc.summarize_lfc_bus8_calibration "$out/raw.jsonl" > "$out/metrics.json"
+"$py" -m scripts.lfc.plot_lfc_bus8_calibration "$out/raw.jsonl" "$out/paired-frequency.png"
 ```
 
 ### 八秒反馈实测
@@ -54,4 +54,4 @@ timeout --kill-after=15s 1080s xvfb-run -a "$py" -m scripts.check_lfc_123_feedba
 | 撤回后恢复 s，±50 µHz 带且驻留 1 s | 0.767 | 0.767 | 1.767 |
 | 受扰区间 PCC 净支援 kWh | <0.000001 | 0.021211 | 0.015438 |
 
-闭环 PCC 峰值为 8.554 kW，SOC 最低 49.99733%，设备端电压为 1.00211–1.04510 pu，最大导体电流为 0.8553 A。最大储能账本误差为 2.02×10⁻¹³ kWh。该事件中闭环减少了绝对频差积分，但恢复时间增加，频率谷值变化幅度低于预定 10 µHz 差异门槛。详细定量结果见同分支 `docs/lfc-results/`；只保存汇总，物理日志私有保存。检验命令为 `python -m scripts.check_lfc_bus8_return_order "$out/raw.jsonl"`。
+闭环 PCC 峰值为 8.554 kW，SOC 最低 49.99733%，设备端电压为 1.00211–1.04510 pu，最大导体电流为 0.8553 A。最大储能账本误差为 2.02×10⁻¹³ kWh。该事件中闭环减少了绝对频差积分，但恢复时间增加，频率谷值变化幅度低于预定 10 µHz 差异门槛。详细定量结果见同分支 `docs/lfc-results/`；只保存汇总，物理日志私有保存。检验命令为 `python -m scripts.lfc.check_lfc_bus8_return_order "$out/raw.jsonl"`。

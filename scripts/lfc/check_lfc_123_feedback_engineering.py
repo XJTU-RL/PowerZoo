@@ -11,11 +11,11 @@ import subprocess
 
 from envs.lfc.native_123_availability import envelope
 from envs.lfc.native_feeder_123 import Native123Feeder, PQ
-from scripts.check_lfc_123_availability_dynamic import _hold
+from scripts.lfc.check_lfc_123_availability_dynamic import _hold
 from scripts.check_lfc_123_coupling import SCENARIO as SOURCE
 from envs.lfc.receiver_123 import SCENARIO as RECEIVER_LIMITS
 from scripts.lfc_bus8_receiver import _json_default
-from scripts.check_lfc_123_transfer import DESIGN
+from scripts.lfc.check_lfc_123_transfer import DESIGN
 from scripts.lfc_bus8_exchange import exchange
 
 PROTOCOL = DESIGN.with_name("feedback_engineering_v1.json")

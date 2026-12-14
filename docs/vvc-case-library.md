@@ -14,10 +14,10 @@
 | 实验配置 | [共用冒烟预设](../configs/experiments/vvc_reference_smoke.yaml)声明算法、步长、合成数据选项和预算。生成配置走现有 `ConfigLoader`。可用 `--algo mappo` 选非共享 MAPPO。 |
 
 ```sh
-python -m scripts.vvc_case_library list
-python -m scripts.vvc_case_library verify-source ieee34 /path/to/upstream/34Bus
-python -m scripts.vvc_case_library stage ieee34 results/vvc-reference-34
-python -m scripts.vvc_case_library stage ieee123 results/vvc-reference-123
+python -m scripts.cases.vvc_case_library list
+python -m scripts.cases.vvc_case_library verify-source ieee34 /path/to/upstream/34Bus
+python -m scripts.cases.vvc_case_library stage ieee34 results/vvc-reference-34
+python -m scripts.cases.vvc_case_library stage ieee123 results/vvc-reference-123
 ```
 
 每次指定新的输出目录。生成的 `model/network.dss` 可单独编译，实验增加
@@ -75,7 +75,7 @@ MATPOWER 8.1 的 BSD 代码许可排除了案例数据。IEEE 4／37 的再分�
 ```sh
 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 timeout 120 \
   "$HOME/miniconda3/envs/HARL/bin/python" \
-  -m scripts.check_vvc_case_library results/vvc-case-library-physics
+  -m scripts.checks.check_vvc_case_library results/vvc-case-library-physics
 ```
 
 运行环境为南洋隔离目录，Python 3.10.14、DSS-Python 0.15.7、DSS C-API 0.14.5。

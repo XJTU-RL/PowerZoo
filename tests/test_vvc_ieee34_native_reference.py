@@ -7,7 +7,7 @@ import json
 import pytest
 
 from envs.vvc.parallel_adapter import VVCParallelAdapter
-from scripts.replay_ieee34_vvc import (
+from scripts.cases.replay_ieee34_vvc import (
     ACTIONS,
     DATA_SEED,
     REFERENCE,

@@ -303,7 +303,7 @@ def manifest_path(case_id, root=None):
 
 def download_hint(case_id):
     return (
-        f"请先运行：python scripts/download_external_case.py --case {case_id}"
+        f"请先运行：python scripts/cases/download_external_case.py --case {case_id}"
         "（或用 --data-dir 指定已有数据目录，并设置 POWERZOO_EXTERNAL_CASES）"
     )
 
@@ -429,7 +429,7 @@ def _download_zip(case_id, root=None, *, keep_zip=True, force=False, timeout=120
             "files": file_hashes,
         },
         "downloaded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "tool": "scripts/download_external_case.py",
+        "tool": "scripts/cases/download_external_case.py",
     }
     manifest_path(case_id, root).write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -548,7 +548,7 @@ def _download_file_set(case_id, root=None, *, force=False, timeout=120):
         "entries": {n: {"folder": e.folder, "master": e.master} for n, e in case.entries.items()},
         "files": records,
         "downloaded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "tool": "scripts/download_external_case.py",
+        "tool": "scripts/cases/download_external_case.py",
     }
     manifest_path(case_id, root).write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

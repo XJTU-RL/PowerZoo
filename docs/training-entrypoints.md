@@ -114,7 +114,7 @@ conda activate powerzoo-win
 python scripts/train.py --config configs/experiments/der_vvc_synthetic_smoke.yaml
 python scripts/train.py --config configs/experiments/dsr_13bus_smoke.yaml --print-config
 python scripts/train.py --config configs/experiments/district_dispatch_smoke.yaml --explain env.market.base_price_yuan_kwh
-python scripts/check_training.py
+python scripts/checks/check_training.py
 ```
 
 同一环境增加实验：新增一份实验YAML，选择训练预设并写环境差异。
@@ -130,7 +130,7 @@ python scripts/check_training.py
 
 2026-10-28，配置精简后重新验收，本机Windows/Python3.10/Torch2.6.0+cu124/RTX3080：
 
-- 五类环境通过 `scripts/check_training.py` 从公共CLI分别执行CPU HAPPO训练240步、10次更新，
+- 五类环境通过 `scripts/checks/check_training.py` 从公共CLI分别执行CPU HAPPO训练240步、10次更新，
   在第5和第10次更新各评估2个回合，完成模型保存，140个本轮模型文件的张量均为有限值。共享smoke显式每10次更新保存，
   不继承长训练的保存周期；模型文件数因此与前期记录不同。
 - 另用不同的电价/24小时倍率、SOC边界、关闭邻居观测完成District 240步/10次更新及评估，

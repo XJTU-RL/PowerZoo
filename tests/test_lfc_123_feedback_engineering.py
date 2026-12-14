@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from scripts.check_lfc_123_feedback_engineering import PROTOCOL, intended, open_gate
+from scripts.lfc.check_lfc_123_feedback_engineering import PROTOCOL, intended, open_gate
 
 
 class EngineeringPolicy(unittest.TestCase):

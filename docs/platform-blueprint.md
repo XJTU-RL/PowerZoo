@@ -89,10 +89,10 @@ flowchart TD
 
 ```sh
 python scripts/eval.py --config configs/experiments/vvc_34bus_smoke.yaml --baseline voltage_rule --compare-baseline native --episodes 1 --output results/vvc-day
-python scripts/benchmark_vvc.py --output results/vvc-validation
-python scripts/benchmark_vvc.py --checkpoint-34 <IEEE34权重目录> --checkpoint-123 <IEEE123权重目录> --output results/vvc-checkpoints
-python -m scripts.replay_ieee34_vvc run results/ieee34-reference
-python -m scripts.replay_ieee34_vvc check results/ieee34-reference/trace.json
+python scripts/benchmarks/benchmark_vvc.py --output results/vvc-validation
+python scripts/benchmarks/benchmark_vvc.py --checkpoint-34 <IEEE34权重目录> --checkpoint-123 <IEEE123权重目录> --output results/vvc-checkpoints
+python -m scripts.cases.replay_ieee34_vvc run results/ieee34-reference
+python -m scripts.cases.replay_ieee34_vvc check results/ieee34-reference/trace.json
 ```
 
 - 协议 `vvc-34-123-v1` 读取算例目录登记的两个实验入口，校验模型文件，使用合成源种子 2026。各取 `validation_000` 至 `validation_007`，每日 24 个一小时间隔，复位种子 17 至 24，相电压范围 0.95 至 1.05 p.u.。日型名称描述生成器输入，两套控制算例均无 PV/SVG，不能用来证明光伏消纳效果。线路额定值来源尚未核实。
@@ -116,7 +116,7 @@ Windows，Python 3.10.22，Torch 2.6.0+cu124，DSS-Python 0.15.7，NumPy 1.26.4�
 复跑时分别替换算例名和输出名，保持机器、电源、线程和输入不变。计时各分项独立取中位数，不能直接求和重建某一轮。
 
 ```sh
-python scripts/benchmark_scale.py --cases 9500Node --steps 12 --output results/scale-9500-1.json
+python scripts/benchmarks/benchmark_scale.py --cases 9500Node --steps 12 --output results/scale-9500-1.json
 ```
 
 ### 4.2 本轮电气环境复测

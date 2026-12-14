@@ -4,12 +4,12 @@ import argparse
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from benchmarks.vvc import CASES, run_suite
 from evaluation.output import write_json, write_ledger
 from utils.eval_replay import evaluate_replay
-from scripts.vvc_case_library import load_catalog, reference_inputs
+from scripts.cases.vvc_case_library import load_catalog, reference_inputs
 from utils.plugin_registry import load_plugin_module
 
 

@@ -354,7 +354,7 @@ UK_REPORT = verify("uk_mvlv_hv_ug")
 UK_READY = UK_REPORT is not None and UK_REPORT["status"] == "ok"
 requires_uk = pytest.mark.skipif(
     not UK_READY,
-    reason="外部算例 uk_mvlv_hv_ug 未下载：python scripts/download_external_case.py --case uk_mvlv_hv_ug",
+    reason="外部算例 uk_mvlv_hv_ug 未下载：python scripts/cases/download_external_case.py --case uk_mvlv_hv_ug",
 )
 
 
@@ -496,7 +496,7 @@ def test_cli_migrates_trusted_legacy_manifest(packaged_tiny_case, monkeypatch, c
     """离线可信迁移命令成功后，深检为 ok，模型无需重新下载。"""
     import json
     import sys
-    from scripts.download_external_case import main
+    from scripts.cases.download_external_case import main
     from utils.external_cases import manifest_path
 
     case, root = packaged_tiny_case
@@ -516,7 +516,7 @@ def test_cli_deep_without_verify_is_usage_error(packaged_tiny_case, monkeypatch)
     import sys as _sys
 
     case, root = packaged_tiny_case
-    from scripts.download_external_case import main
+    from scripts.cases.download_external_case import main
 
     monkeypatch.setattr(
         _sys, "argv", ["download_external_case.py", "--case", case.case_id, "--deep"]
@@ -531,7 +531,7 @@ def test_cli_verify_deep_exit_codes(packaged_tiny_case, monkeypatch, capsys):
     import sys as _sys
 
     case, root = packaged_tiny_case
-    from scripts.download_external_case import main
+    from scripts.cases.download_external_case import main
 
     download(case.case_id, root)
 
@@ -565,7 +565,7 @@ def test_cli_verify_deep_exit_codes(packaged_tiny_case, monkeypatch, capsys):
 
 @pytest.mark.skipif(
     verify("uk_mvlv_hv_ug")["status"] != "ok",
-    reason="外部算例 uk_mvlv_hv_ug 未下载：python scripts/download_external_case.py --case uk_mvlv_hv_ug",
+    reason="外部算例 uk_mvlv_hv_ug 未下载：python scripts/cases/download_external_case.py --case uk_mvlv_hv_ug",
 )
 def test_local_uk_old_manifest_deep_verify_fails_clearly():
     """本机真实 UK 数据（旧版 manifest）：深检明确失败并给出迁移指引。"""

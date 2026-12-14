@@ -92,7 +92,7 @@ HAPPO与集中PPO共用同一核心。集中PPO只改变控制组织，动作相
 ```powershell
 python -m pip check
 python scripts/check_runtime.py --train --require-cuda
-python scripts/check_district.py --train --require-cuda
+python scripts/checks/check_district.py --train --require-cuda
 python -m pytest -o addopts='' -p no:faulthandler -q tests/test_district_physics.py tests/test_grid_common_session.py
 python scripts/train.py --config configs/experiments/district_dispatch_smoke.yaml
 python scripts/train.py --env district_dispatch --algo happo --set env.market.base_price_yuan_kwh=0.7 --explain env.market.base_price_yuan_kwh

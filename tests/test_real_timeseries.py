@@ -283,7 +283,7 @@ def test_full_step_info_reports_branch_stats_collected():
 def test_check_smartds_branch_summary_without_or_zero():
     """check_smartds 聚合：无额定支路不得经 `or 0` 被当作 0 载荷统计。"""
     from types import SimpleNamespace
-    from scripts.check_smartds import branch_summary
+    from scripts.cases.check_smartds import branch_summary
 
     state = SimpleNamespace(
         branches={
@@ -520,7 +520,7 @@ def test_prepare_run_freezes_smartds_content_not_synthetic():
 def test_smartds_daily_voltage_violation_is_nonnegative(monkeypatch, voltages, expected, count):
     """执行实际逐步/汇总记录路径；合规不能记录成负越限幅度。"""
     from types import SimpleNamespace
-    import scripts.check_smartds as check
+    import scripts.cases.check_smartds as check
 
     monkeypatch.setattr(check, "STEPS_PER_DAY", 1)
     state = SimpleNamespace(

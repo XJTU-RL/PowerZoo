@@ -10,17 +10,19 @@
    DISPLAY（Xvfb 即可，Simulink 的 set_param 仿真命令需要显示会话）。
 
 用法：
-    python scripts/check_lfc.py            # 1-3 层
-    python scripts/check_lfc.py --matlab   # 全部四层
+    python scripts/checks/check_lfc.py            # 1-3 层
+    python scripts/checks/check_lfc.py --matlab   # 全部四层
 """
 
 import argparse
 import os
+from pathlib import Path
 import shutil
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 
 RESULTS = {}
 
@@ -116,7 +118,7 @@ def check_opendss():
     finally:
         # DSS CAPI 编译会把进程 cwd 劫持进电路目录（论文内核行为）；
         # 删除工作区前必须先切回安全目录，否则后续 abspath/getcwd 悬空报错
-        os.chdir(os.path.dirname(os.path.abspath(__file__)) + "/..")
+        os.chdir(ROOT)
         shutil.rmtree(ws, ignore_errors=True)
 
 

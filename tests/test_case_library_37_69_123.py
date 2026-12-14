@@ -9,7 +9,7 @@ import pytest
 from envs.grid_common.session import DSSSession
 from envs.vvc.runtime_env import Env as VVCEnv
 from envs.vvc.vvc.vvc_config import VVCConfig
-from scripts.vvc_case_library import load_catalog
+from scripts.cases.vvc_case_library import load_catalog
 from utils.config_pipeline import ConfigLoader
 
 ROOT = Path(__file__).resolve().parents[1]

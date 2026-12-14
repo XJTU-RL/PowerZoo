@@ -1,5 +1,5 @@
 # SMART-DS p4udt4 局部观测 + 分组共享策略 短训练冒烟（任务3）。
-# 需先下载数据：python scripts/download_external_case.py --case smart_ds_sfo_p4udt4
+# 需先下载数据：python scripts/cases/download_external_case.py --case smart_ds_sfo_p4udt4
 # 运行示例（分组共享经 --set 传入）：
 #   python scripts/train.py --config configs/experiments/der_vvc_p4udt4_local_smoke.yaml \
 #     --set algo.share_param=group --set device.cuda=false

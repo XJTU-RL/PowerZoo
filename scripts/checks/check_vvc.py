@@ -6,7 +6,7 @@ import json
 import subprocess
 import sys
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 
@@ -32,7 +32,7 @@ def main():
     parser.add_argument("--train", action="store_true")
     parser.add_argument("--require-cuda", action="store_true")
     args = parser.parse_args()
-    from scripts.check_der_vvc import check_native, check_spawn
+    from scripts.checks.check_der_vvc import check_native, check_spawn
 
     output = ROOT / "results/validation/vvc"
     output.mkdir(parents=True, exist_ok=True)
