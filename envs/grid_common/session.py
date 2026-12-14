@@ -40,7 +40,13 @@ def _derived_node_order(element_obj):
 
 class DSSSession:
     def __init__(
-        self, model_folder, master, overlays=(), step_seconds=60, svg_elements=()
+        self,
+        model_folder,
+        master,
+        overlays=(),
+        step_seconds=60,
+        svg_elements=(),
+        components=(),
     ):
         if not math.isfinite(step_seconds) or step_seconds <= 0:
             raise ValueError("step_seconds必须为正有限值")
@@ -79,6 +85,23 @@ class DSSSession:
             self.svg_elements = tuple(svg_elements)
             if len(set(self.svg_elements)) != len(self.svg_elements):
                 raise ValueError("SVG元件绑定不能重复")
+            self.components = {}
+            self._component_by_element = {}
+            svg_lower = {e.lower() for e in self.svg_elements}
+            if components:
+                from envs.grid_common.components.registry import build_component
+
+                for item in components:
+                    comp = build_component(item)
+                    if comp.id in self.components:
+                        raise ValueError(f"外部组件 id 重复：{comp.id!r}")
+                    el_key = comp.dss_element.lower()
+                    if el_key in self._component_by_element or el_key in svg_lower:
+                        raise ValueError(
+                            f"外部组件 {comp.id!r} 绑定的原生元件 {comp.dss_element!r} 已被占用"
+                        )
+                    self.components[comp.id] = comp
+                    self._component_by_element[el_key] = comp
             self.trace = {}
             self._measurement_valid = False
             with self._timed("init.context"):
@@ -124,7 +147,7 @@ class DSSSession:
             self._failed = True
             raise
 
-    def reset(self, seconds=0):
+    def reset(self, seconds=0, *, episode_seed=0):
         if not math.isfinite(seconds) or seconds < 0:
             raise ValueError("初始时间必须为非负有限秒数")
         self._pending, self._solved, self._failed = False, False, False
@@ -135,6 +158,10 @@ class DSSSession:
             for overlay in self.overlays:
                 self.command(f'redirect "{self._input_path(overlay)}"')
             self.command("Set mode=snapshot controlmode=off")
+        self.native = self.dss.ActiveCircuit
+        for comp in self.components.values():
+            comp.attach_or_bind(self)
+            comp.reset(episode_seed)
         # 训练求解固定 Newton 快照：恒功率负荷（Model=1）语义正确。
         # 前推回代（solve mode=direct）把恒功率负荷按导纳处理，会改变负荷
         # 物理响应，只允许出现在模型文件的 compile 期初始化序列中。
@@ -304,6 +331,13 @@ class DSSSession:
                 raise
             self.trace.update(trace)
             return trace
+
+    def step_components_exogenous(self, time_s, step_idx, context=None):
+        """推进全部已挂载外部物理组件的外生环境状态，返回 {id: 外生摘要}。"""
+        result = {}
+        for comp_id, comp in self.components.items():
+            result[comp_id] = comp.step_exogenous(time_s, step_idx, context)
+        return result
 
     def set_pv_conditions(self, irradiance, temperature, mapping=None):
         """写入 PV 辐照度/温度；mapping 逐 PV 覆盖且只写 mapping 内设备。

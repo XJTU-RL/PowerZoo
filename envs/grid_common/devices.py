@@ -185,11 +185,22 @@ def prepare(session, requests):
         kind, sep, name = element.partition(".")
         if not sep or not name:
             raise ValueError(f"设备ID必须是类别.名称：{element}")
+        comp = None
+        if kind == "Component" and name in getattr(session, "components", {}):
+            comp = session.components[name]
+            element = comp.dss_element
+        else:
+            comp = getattr(session, "_component_by_element", {}).get(element.lower())
         session.require_element(element)
         if not all(
             isinstance(v, (int, float)) and math.isfinite(v) for v in request.values()
         ):
             raise ValueError(f"{element}指令必须为有限数值")
+        if comp is not None:
+            comp_cmds, comp_applied = comp.build_commands(request)
+            commands.extend(comp_cmds)
+            trace[element] = {"requested": dict(request), "applied": comp_applied}
+            continue
         applied = dict(request)
         if kind == "Line":
             if set(request) != {"closed"} or request["closed"] not in (0, 1):
