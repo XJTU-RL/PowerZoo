@@ -34,6 +34,7 @@ class DeviceControlEnv(gym.Env, ABC):
         light_state_read=False,
         observation_mode="global",
         control_mechanics=True,
+        components=(),
     ):
         self.config = cfg = config
         smartds_spec = getattr(cfg, "smartds_series", None)
@@ -56,7 +57,14 @@ class DeviceControlEnv(gym.Env, ABC):
             master = cfg.dss_file
         if not system.is_absolute():
             system = Path(folder_path) / system
-        self.circuit = DSSSession(system, master, overlays, cfg.data.step_seconds, svg_elements)
+        self.circuit = DSSSession(
+            system,
+            master,
+            overlays,
+            cfg.data.step_seconds,
+            svg_elements,
+            components=components,
+        )
         if smartds_spec:
             try:
                 self.dataset.bind(self.circuit)
@@ -159,6 +167,12 @@ class DeviceControlEnv(gym.Env, ABC):
         self.controlled_caps = self.cap_names if control_mechanics else []
         self.controlled_regs = self.reg_names if control_mechanics else []
         self.svg_names = list(self.circuit.svgs)
+        self.component_names = list(self.circuit.components)
+        self.controlled_components = [
+            cid
+            for cid, comp in self.circuit.components.items()
+            if comp.control_mode == "rl"
+        ]
         self.all_bus_names, self.topology = (
             self.circuit.bus_names,
             self.circuit.topology,
@@ -175,6 +189,15 @@ class DeviceControlEnv(gym.Env, ABC):
             ("PVSystem", self.pv_control_list, self.pv_act_num, pv_dim),
             ("Generator", self.svg_names, float("inf"), 1),
         ))
+        if self.controlled_components:
+            extra_devices = list(self._devices)
+            for cid in self.controlled_components:
+                space = self.circuit.components[cid].action_space()
+                if space is None:
+                    raise ValueError(f"可控组件 {cid!r} 未声明有效动作空间")
+                extra_devices.append(("Component", cid))
+                self.agent_spaces.append(space)
+            self._devices = tuple(extra_devices)
         self._local_devices = tuple((kind.lower(), name) for kind, name in self._devices)
         self.base_load_kw = sum(load.kw for load in self.circuit.loads.values())
         if self.base_load_kw <= 0:
@@ -232,6 +255,9 @@ class DeviceControlEnv(gym.Env, ABC):
             )
             if conn and conn["buses"]:
                 seeds.add(conn["buses"][0].split(".")[0].lower())
+        for comp in self.circuit.components.values():
+            if comp.bus:
+                seeds.add(comp.bus.lower())
         for element, conn in self.circuit._connections.items():
             if element.startswith("vsource.") and conn["buses"]:
                 seeds.add(conn["buses"][0].split(".")[0].lower())
@@ -311,6 +337,8 @@ class DeviceControlEnv(gym.Env, ABC):
 
         actor 保持母线级三相 pu 槽位，不将其冒充原生 PT 相选择或 LDC 补偿电压。
         """
+        if kind == "component":
+            return self.circuit.components[name].bus or None
         terminal = 0
         element = kind + "." + name
         if kind == "regcontrol":
@@ -362,7 +390,10 @@ class DeviceControlEnv(gym.Env, ABC):
         # 设备特征：全部类型定长 7 槽（不足补 0），配合类型 one-hot 使所有
         # 智能体的局部观测同维——并行环境按 (n_envs, n_agents, dim) 堆叠
         # 要求统一维度；类型身份由 one-hot 段携带，分组共享仍按动作空间分。
-        device = np.atleast_1d(self.obs[DEVICE_FIELDS[kind]][name]).tolist()
+        if kind == "component":
+            device = np.atleast_1d(self.obs["component_statuses"][name]).tolist()
+        else:
+            device = np.atleast_1d(self.obs[DEVICE_FIELDS[kind]][name]).tolist()
         if kind == "pvsystem":
             pv = self.circuit.pvs[name]
             available = self.available_pv_kw.get(name, 0.0)
@@ -376,7 +407,8 @@ class DeviceControlEnv(gym.Env, ABC):
                 float(pv.q_fraction),
             ]
         device = device[:7] + [0.0] * (7 - len(device))
-        onehot = [1.0 if kind == k else 0.0 for k in DEVICE_FIELDS]
+        onehot_keys = list(DEVICE_FIELDS) + (["component"] if self.component_names else [])
+        onehot = [1.0 if kind == k else 0.0 for k in onehot_keys]
         vector = np.asarray(
             onehot + own + summary + clock + progress + device, dtype=np.float32
         )
@@ -385,8 +417,8 @@ class DeviceControlEnv(gym.Env, ABC):
         return vector
 
     def local_observation_dim(self, index):
-        # 统一维度：one-hot(5)+母线电压(3)+邻域摘要(5)+时间(2)+进度(1)+设备(7)。
-        return 23
+        # 统一维度：one-hot(5 或含外部组件时 6)+母线电压(3)+邻域摘要(5)+时间(2)+进度(1)+设备(7)。
+        return 24 if self.component_names else 23
 
     def local_observation_schema(self):
         """逐智能体的局部观测语义清单（进入 manifest 与 checkpoint 绑定）。"""
@@ -408,7 +440,7 @@ class DeviceControlEnv(gym.Env, ABC):
                         } if kind == "regcontrol" else None
                     ),
                     "fields": [
-                        "type_onehot[5]",
+                        f"type_onehot[{6 if self.component_names else 5}]",
                         "own_bus_voltage_pu[3]",
                         "neighborhood.v_min/v_max/v_mean/v_low_ratio/v_high_ratio",
                         "time_sin/cos",
@@ -516,6 +548,10 @@ class DeviceControlEnv(gym.Env, ABC):
         parts = iter(self._actions(action))
         self.circuit.begin_interval(float(self.profile[self.t, 0]))
         self._apply_data(self.t)
+        if self.component_names:
+            self.circuit.step_components_exogenous(
+                float(self.profile[self.t, 0]), self.t
+            )
         capdiff, regdiff, pvdiff = [], [], []
         requests = {}
         for name in self.controlled_caps:
@@ -548,6 +584,14 @@ class DeviceControlEnv(gym.Env, ABC):
             requests["Generator." + name] = {
                 "kvar": value * (dev.kvar_max if value >= 0 else dev.kvar_max_abs)
             }
+        for cid in self.controlled_components:
+            comp = self.circuit.components[cid]
+            req, _ = comp.compute_request(next(parts))
+            requests["Component." + cid] = req
+        for cid, comp in self.circuit.components.items():
+            if comp.control_mode == "fixed":
+                req, _ = comp.compute_request(None)
+                requests["Component." + cid] = req
         self.circuit.apply(requests)
         self.circuit.solve()
         self.circuit.finish_interval()
@@ -607,6 +651,9 @@ class DeviceControlEnv(gym.Env, ABC):
                     )
         for name, svg in self.circuit.svgs.items():
             values.append(trace["Generator." + name]["applied"]["kvar"] / svg.kva)
+        for cid in self.controlled_components:
+            comp = self.circuit.components[cid]
+            values.extend(comp.observe()[3:5])
         return values
 
     def _observe(self):
@@ -647,6 +694,10 @@ class DeviceControlEnv(gym.Env, ABC):
             "power_loss_ratio": self.physical_state.losses[0] / self.base_load_kw,
             "time": self.t,
         }
+        if self.component_names:
+            self.obs["component_statuses"] = {
+                cid: comp.observe() for cid, comp in self.circuit.components.items()
+            }
 
     def wrap_obs(self, obs):
         values = []
@@ -658,6 +709,9 @@ class DeviceControlEnv(gym.Env, ABC):
             values.extend(self._voltage_statistics(voltages))
         for key in DEVICE_FIELDS.values():
             for value in obs[key].values():
+                values.extend(np.asarray(value).reshape(-1))
+        if obs.get("component_statuses"):
+            for value in obs["component_statuses"].values():
                 values.extend(np.asarray(value).reshape(-1))
         values.extend(
             [
@@ -674,7 +728,12 @@ class DeviceControlEnv(gym.Env, ABC):
         return result
 
     def get_physics_manifest(self):
-        schema = action_schema(self._devices, self.agent_spaces, self.circuit.regulators)
+        schema = action_schema(
+            self._devices,
+            self.agent_spaces,
+            self.circuit.regulators,
+            components=self.circuit.components,
+        )
         digest = sha256(json.dumps(schema, sort_keys=True).encode()).hexdigest()
         fields = observation_schema(
             self.physical_state.voltages_pu,
@@ -781,6 +840,30 @@ class DeviceControlEnv(gym.Env, ABC):
                 else 0
             ),
             "dss_converged": state.converged,
+            **(
+                {
+                    "components": {
+                        cid: comp.state_dict()
+                        for cid, comp in self.circuit.components.items()
+                    },
+                    "wind_output_kw": float(
+                        sum(
+                            c.applied_kw
+                            for c in self.circuit.components.values()
+                            if c.kind == "wind_turbine"
+                        )
+                    ),
+                    "wind_available_kw": float(
+                        sum(
+                            c.available_kw
+                            for c in self.circuit.components.values()
+                            if c.kind == "wind_turbine"
+                        )
+                    ),
+                }
+                if self.component_names
+                else {}
+            ),
         }
 
     def reset(self, load_profile_idx=None, *, seed=None, options=None):
@@ -795,14 +878,22 @@ class DeviceControlEnv(gym.Env, ABC):
         self._episode_index = index
         self.t = 0
         self._diverged = False
-        self.circuit.reset(seconds=float(self.profile[0, 0]))
+        self.circuit.reset(seconds=float(self.profile[0, 0]), episode_seed=index)
         if self.disabled_invcontrols:
             # 每次重编译后重放 InvControl 停用（RL 接管设备的唯一写入方声明）。
             for name in self.disabled_invcontrols:
                 self.circuit.command(f"Edit InvControl.{name} enabled=no")
         self._apply_data(0)
+        if self.component_names:
+            self.circuit.step_components_exogenous(float(self.profile[0, 0]), 0)
+            init_requests = {}
+            for cid, comp in self.circuit.components.items():
+                req, _ = comp.compute_request(None)
+                init_requests["Component." + cid] = req
+            if init_requests:
+                self.circuit.apply(init_requests)
         self._probe_pv()
-        if self.pv_control_mode == "fixed":
+        if self.pv_control_mode == "fixed" or not self.circuit._solved:
             self.circuit.solve()
         self._observe()
         return self.wrap_obs(self.obs)

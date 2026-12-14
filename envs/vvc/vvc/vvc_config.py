@@ -1,7 +1,7 @@
 """经典VVC任务配置；容量/相别由DSS提供，时序与物理执行复用公共层。"""
 
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Any, Optional
 import math
 from envs.grid_common.config import DataConfig, validate_operation
 
@@ -45,9 +45,19 @@ class VVCConfig:
     soc_w: float = 0.0
     dis_w: float = 0.1818
     continuous_storage_only: bool = False
+    components: list[dict[str, Any]] = field(default_factory=list)
 
     def __post_init__(self):
         validate_operation(self)
+        if self.components:
+            from envs.grid_common.components.protocol import ComponentSpec
+
+            seen_ids = set()
+            for item in self.components:
+                spec = ComponentSpec.from_mapping(item)
+                if spec.id in seen_ids:
+                    raise ValueError(f"components 包含重复 id：{spec.id!r}")
+                seen_ids.add(spec.id)
         if self.continuous_storage_only and self.bat_act_num != math.inf:
             raise ValueError("continuous_storage_only 需要 bat_act_num=.inf")
         for key in ("power_w", "cap_w", "reg_w", "soc_w", "dis_w"):

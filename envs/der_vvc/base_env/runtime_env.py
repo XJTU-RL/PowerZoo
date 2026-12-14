@@ -39,6 +39,7 @@ class Env(DeviceControlEnv):
             pv_action_mode=cfg.pv_action_mode,
             light_state_read=cfg.light_state_read,
             observation_mode=cfg.observation_mode,
+            components=cfg.components,
         )
 
     def _init_task(self):

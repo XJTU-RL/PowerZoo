@@ -14,8 +14,9 @@
 # 34 节点光伏合成时序冒烟
 python scripts/train.py --config configs/experiments/der_vvc_synthetic_smoke.yaml --validate-config
 
-# IEEE 13 节点即插即用风机（680 母线 500 kW / 550 kVA，pq 控制）配置校验
-python scripts/train.py --config configs/envs_cfgs/der_vvc_13bus_wind.yaml --validate-config
+# IEEE 13 节点即插即用风机（680 母线 500 kW / 550 kVA，pq 控制）配置校验与基线回放
+python scripts/train.py --config configs/experiments/der_vvc_13bus_wind_smoke.yaml --validate-config
+python scripts/eval.py --config configs/experiments/der_vvc_13bus_wind_smoke.yaml --baseline hold --episodes 1
 
 # 集中式单智能体入口（详见 single_agent/README.md）
 python scripts/train_centralized.py --config configs/experiments/der_vvc_synthetic_smoke.yaml

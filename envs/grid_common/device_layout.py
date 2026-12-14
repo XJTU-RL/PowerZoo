@@ -41,7 +41,7 @@ def action_layout(groups):
     return tuple(devices), spaces
 
 
-def action_schema(devices, spaces, regulators):
+def action_schema(devices, spaces, regulators, components=None):
     result = []
     for (kind, name), space in zip(devices, spaces, strict=True):
         entry = {"element": f"{kind}.{name}", "space": str(space)}
@@ -51,6 +51,10 @@ def action_schema(devices, spaces, regulators):
                 "element": "Transformer." + reg.transformer,
                 "winding": reg.tap_winding,
             }
+        elif kind == "Component" and components and name in components:
+            comp = components[name]
+            entry["component_type"] = comp.kind
+            entry["dss_element"] = comp.dss_element
         result.append(entry)
     return result
 
@@ -67,4 +71,9 @@ def observation_schema(voltages, obs, basis, buses, task_fields):
     for key in DEVICE_FIELDS.values():
         for name, value in obs[key].items():
             fields.extend(f"{key}.{name}[{i}]" for i in range(np.size(value)))
+    if obs.get("component_statuses"):
+        for name, value in obs["component_statuses"].items():
+            fields.extend(
+                f"component_statuses.{name}[{i}]" for i in range(np.size(value))
+            )
     return fields + list(CONTEXT_FIELDS) + task_fields

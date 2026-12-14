@@ -70,6 +70,7 @@ class DerVVCConfig:
     observation_mode: str = "global"
     local_observation_neighborhood: int = 1
     svg_elements: list[str] = field(default_factory=list)
+    components: list[dict[str, Any]] = field(default_factory=list)
     pv_plan: Optional[str] = None
     reward_weights: RewardWeights = field(default_factory=RewardWeights)
     voltage_min: float = 0.95
@@ -103,6 +104,15 @@ class DerVVCConfig:
             for element in self.svg_elements
         ):
             raise ValueError("svg_elements需要不重复的Generator原生元件ID")
+        if self.components:
+            from envs.grid_common.components.protocol import ComponentSpec
+
+            seen_ids = set()
+            for item in self.components:
+                spec = ComponentSpec.from_mapping(item)
+                if spec.id in seen_ids:
+                    raise ValueError(f"components 包含重复 id：{spec.id!r}")
+                seen_ids.add(spec.id)
         n = self.pv_act_num
         if n != math.inf and (not math.isfinite(n) or n < 2 or int(n) != n):
             raise ValueError("pv_act_num必须是>=2的整数或.inf")

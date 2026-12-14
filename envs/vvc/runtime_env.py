@@ -16,6 +16,7 @@ class Env(DeviceControlEnv):
             control_mechanics=not config.continuous_storage_only,
             light_state_read=getattr(config, "light_state_read", False),
             observation_mode=getattr(config, "observation_mode", "global"),
+            components=getattr(config, "components", ()),
         )
         if config.continuous_storage_only and not self.bat_names:
             self.close()
