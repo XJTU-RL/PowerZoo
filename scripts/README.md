@@ -23,6 +23,9 @@ python scripts/check_runtime.py --train
 ## 环境验收 · checks
 
 - `scripts/checks/check_distribution_packages.py` 在临时目录分别构建平台、协议、物理内核、后端与 Studio，脱离 Studio 短训、导出后重装实测。
+- `scripts/checks/check_studio_lab.py` 用 Chrome 验证三馈线权重、研究台复算、分钟步进和历史分支。
+- `scripts/checks/check_studio_matrix.py` 在本地权重清单上复算多种子、多工况控制表现和奖励分项。
+- `scripts/checks/check_studio_weather_station.py` 核验指定 USCRN 站点的五分钟记录，聚合后在三馈线逐时求解。
 - `scripts/checks/check_studio_control.py` 使用指定 HAPPO 和 PPO 权重启动临时服务并用 Chrome 验证控制权与参数同步。
 
 
@@ -54,7 +57,7 @@ python scripts/check_runtime.py --train
 
 ## 性能与策略基准 · benchmarks
 
-- `scripts/benchmarks/train_distribution_ppo.py` 使用训练集训练 13Bus 集中式 PPO，产出带绑定的分段权重。
+- `scripts/benchmarks/train_distribution_ppo.py` 使用训练集训练 13Bus、34Bus 或 123Bus 集中式 PPO，产出带绑定的分段权重。
 - `scripts/benchmarks/benchmark_distribution_control.py` 按合成验证日检查 HAPPO、PPO 与基线，参数见 [复现说明](../studio/OPERATIONS.md)。
 
 

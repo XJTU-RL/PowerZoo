@@ -27,7 +27,7 @@ def indicators(frame):
     )
 
 
-def annotate(devices, model_sha, edition, step, limits, point, frame):
+def annotate(devices, model_sha, edition, step, limits, point, frame, *, plan=None):
     loads = [key for key, d in devices.items() if d["kind"] == "Load" and d["enabled"]]
     demand = sum(frame["trace"][k]["requested"]["kw"] for k in loads)
     ports = [
@@ -39,6 +39,7 @@ def annotate(devices, model_sha, edition, step, limits, point, frame):
     frame["balance_kw"] = frame["grid"][0] - frame["losses"][0] - sum(ports)
     signature = dict(
         model=model_sha,
+        plan=plan,
         edition=edition,
         mode=point.mode,
         weights=(point.decision or {}).get("weights"),
@@ -48,6 +49,10 @@ def annotate(devices, model_sha, edition, step, limits, point, frame):
         weather=frame["weather"],
         step=step,
         limits=limits,
+        events=point.events,
+        physics=point.physics,
+        memory=point.memory,
+        acted=point.acted,
     )
     fingerprint = sha256(
         json.dumps(signature, sort_keys=True, allow_nan=False).encode()

@@ -15,9 +15,13 @@ def decide(box, point, before):
             )
             actions["RegControl." + name] = round(ratio * reg.numtaps)
         for name, states in session.capacitors.items():
-            if len(states) == 1:
-                actions["Capacitor." + name] = int(session.capacitor_state(name)[0])
+            if states:
+                actions["Capacitor." + name] = int(sum(session.capacitor_state(name)))
         info = dict(commands=actions)
+    elif point.mode == "rule":
+        from powerzoo.core.operations import rule
+
+        info = rule(point, before, box.specs, box.devices)
     else:
         info = box.policies[point.mode].decide(before)
     commands = info["commands"]
@@ -26,4 +30,10 @@ def decide(box, point, before):
     info.update(
         before=indicators(before), previous={k: point.values[k] for k in commands}
     )
-    return replace(point, values={**point.values, **commands}, decision=info)
+    acted = {
+        **point.acted,
+        **{k: point.seconds for k, v in commands.items() if v != point.values[k]},
+    }
+    return replace(
+        point, acted=acted, values={**point.values, **commands}, decision=info
+    )

@@ -139,7 +139,7 @@ def element_reading(session, key, desc, state):
     if kind == "Transformer" and branch:
         data.update(transformer_metrics(session.native, key, data))
     if kind == "Capacitor":
-        data["state"] = int(session.capacitor_state(name)[0])
+        data["state"] = int(sum(session.capacitor_state(name)))
     return data
 
 

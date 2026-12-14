@@ -45,16 +45,22 @@ def create(
     mode="manual",
     policies=None,
     climate=None,
+    environment=None,
     data_root=None,
     initial_version=0,
+    step_s=3600,
 ):
     if edition != "research" and not (edition == "reference" and network == "13Bus"):
         raise ValueError("该网络没有所选版本")
+    if type(step_s) is not int or step_s not in (60, 300, 900, 3600):
+        raise ValueError("时标须为 1、5、15 或 60 分钟")
     options = dict(
+        step_s=step_s,
         edition=edition,
         mode=mode,
         policies=policies,
         climate=climate,
+        environment=environment,
         data_root=data_root,
         initial_version=initial_version,
     )
@@ -62,7 +68,10 @@ def create(
     if plan is None:
         return base
     try:
+        from powerzoo.core.operations import audit
+
         commands, checks, ids, svg_elements = compile_plan(plan, base)
+        provenance = audit(base.parameters, plan["changes"])
     except Exception:
         base.close()
         raise
@@ -70,11 +79,17 @@ def create(
         return base
     base.close()
     candidate = _build(
-        network, wind, weather, commands, svg_elements=svg_elements, **options
+        network,
+        wind,
+        weather,
+        commands,
+        svg_elements=svg_elements,
+        plan=plan,
+        **options,
     )
     try:
         verify_model(candidate, checks, ids, svg_elements=svg_elements)
-        candidate.plan = plan
+        candidate.provenance = provenance
         ratings(candidate.devices, network, plan["changes"])
         return candidate
     except Exception:
@@ -83,7 +98,16 @@ def create(
 
 
 def _build(
-    network, wind, weather, commands, *, edition, data_root, svg_elements=(), **options
+    network,
+    wind,
+    weather,
+    commands,
+    *,
+    edition,
+    data_root,
+    step_s,
+    svg_elements=(),
+    **options,
 ):
     experiment, wind_bus, solar_bus, solar_kv = NETWORKS[network]
     loader = ConfigLoader(base_path=data_root)
@@ -107,7 +131,7 @@ def _build(
             folder,
             args["dss_file"],
             overlays,
-            args["data"]["step_seconds"],
+            step_s,
             svg_elements=svg_elements,
         )
     try:

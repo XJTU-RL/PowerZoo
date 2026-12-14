@@ -13,6 +13,7 @@ WEB = Path(__file__).with_name("web")
 ASSETS = {
     "/logo.svg": "logo.svg",
     "/": "index.html",
+    "/lab.js": "lab.js",
     "/control.js": "control.js",
     "/app.js": "app.js",
     "/replay.js": "replay.js",
@@ -45,11 +46,13 @@ class Sessions:
         self.factory = factory
         self.active = {}
         self.files = {}
+        self.branches = set()
 
     def expire(self, age=1800):
         for token, (last, box) in list(self.active.items()):
             if monotonic() - last >= age:
                 self.files.pop(token, None)
+                self.branches.discard(token)
                 self.active.pop(token)
                 box.close()
 
@@ -57,6 +60,8 @@ class Sessions:
         options = args.copy()
         if old is not None:
             options["climate"] = old.climate_input()
+            if hasattr(old, "environment_input"):
+                options["environment"] = old.environment_input()
             if op != "open":
                 options["initial_version"] = old.version
         if self.workspace:
@@ -85,7 +90,9 @@ class Sessions:
 
     def _response(self, token, box):
         model = box.description()
-        if self.workspace:
+        if token in self.branches:
+            model["branch"] = True
+        elif self.workspace:
             model["parameter_file"] = self.files[token][0]
         return dict(token=token, model=model, frame=box.frame)
 
@@ -95,9 +102,10 @@ class Sessions:
             carry = args.pop("carry", False)
             if (
                 type(carry) is not bool
-                or set(args) - {"wind", "network", "weather", "edition", "mode"}
+                or set(args)
+                - {"wind", "network", "weather", "edition", "mode", "step_s"}
                 or args.get("mode", "manual")
-                not in ("manual", "native", "happo", "ppo")
+                not in ("manual", "native", "happo", "ppo", "rule")
                 or args.get("edition", "research") not in ("research", "reference")
                 or type(args.get("wind")) is not bool
                 or type(args.get("weather", False)) is not bool
@@ -126,10 +134,34 @@ class Sessions:
         if op == "close":
             self.files.pop(token, None)
             self.active.pop(token)
+            self.branches.discard(token)
             box.close()
             return {}
         if type(version) is not int or box.version != version:
             raise ValueError("帧号过期，请刷新页面")
+        if op == "resume" and not args:
+            return self._response(token, box)
+        if (
+            op in ("fork", "history")
+            and args.keys() == {"index"}
+            and hasattr(box, "fork")
+        ):
+            if op == "fork" and len(self.active) >= 16:
+                raise ValueError("会话已满")
+            child = box.fork(self.factory, **args)
+            if op == "history":
+                try:
+                    return dict(frame=child.frame, version=version)
+                finally:
+                    child.close()
+            branch = token_urlsafe(24)
+            self.active[branch] = (monotonic(), child)
+            self.branches.add(branch)
+            return self._response(branch, child)
+        if op == "study" and hasattr(box, "study"):
+            return dict(report=box.study(self.factory, **args), version=version)
+        if op in ("model", "reload", "defaults") and token in self.branches:
+            raise ValueError("历史分支禁止覆盖参数工作区")
         if (
             op == "model" and args.keys() == {"plan"} and isinstance(args["plan"], dict)
         ) or (self.workspace and op in ("reload", "defaults") and not args):
@@ -147,6 +179,8 @@ class Sessions:
                 if mode not in ("native", "manual"):
                     raise ValueError("编辑模型前请先退出策略控制")
                 options.update(edition=old["edition"], mode=mode)
+                if old["step"] != 3600:
+                    options["step_s"] = int(old["step"])
             candidate = self._new(token, options, op, box if "edition" in old else None)
             self.active[token] = (monotonic(), candidate)
             box.close()
@@ -189,6 +223,7 @@ class LocalHandler(BaseHTTPRequestHandler):
                     networks=self.server.sessions.networks,
                     assets=self.server.assets,
                     diagnosis=bool(self.server.sessions.diagnose),
+                    default_mode=self.server.default_mode,
                 ),
             )
             return
@@ -236,6 +271,9 @@ class LocalHandler(BaseHTTPRequestHandler):
 
 
 class LocalServer(HTTPServer):
+    # Windows 上复用同一回环端口会使请求随机落在不同进程。
+    allow_reuse_address = False
+
     def __init__(
         self,
         port,
@@ -246,7 +284,9 @@ class LocalServer(HTTPServer):
         experiment=None,
         diagnose=None,
         workspace=None,
+        default_mode="native",
     ):
+        self.default_mode = default_mode
         self.assets = None
         self.compare = compare
         self.experiment = experiment

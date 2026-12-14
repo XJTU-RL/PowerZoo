@@ -18,7 +18,9 @@ def controls(box):
             continue
         before = box.frame["values"][key]
         if kind == "Capacitor":
-            yield Trial(key, "state", before, 1 - before, "投切")
+            for after in (before - 1, before + 1):
+                if 0 <= after <= spec["max"]:
+                    yield Trial(key, "state", before, after, "投切")
             continue
         field, unit = (
             ("kvar", "kvar")
@@ -100,9 +102,19 @@ def override(trial, session, trace):
         trace[key] = dict(requested={"kw": trial.after}, applied={"kw": actual})
 
 
+def freeze_loads(origin):
+    from powerzoo.core.operations import active_events, effective_values
+
+    return replace(
+        origin,
+        values=effective_values(origin, active_events(origin)),
+        events=tuple(e for e in origin.events if not e["key"].startswith("Load.")),
+    )
+
+
 def simulate(copy, origin, trial):
     # 副本冻结在线控制器，只改变本次试验的设备。
-    point = replace(origin, mode="manual", decision=None)
+    point = replace(freeze_loads(origin), mode="manual", decision=None)
     edit = None
     if trial:
         if trial.field in {"scale", "kw", "kvar", "tap", "state"}:
@@ -124,6 +136,7 @@ def diagnose(factory, box, *, bus, phase, group):
             weather=preset == "hybrid",
             wind=preset == "wind",
             plan=box.plan,
+            **({"step_s": int(model["step"])} if model["step"] != 3600 else {}),
             **(
                 {"edition": model["edition"]}
                 if model.get("edition") == "reference"
@@ -152,5 +165,6 @@ def diagnose(factory, box, *, bus, phase, group):
             network=model["network"],
             preset=preset,
             plan=box.plan,
+            **({"step_s": int(model["step"])} if model["step"] != 3600 else {}),
             step_seconds=model["step"],
         )

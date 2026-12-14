@@ -1,3 +1,4 @@
+import { laboratory, physicalDetail } from "./lab.js";
 import { cockpit, syncControl } from "./control.js";
 import { weatherPlot } from "./weather.js";
 import { diagnostics, drawLoadCurve } from "./equipment.js";
@@ -43,6 +44,8 @@ const row = (label, value) =>
   '<div class="row"><span>' + esc(label) + "</span><span>" + esc(value) + "</span></div>";
 const content = $("content"),
   panel = $("panel");
+let parentSession,
+  runRate = 1;
 let pauseReplay,
   manual,
   model,
@@ -70,7 +73,7 @@ let assets,
   diagnosisPanel,
   continuous = false,
   timer;
-const defaultMode = location.search === "?control=manual" ? "manual" : "native";
+let defaultMode = location.search === "?control=manual" ? "manual" : "native";
 function stopRun() {
   clearTimeout(timer);
   continuous = false;
@@ -79,7 +82,7 @@ function stopRun() {
 async function advance() {
   if (!continuous) return;
   await run("step");
-  if (continuous) timer = setTimeout(advance, 800);
+  if (continuous) timer = setTimeout(advance, 800 / runRate);
 }
 $("continuous").onclick = () => {
   if (continuous) return stopRun();
@@ -143,7 +146,7 @@ function hover(id, x, y) {
     id +
     "\n" +
     (scene.busAlerts.get(id)?.details.join("\n") || brief(id)) +
-    (id.startsWith("Line.") ? "\n模型额定值未核实" : "");
+    (id.startsWith("Line.") ? "\n" + (model.devices[id].rating_source || "模型额定值未核实") : "");
   el.style.left = Math.max(0, Math.min(x + 14, innerWidth - el.offsetWidth - 8)) + "px";
   el.style.top = Math.max(0, Math.min(y + 16, innerHeight - el.offsetHeight - 8)) + "px";
 }
@@ -169,7 +172,10 @@ function closeSession(id) {
       new Blob([JSON.stringify({ op: "close", token: id })], { type: "application/json" }),
     );
 }
-window.addEventListener("pagehide", () => closeSession(token));
+window.addEventListener("pagehide", () => {
+  closeSession(token);
+  closeSession(parentSession?.token);
+});
 function error(message) {
   $("error").textContent = message + " · 点击关闭";
   $("error").hidden = false;
@@ -187,9 +193,16 @@ async function run(op, args = {}) {
     $("network").disabled =
       true;
   try {
-    const data = await api({ op, token, version: frame?.version, ...args });
-    if (op === "open") {
-      closeSession(token);
+    const data = await api(
+      op === "resume" ? { op, ...parentSession } : { op, token, version: frame?.version, ...args },
+    );
+    if (["open", "fork", "resume"].includes(op)) {
+      if (op === "fork") parentSession = { token, version: frame.version };
+      else {
+        closeSession(token);
+        if (op === "open") closeSession(parentSession?.token);
+        parentSession = null;
+      }
       token = data.token;
       model = data.model;
       frame = previous = reference = null;
@@ -198,6 +211,7 @@ async function run(op, args = {}) {
       query = "";
       hide();
       scene.home();
+      if (op !== "open" || args.step_s) page = "lab";
     } else if (data.token !== token || data.frame.version <= frame.version) return;
     if (op === "scenario_csv") {
       csvDraft.error = "";
@@ -255,7 +269,7 @@ function refresh(animate = true) {
     ? (frame.branch ? "单区间试验" : $("arm").selectedOptions[0].text) + " · 已收敛"
     : "已收敛";
   $("time").textContent =
-    (manual ? "场景 " : "T + ") +
+    (manual ? "场景 " : model.branch ? "分支 T + " : "T + ") +
     num(frame.seconds / 3600, model.step % 3600 ? 2 : 0) +
     " h · 第 " +
     frame.version +
@@ -428,6 +442,7 @@ function show(which) {
   page = which;
   const labels = {
     cockpit: "控制与算例校验",
+    lab: "研究台",
     list: "设备清单",
     layers: "专业分析与显示设置",
     issues: "告警设备",
@@ -443,9 +458,28 @@ function show(which) {
   const scroll = same ? panel.scrollTop : 0;
   panel.hidden = false;
   scene.panelFit(
-    ["loads", "sky", "scale", "compare", "line", "diagnosis", "cockpit"].includes(which),
+    ["loads", "sky", "scale", "compare", "line", "diagnosis", "cockpit", "lab"].includes(which),
   );
   const views = {
+    lab: () =>
+      laboratory(content, model, frame, {
+        run,
+        esc,
+        row,
+        num,
+        rate: runRate,
+        setRate: (v) => (runRate = v),
+        error,
+        stopRun,
+        read: async (args) => {
+          const version = frame.version,
+            session = token;
+          const result = await api({ token, version, ...args });
+          if (frame.version !== version || session !== token || page !== "lab")
+            throw Error("研究结果已过期");
+          return result;
+        },
+      }),
     cockpit: () => cockpit(content, model, frame, { run, esc, row, num }),
     list: () => list(false),
     issues: () => list(true),
@@ -530,6 +564,7 @@ function layers() {
       reasons: "异常母线 · 相别与原因",
       flow: "有功流向",
       green: "街区与景观",
+      environment: "局地云影与光伏辐照",
       phase: "分相电压 · pu",
       demand: "负荷类型与实际功率",
     })
@@ -546,7 +581,9 @@ function layers() {
       .join("") +
     '<h3>重载预警 <span id="threshold"></span></h3><input type="range" min="40" max="99" id="warning"><p class="note">仅改变预警显示。条纹表示超过模型额定值，灰色表示断开或无评级。线路 NormalAmps 未核实。母线按相对中性点 ' +
     model.limits.join("–") +
-    ' pu 判断。</p><p class="note">OpenDSS · ' +
+    ' pu 判断。</p><p class="note">' +
+    esc(model.solver?.name || "OpenDSS") +
+    " · " +
     (manual
       ? "策略回放"
       : esc($("controller").value === "native" ? "原生自动调节" : "原生自动调节关闭")) +
@@ -1050,7 +1087,9 @@ function edit(id) {
   if (frame.locked?.includes(id)) {
     content.insertAdjacentHTML(
       "beforeend",
-      '<p class="note">当前由控制器接管。切至手动可调整。</p>',
+      id.startsWith("Load.") || frame.physics?.ev === id
+        ? '<p class="note">当前由区间事件或电动车计划接管，可在研究台更改。</p>'
+        : '<p class="note">当前由控制器接管。切至手动可调整。</p>',
     );
     return;
   }
@@ -1315,7 +1354,7 @@ function detail() {
           ...model.parameters?.[key],
           kva: d.kva,
           pmpp: d.pmpp,
-          panel: frame.weather?.panel,
+          panel: frame.field?.[key]?.panel ?? frame.weather?.panel,
         }
       : null,
   );
@@ -1346,11 +1385,11 @@ function detail() {
   if (r.state != null)
     html +=
       metric("无功注入 kvar", -r.powers[0][1], old && -old.powers[0][1]) +
-      row("开关状态", r.state ? "投入" : "切除");
+      row("开关状态", d.steps > 1 ? r.state + " / " + d.steps + " 组" : r.state ? "投入" : "切除");
   if (key === pv || (key === turbine && kind !== "SVG")) {
     html += metric("实际发出 kW", output(key), output(key, ref)) + gauge(output(key), d.kva);
     if (frame.weather) {
-      const w = frame.weather;
+      const w = { ...frame.weather, ...frame.field?.[key] };
       html +=
         key === pv
           ? row("辐照度 W/m²", num(w.sun, 1)) +
@@ -1398,7 +1437,9 @@ function detail() {
       row("负载率", r.loading_pu == null ? "不可用（未评级）" : percent(r.loading_pu));
   else if (d.kind === "Line" && r.enabled !== false)
     html += row("有功损耗 kW", "不可用") + row("负载率", "不可用");
-  if (d.rating_source) html += '<p class="note">' + d.normal_a + " A · " + d.rating_source + "</p>";
+  if (d.rating_source)
+    html += '<p class="note">' + d.normal_a + " A · " + esc(d.rating_source) + "</p>";
+  if (frame.field?.[key]) html += physicalDetail(frame, key, { row, num });
   if (r.closed != null) html += row("导通", r.closed ? "闭合" : "存在断开导体");
   if (d.link) html += item(d.link);
   if (r.tap != null)
@@ -1459,7 +1500,7 @@ function detail() {
   content.innerHTML = html;
   edit(key);
   if (manual?.experiment && model.interventions?.[key]) trial(key);
-  if (!manual && model.plan)
+  if (!manual && model.plan && !model.branch)
     editor(content, model, key, (plan) => run("model", { plan }), assets?.presets, openLineEditor);
   html = tr ? trace(tr) : "";
   if (frame.interval?.[key])
@@ -1470,7 +1511,7 @@ function detail() {
   if (!r.voltage) {
     if (!manual)
       html +=
-        '<details id="native"><summary>检索全部 OpenDSS 原生属性</summary><div>读取中…</div></details>';
+        '<details id="native"><summary>检索全部后端原生属性</summary><div>读取中…</div></details>';
     html += "<details><summary>端子、分相量测与接线</summary>" + ports(d, r);
     for (const id of d.parents) html += item(id) + voltages(frame.readings[id], ref?.readings[id]);
     html += "</details>";
@@ -1535,6 +1576,10 @@ $("pause").onclick = () => {
   $("pause").title = scene.paused ? "继续动画" : "仅暂停视觉动画";
 };
 $("controller").onchange = () => run("controller", { mode: $("controller").value });
+$("lab").onclick = () => {
+  stopRun();
+  page === "lab" ? hide() : show("lab");
+};
 $("cockpit").onclick = () => (page === "cockpit" ? hide() : show("cockpit"));
 $("edition").onchange = () => openCase($("case").value);
 function openCase(mode) {
@@ -1559,6 +1604,7 @@ window.onkeydown = (e) => {
 $("replay").onclick = () => openReplay();
 async function bootstrap() {
   const config = await (await fetch("/studio.json")).json();
+  if (config.default_mode === "manual") defaultMode = "manual";
   if (config.protocol !== 1) throw Error("Studio 协议不兼容");
   assets = config.assets;
   if (config.diagnosis) diagnosisPanel = (await import("./diagnosis.js")).panel;

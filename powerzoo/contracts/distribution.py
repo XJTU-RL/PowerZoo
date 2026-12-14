@@ -31,9 +31,16 @@ class DistributionBackend:
     diagnose: Callable | None = None
     experiment: Callable | None = None
     version: int = VERSION
+    default_mode: str = "native"
 
     def __post_init__(self):
-        if self.version != VERSION or not self.networks or not callable(self.create):
+        if (
+            type(self.version) is not int
+            or self.version != VERSION
+            or not self.networks
+            or not callable(self.create)
+            or self.default_mode not in ("manual", "native")
+        ):
             raise ValueError("后端协议版本或网络清单不兼容")
 
 

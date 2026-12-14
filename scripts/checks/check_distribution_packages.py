@@ -27,7 +27,62 @@ def install(cwd, target, wheels):
     )
 
 
-def check(work):
+def compat(work, ref, training, viewer):
+    """可选地用指定历史提交中的实际客户端和后端双向测试公开会话协议。"""
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    if not (8 <= len(ref) <= 40 and all(c in "0123456789abcdef" for c in ref)):
+        raise ValueError("需指定仓库中受信任的十六进制提交")
+    legacy = work / "legacy"
+    raw = subprocess.check_output(
+        [
+            "git",
+            "archive",
+            "--format=zip",
+            ref,
+            "studio",
+            "powerzoo/core",
+            "powerzoo/contracts",
+            "powerzoo/backends",
+        ],
+        cwd=ROOT,
+    )
+    with ZipFile(BytesIO(raw)) as z:
+        z.extractall(legacy)
+    for old_client in (False, True):
+        client = legacy if old_client else viewer
+        physical = training if old_client else legacy
+        run(
+            work,
+            "-c",
+            f"""
+import sys
+from pathlib import Path
+sys.path[:0]=[{str(training)!r},{str(client)!r}]
+import powerzoo
+powerzoo.__path__.insert(0,{str(physical/"powerzoo")!r})
+from studio.backend import Sessions
+from powerzoo.backends.opendss import connect
+from contextlib import closing
+import studio,powerzoo.backends
+assert Path(studio.__file__).is_relative_to({str(client)!r})
+assert Path(powerzoo.backends.__file__).is_relative_to({str(physical)!r})
+with closing(connect(data_root=Path("platform").resolve())) as p:
+    pool=Sessions(p.create,p.networks,p.diagnose)
+    try:
+        for name in p.networks:
+            a=pool.handle("open",wind=False,network=name,mode="native")
+            b=pool.handle("controller",a["token"],1,mode="manual")
+            assert a["frame"]["readings"]==b["frame"]["readings"]
+            assert pool.handle("step",a["token"],2)["frame"]["seconds"]==3600
+    finally:pool.expire(0)
+print("COMPAT_OK legacy_client={old_client}")
+""",
+        )
+
+
+def check(work, compat_ref=None):
     # 在全新目录模拟分别发布。绝不移动开发目录，不触碰当前解释器的 site-packages。
     source, dist = work / "platform", work / "wheels"
     files = (
@@ -126,6 +181,38 @@ with LocalServer(0, None, ()) as server:
 assert not {{"envs","dss","torch","powerzoo.core"}}.intersection(sys.modules)
 """,
     )
+    # 独立示例只安装 Contracts 和 Studio，不借助训练平台或原生库。
+    run(
+        work,
+        "-m",
+        "pip",
+        "wheel",
+        "--no-deps",
+        "--no-build-isolation",
+        "-w",
+        str(dist),
+        str(source / "examples/radial_backend"),
+    )
+    install(work, offline, list(dist.glob("studio_radial_example-*.whl")))
+    run(
+        work,
+        "-S",
+        "-c",
+        f"""
+import sys
+sys.path.insert(0,{str(offline)!r})
+from studio.providers import connect
+from studio.backend import Sessions
+b=connect("radial")
+s=Sessions(b.create,b.networks)
+p=s.handle("open",wind=False,network="Radial")
+q=s.handle("preview",p["token"],1,key="Load.*",value=1.5)
+assert q["frame"]["losses"][0]>p["frame"]["losses"][0]
+assert not {{"envs","dss","torch","powerzoo.core","powerzoo.backends"}}.intersection(sys.modules)
+s.expire(0)
+b.close()
+""",
+    )
     # 平台不带任何 Studio 源文件。验证合成数据、更新、冻结权重、配对评估与回放录制。
     config = "configs/experiments/vvc_13bus_smoke.yaml"
     run(
@@ -190,8 +277,18 @@ assert "torch" not in sys.modules
 """,
     )
 
+    if compat_ref:
+        compat(work, compat_ref, training, offline)
+
 
 if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--compat-ref", help="受信任的旧版提交，省略时只运行当前组件")
+    args = parser.parse_args()
     with TemporaryDirectory() as folder:
-        check(Path(folder))
-        print("五个 wheel、无 Studio 短训与回放、独立安装和三馈线校验通过")
+        check(Path(folder), args.compat_ref)
+        print(
+            "六个 wheel、独立平衡后端、无 Studio 短训与回放、独立安装和三馈线校验通过"
+        )

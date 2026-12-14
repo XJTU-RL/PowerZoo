@@ -371,6 +371,7 @@ export class Scene {
       reasons: true,
       flow: true,
       green: true,
+      environment: true,
       phase: false,
       demand: false,
     };
@@ -490,13 +491,15 @@ export class Scene {
       (t) => t.half && Math.abs(t.at[0] - p[0]) < t.half && Math.abs(t.at[1] - p[1]) < t.height,
     );
     // 扩展的文字热区不得抢占支路的点选位置。
-    return this.wires
-      .map((w) => ({
-        id: w.id,
-        d: Math.min(nearest(p, w.path[0], w.path[1]), nearest(p, w.path[1], w.path[2])),
-      }))
-      .filter((w) => w.d < 12)
-      .sort((a, b) => a.d - b.d)[0]?.id ?? badge?.id;
+    return (
+      this.wires
+        .map((w) => ({
+          id: w.id,
+          d: Math.min(nearest(p, w.path[0], w.path[1]), nearest(p, w.path[1], w.path[2])),
+        }))
+        .filter((w) => w.d < 12)
+        .sort((a, b) => a.d - b.d)[0]?.id ?? badge?.id
+    );
   }
   gestures(hover, select) {
     const el = this.canvas,
@@ -590,6 +593,24 @@ export class Scene {
       c.restore();
     }
     const sorted = Object.entries(this.pos).sort((a, b) => a[1][1] - b[1][1]);
+    if (this.layers.environment && this.frame.field) {
+      c.save();
+      for (const [id, [x, y]] of sorted) {
+        const local = this.frame.field[id];
+        if (
+          !local ||
+          !["Load", "PVSystem", "Generator"].includes(devices[id].kind) ||
+          !local.located
+        )
+          continue;
+        const fill = c.createRadialGradient(x, y, 0, x, y, 74);
+        fill.addColorStop(0, "rgba(42,58,115," + local.shadow_pct * 0.005 + ")");
+        fill.addColorStop(1, "rgba(42,58,115,0)");
+        c.fillStyle = fill;
+        c.fillRect(x - 74, y - 74, 148, 148);
+      }
+      c.restore();
+    }
     const occupied = [];
     for (const [id, [x, y]] of sorted) {
       const d = devices[id];
@@ -791,6 +812,8 @@ export class Scene {
           "#096d6d",
         );
       }
+      if (d.kind === "PVSystem" && this.layers.environment && this.frame.field?.[id])
+        mark([x, y + 44], Math.round(this.frame.field[id].sun) + " W/m²", "#264d6b");
       if (d.kind === "PVSystem")
         mark([x, y + 25], "光伏 " + Math.round(-row.powers[0][0]) + " kW", "#3759ac");
       if (d.kind === "Generator")
@@ -798,8 +821,11 @@ export class Scene {
       if (d.kind === "Capacitor")
         mark(
           [x, y + 17],
-          (row.state ? "电容 · 投" : "电容 · 切") +
-            (close ? " · " + Math.round(-row.powers[0][1]) + " kvar" : ""),
+          (d.steps > 1
+            ? "电容 · " + row.state + " / " + d.steps
+            : row.state
+              ? "电容 · 投"
+              : "电容 · 切") + (close ? " · " + Math.round(-row.powers[0][1]) + " kvar" : ""),
           row.state ? "#087963" : "#685760",
         );
       if (d.switch) mark([x, y + 14], row.closed ? "合" : "分", "#365572");

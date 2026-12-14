@@ -30,17 +30,22 @@ def main():
     parser.add_argument(
         "--data-root", type=Path, help="后端算例目录，内含 configs 与 node_systems"
     )
+    parser.add_argument("--controllers", type=Path, help="受信任的多网络 JSON 权重索引")
     args = parser.parse_args()
     with ExitStack() as resources:
         serve(args, resources)
 
 
 def serve(args, resources):
-    experiment = diagnose = None
+    experiment = diagnose = backend = None
     factory, networks = None, ()
     if not args.offline:
         backend = connect(
-            args.backend, data_root=args.data_root, happo=args.happo, ppo=args.ppo
+            args.backend,
+            data_root=args.data_root,
+            happo=args.happo,
+            ppo=args.ppo,
+            **({"controllers": args.controllers} if args.controllers else {}),
         )
         if backend:
             resources.callback(backend.close)
@@ -55,6 +60,7 @@ def serve(args, resources):
         experiment,
         diagnose,
         Workspace(args.workspace) if args.workspace and factory else None,
+        default_mode=getattr(backend, "default_mode", "native"),
     ) as server:
         if args.assets:
             server.assets = read_pack(args.assets)

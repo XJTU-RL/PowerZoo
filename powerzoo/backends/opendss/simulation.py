@@ -1,12 +1,21 @@
 """独立沙盘。保留两套馈线手动工况的可重建输入。"""
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, replace, field
 import math
 import json
 
 from powerzoo.core.device_data import WINDINGS, balance, discharge_limit
 from powerzoo.core.assessment import annotate, owned
 from .dispatch_control import decide
+from .coupling import couple, capacitor_steps
+from powerzoo.core.physics import LIMITS, settings, evolve
+from powerzoo.core.operations import (
+    active_events,
+    effective_values,
+    inputs,
+    record,
+    schedule,
+)
 from .equipment import storage_metrics
 from .mapping import capture, catalog, native_properties
 from .matrices import MATRICES
@@ -16,6 +25,10 @@ from powerzoo.core.weather_csv import parse_weather_csv
 from .weather import PV, WIND, apply_generation, factors, load_profile
 
 ALL = "Load.*"
+
+
+def without_station(config):
+    return {k: v for k, v in config.items() if k != "humidity_series"}
 
 
 def control(low, high, step, value, label):
@@ -51,9 +64,14 @@ def controls(session, devices):
         )
         result["RegControl." + name] = control(0, reg.numtaps, 1, index, "档位索引")
     for name, states in session.capacitors.items():
-        if len(states) == 1:
+        if states:
+            devices["Capacitor." + name]["steps"] = len(states)
             result["Capacitor." + name] = control(
-                0, 1, 1, int(states[0]), "切除 0 / 投入 1"
+                0,
+                len(states),
+                1,
+                int(sum(states)),
+                "切除 0 / 投入 1" if len(states) == 1 else "电容投入组数",
             )
     for name, battery in session.batteries.items():
         key = "Storage." + name
@@ -97,13 +115,22 @@ class Point:
     weather: Weather | WeatherSeries | None
     mode: str = "manual"
     decision: dict | None = None
+    events: tuple = ()
+    acted: dict = field(default_factory=dict)
+    violation_s: float = 0
+    physics: dict = field(default_factory=dict)
+    memory: dict = field(default_factory=dict)
 
 
 def change(point, specs, key, value, group=None):
     if not isinstance(key, str) or key not in specs:
         raise ValueError("设备只读或不存在")
-    if key in owned(point.mode, specs):
+    if key in owned(point.mode, specs) or key == point.physics.get("ev"):
         raise ValueError("设备由当前控制器管理，请先切换手动接管")
+    if key.startswith("Load.") and (
+        key in active_events(point) or ALL in active_events(point)
+    ):
+        raise ValueError("区间事件生效中，请先移除负荷事件")
     spec = specs[key]
     if type(value) not in (float, int) or not spec["min"] <= value <= spec["max"]:
         raise ValueError(f'{key} 只接受 {spec["min"]} 至 {spec["max"]} 的数值')
@@ -184,12 +211,7 @@ def settle_energy(s, devices, soc, interval):
 
 
 def dispatch(session, point, devices):
-    values = point.values
-    weather = (
-        point.weather.sample(round(point.seconds / session.step_seconds))
-        if point.weather
-        else None
-    )
+    values, weather = inputs(point)
     multipliers = factors(weather)
     requests = {}
     for key, value in values.items():
@@ -206,13 +228,16 @@ def dispatch(session, point, devices):
         if dev.get("device_type") == "variable_load" and dev.get("enabled"):
             name = key.split(".", 1)[1]
             load = session.loads[name]
-            hour = round(point.seconds / session.step_seconds) % 24
+            hour = int(point.seconds // 3600) % 24
             mult = dev["load_curve"][hour]
             requests[key] = dict(kw=mult * load.kw, kvar=mult * load.kvar)
+    field, source = couple(session, point, devices, requests, weather)
+    bank = capacitor_steps(session, requests)
     limited = limit_discharge(
         session.batteries, session.step_seconds, devices, requests
     )
     trace = session.apply(requests)
+    trace.update(bank)
     for key, requested in limited.items():
         trace[key].update(requested=requested, limit_reason="逆变器效率与可用放电能量")
     has_pv = PV in devices and devices[PV].get("enabled", True)
@@ -224,12 +249,13 @@ def dispatch(session, point, devices):
     if weather:
         kw = apply_generation(
             session,
-            weather,
+            source,
             devices[WIND]["kva"] if has_wind else None,
             has_pv=has_pv,
             has_wind=has_wind,
         )
         if kw is not None:
+            weather["wind_kw"] = kw
             session.command(f"Edit Generator.wind kW={kw:.12g} kvar=0")
             trace[WIND] = dict(requested=dict(kw=kw), applied=dict(kw=kw))
     elif WIND in values and has_wind:
@@ -237,7 +263,7 @@ def dispatch(session, point, devices):
         kw = values[WIND]
         session.command(f"Edit Generator.wind kW={kw:.12g} kvar=0")
         trace[WIND] = dict(requested=dict(kw=kw), applied=dict(kw=kw))
-    return trace, weather, multipliers
+    return trace, weather, multipliers, field
 
 
 LIMIT_REASONS = {"phase_current": "SVG 额定相电流限幅"}
@@ -294,18 +320,22 @@ class Sandbox:
         mode="manual",
         policies=None,
         climate=None,
+        environment=None,
         initial_version=0,
+        plan=None,
     ):
         self.edition = edition
         self.policies = {
-            k: v
+            (k[1] if isinstance(k, tuple) else k): v
             for k, v in (policies or {}).items()
             if v.network_sha == session.model_sha256
-            and network == "13Bus"
+            and network == getattr(v, "network", "13Bus")
+            and session.step_seconds == 3600
             and edition == "research"
             and not session.overlays
         }
-        self.modes = ["manual", "native", *self.policies]
+        self.modes = ["manual", "native", "rule", *self.policies]
+        self.provenance = []
         if mode not in self.modes:
             raise ValueError("此模型未绑定该控制器")
         self.network = network
@@ -315,6 +345,16 @@ class Sandbox:
         self.specs = controls(session, self.devices)
         self.parameters = read_fields(session, self.devices)
         for key, params in self.parameters.items():
+            if (
+                key.startswith("Line.")
+                and not self.devices[key].get("switch")
+                and MATRICES.keys() <= params.keys()
+                and params["units"]
+                in ("none", "mi", "kft", "km", "m", "ft", "in", "cm", "mm")
+            ):
+                self.devices[key]["thermal_input"] = {
+                    k: params[k] for k in (*MATRICES, "units")
+                }
             if params.get("inverter_curve"):
                 self.devices[key].update(
                     inverter_curve=params["inverter_curve"], kva=params["kVA"]
@@ -333,10 +373,10 @@ class Sandbox:
                     ),
                 )
                 self.specs.pop(key, None)
-        self.plan = dict(schema=1, base=session.model_sha256, changes=[])
+        self.plan = plan or dict(schema=1, base=session.model_sha256, changes=[])
         if climate is not None:
             climate = (
-                WeatherSeries(climate, session.step_seconds)
+                WeatherSeries(climate, 3600)
                 if "schema" in climate
                 else Weather(**climate)
             )
@@ -346,6 +386,7 @@ class Sandbox:
             {k: d.initial_soc for k, d in session.batteries.items()},
             climate or (Weather() if PV in self.devices else None),
             mode,
+            physics=settings(environment, self.devices) if environment else {},
         )
         self.history = []
         self.timeline = []
@@ -363,6 +404,9 @@ class Sandbox:
             plan=self.plan,
             edition=self.edition,
             modes=self.modes,
+            provenance=self.provenance,
+            physics_limits=LIMITS,
+            capabilities=["fork", "study", "events", "physics", "step_s"],
             parameters=self.parameters,
             fields=FIELDS,
             device_fields=DEVICE_FIELDS,
@@ -386,15 +430,26 @@ class Sandbox:
         return native_properties(self.session, key)
 
     def _solve(self, point, advance):
+        if point.physics and point.mode in self.policies:
+            raise ValueError("策略模型不适用耦合工况")
+        if not point.weather and any(
+            not e["key"].startswith("Load.") for e in point.events
+        ):
+            raise ValueError("请先清除天气事件")
         self.valid = False
         s = self.session
         self.restore(point)
         interval = None
+        settled = None
         if advance:
             if isinstance(point.weather, WeatherSeries):
-                point.weather.sample(round(point.seconds / s.step_seconds) + 1)
+                if (
+                    point.seconds + s.step_seconds
+                    > (len(point.weather.data["samples"]) - 1) * 3600
+                ):
+                    raise ValueError("已到天气序列终点，请撤销、复位或更换序列")
             s.begin_interval(point.seconds)
-            interval, _, _ = dispatch(s, point, self.devices)
+            interval, _, _, _ = dispatch(s, point, self.devices)
             s.solve()
             if WIND in interval:
                 interval[WIND]["measured"] = dict(zip(("kw", "kvar"), -s.powers(WIND)))
@@ -402,8 +457,32 @@ class Sandbox:
             for entry in interval.values():
                 if entry.get("limit_reason") in LIMIT_REASONS:
                     entry["limit_reason"] = LIMIT_REASONS[entry["limit_reason"]]
+            soc = {k: d.soc for k, d in s.batteries.items()}
+            last = self.frame
+            violated = last["indicators"]["violations"] > 0
+            # 原生 dblHour 已在 finish_interval 验证。用整秒时标避免边界浮差吞掉事件。
+            boundary = point.seconds + int(s.step_seconds)
+            settled = dict(
+                start=point.seconds,
+                end=boundary,
+                mode=point.mode,
+                violations=last["indicators"]["violations"],
+                case_hash=last["case_hash"],
+                devices={
+                    k: v for k, v in interval.items() if not k.startswith("Load.")
+                },
+            )
+            if point.mode in self.policies:
+                settled["reward"] = self.policies[point.mode].score(
+                    point.decision["prior_status"], last, settled_soc=soc
+                )
             point = replace(
-                point, seconds=s.time_s, soc={k: d.soc for k, d in s.batteries.items()}
+                point,
+                seconds=boundary,
+                soc=soc,
+                decision=None,
+                memory=evolve(point, last, self.devices, s.step_seconds),
+                violation_s=point.violation_s + (s.step_seconds if violated else 0),
             )
             self.restore(point)
         frame = self.sample(point, interval)
@@ -414,6 +493,12 @@ class Sandbox:
             frame = self.sample(point, interval)
             if point.mode in self.policies:
                 point.decision["score"] = self.policies[point.mode].score(before, frame)
+        frame.update(
+            settled=settled,
+            events=point.events,
+            violation_s=point.violation_s,
+            physics=point.physics,
+        )
         annotate(
             self.devices,
             s.model_sha256,
@@ -422,7 +507,17 @@ class Sandbox:
             self.limits,
             point,
             frame,
+            plan=self.plan,
         )
+        active = active_events(point)
+        frame["active_events"] = active
+        frame["locked"].extend(
+            k
+            for k in self.specs
+            if k.startswith("Load.") and (k in active or ALL in active)
+        )
+        if point.physics.get("ev") and point.physics["ev"] not in frame["locked"]:
+            frame["locked"].append(point.physics["ev"])
         json.dumps(frame, allow_nan=False)
         self.valid = True
         return point, frame
@@ -430,15 +525,18 @@ class Sandbox:
     def sample(self, point, interval=None, intervention=None):
         """读取已恢复的工作点。可选单变量试验仅由隔离副本调用。"""
         s = self.session
-        trace, weather, multipliers = dispatch(s, point, self.devices)
+        trace, weather, multipliers, field = dispatch(s, point, self.devices)
         if intervention:
             intervention(s, trace)
         s.solve()
         data = capture(s, self.devices, self.limits)
+        if not math.isclose(data["seconds"], point.seconds, rel_tol=0, abs_tol=1e-6):
+            raise ValueError("原生时间与当前工作点不符")
+        data["seconds"] = point.seconds
         measured(trace, data["readings"])
         for key, dev in self.devices.items():
             if dev.get("device_type") == "variable_load" and dev.get("enabled"):
-                hour = round(point.seconds / s.step_seconds) % 24
+                hour = int(point.seconds // 3600) % 24
                 mult = dev["load_curve"][hour]
                 load = s.loads[key.split(".", 1)[1]]
                 data["readings"][key]["variable_load"] = dict(
@@ -450,15 +548,26 @@ class Sandbox:
                 )
         frame = dict(
             data,
-            values=point.values,
+            values=effective_values(point, active_events(point)),
             trace=trace,
             interval=interval,
             weather=weather,
             multipliers=multipliers,
+            field=field,
         )
+        if point.physics:
+            frame["physical"] = evolve(point, frame, self.devices, 0)
         # 不可序列化（包括 NaN/Inf）的解也不能提交版本，否则浏览器无法再撤销。
         json.dumps(frame, allow_nan=False)
         return frame
+
+    def environment_input(self):
+        # 空间站点和天气可跨网，设备选择与热记忆只属于原馈线。
+        return {
+            k: v
+            for k, v in self.history[-1].physics.items()
+            if k not in ("ev", "cable")
+        }
 
     def climate_input(self):
         source = self.history[-1].weather
@@ -475,18 +584,63 @@ class Sandbox:
     def run(self, op, **args):
         history = self.history.copy()
         report = None
-        if op == "preview" and args.keys() == {"key", "value"}:
+        if op == "station" and args.keys() == {"settings", "series"}:
+            point = history[-1]
+            if point.mode in self.policies or point.seconds:
+                raise ValueError("请在非策略零时刻导入站点")
+            climate = WeatherSeries(args["series"], 3600)
+            config = settings(args["settings"], self.devices)
+            if len(config.get("humidity_series", [])) != len(climate.data["samples"]):
+                raise ValueError("站点湿度时间轴不一致")
+            history.append(replace(point, physics=config, weather=climate, memory={}))
+        elif op == "physics" and args.keys() == {"settings"}:
+            config = args["settings"]
+            point = history[-1]
+            if config is not None:
+                if point.mode in self.policies:
+                    raise ValueError("策略模型不适用耦合工况")
+                config = settings(config, self.devices)
+            history.append(
+                replace(
+                    point,
+                    physics=config or {},
+                    weather=point.weather or (Weather() if config else None),
+                    memory=point.memory if config else {},
+                )
+            )
+        elif op == "events" and args.keys() == {"events"}:
+            events = schedule(
+                args["events"], self.specs, self.session.step_seconds, BOUNDS
+            )
+            if history[-1].weather is None and any(
+                not e["key"].startswith("Load.") for e in events
+            ):
+                raise ValueError("请先启用天气")
+            history.append(replace(history[-1], events=events))
+        elif op == "preview" and args.keys() == {"key", "value"}:
             history.append(change(history[-1], self.specs, **args))
         elif op == "weather" and args.keys() - {
             "cycle",
             "start_hour",
         } - OPTIONAL.keys() == ((BOUNDS.keys() - OPTIONAL.keys()) | {"schedule"}):
-            history.append(replace(history[-1], weather=Weather(**args)))
+            history.append(
+                replace(
+                    history[-1],
+                    weather=Weather(**args),
+                    physics=without_station(history[-1].physics),
+                )
+            )
         elif op == "weather_off" and not args:
-            history.append(replace(history[-1], weather=None))
+            history.append(replace(history[-1], weather=None, physics={}, memory={}))
         elif op == "scenario" and args.keys() == {"series"}:
-            source = WeatherSeries(args["series"], self.session.step_seconds)
-            history.append(replace(history[-1], weather=source))
+            source = WeatherSeries(args["series"], 3600)
+            history.append(
+                replace(
+                    history[-1],
+                    weather=source,
+                    physics=without_station(history[-1].physics),
+                )
+            )
         elif op == "scenario_csv" and {
             "csv_text",
             "site",
@@ -502,8 +656,14 @@ class Sandbox:
             "settings",
         }:
             series, report = parse_weather_csv(**args)
-            source = WeatherSeries(series, self.session.step_seconds)
-            history.append(replace(history[-1], weather=source))
+            source = WeatherSeries(series, 3600)
+            history.append(
+                replace(
+                    history[-1],
+                    weather=source,
+                    physics=without_station(history[-1].physics),
+                )
+            )
         elif op == "group" and args.keys() == {"profile", "value"}:
             group = {
                 k
@@ -518,8 +678,10 @@ class Sandbox:
             and args.keys() == {"mode"}
             and args["mode"] in self.modes
         ):
+            if history[-1].physics and args["mode"] in self.policies:
+                raise ValueError("请先关闭物理耦合")
             values = history[-1].values.copy()
-            if args["mode"] == "native":
+            if args["mode"] in ("native", "rule"):
                 for key in values:
                     if key.startswith("Storage."):
                         values[key] = 0
@@ -538,7 +700,7 @@ class Sandbox:
             history.append(history[-1])
         else:
             raise ValueError("操作不可用或参数不匹配")
-        if op != "undo":
+        if op not in ("undo", "step"):
             history[-1] = replace(history[-1], decision=None)
         history[-1], frame = self._solve(history[-1], op == "step")
         timeline = self.timeline.copy()
@@ -546,21 +708,57 @@ class Sandbox:
             timeline = []
         elif op == "undo":
             timeline = timeline[:-2]
-        timeline.append(
-            dict(
-                seconds=frame["seconds"],
-                mode=frame["mode"],
-                grid_kw=frame["grid"][0],
-                **frame["indicators"],
-                soc=history[-1].soc,
-                operation=op,
-            )
-        )
-        self.timeline = timeline[-101:]
-        frame["timeline"] = self.timeline
-        self.history = history[-101:]
+        if op == "undo":
+            timeline.append(self.timeline[-2])
+            frame["settled"] = timeline[-1]["settled"]
+        else:
+            timeline.append(record(frame, history[-1], op, frame["settled"]))
+        self.timeline = timeline[-2048:]
+        self.history = history[-2048:]
+        frame["timeline"] = [
+            {k: v for k, v in row.items() if k not in ("lines", "actions", "settled")}
+            for row in self.timeline
+        ]
         self.version += 1
         self.frame = dict(frame, version=self.version, undo=len(self.history) > 1)
         if report is not None:
             return dict(self.frame, import_report=report)
         return self.frame
+
+    def fork(self, factory, index):
+        if type(index) is not int or not 0 <= index < len(self.history):
+            raise ValueError("历史索引无效")
+        spec = self.description()
+        child = factory(
+            network=self.network,
+            weather=spec["preset"] == "hybrid",
+            wind=spec["preset"] == "wind",
+            plan=self.plan,
+            edition=self.edition,
+            step_s=int(spec["step"]),
+        )
+        try:
+            if child.session.model_sha256 != spec["sha"] or child.modes != self.modes:
+                raise ValueError("分支模型不一致")
+            child.initial = self.initial
+            child.history = [self.history[index]]
+            child.timeline = [self.timeline[index]]
+            _, frame = child._solve(child.history[0], False)
+            if frame["case_hash"] != child.timeline[0]["case_hash"]:
+                raise ValueError("历史输入无法复现")
+            child.frame = dict(
+                frame,
+                timeline=[self.frame["timeline"][index]],
+                version=1,
+                undo=False,
+                settled=child.timeline[0]["settled"],
+            )
+            return child
+        except Exception:
+            child.close()
+            raise
+
+    def study(self, factory, kind, **args):
+        from .studies import analyze
+
+        return analyze(factory, self, kind, **args)

@@ -47,10 +47,22 @@ with closing(open_distribution("opendss")) as backend:
 
 会话工厂按 `network / edition / wind / weather / plan / mode / climate / initial_version` 创建私有实例。`description()` 返回静态模型、指纹、设备与模式清单。`frame` 和 `run()` 共享版本、秒、收敛、实测和控制轨迹。`properties()` 只读，`climate_input()` 返回独立天气配置或带元数据的序列，`export_weather()` 给出可复现序列。第一次发布前核对版本与设备集合，模型重建使用上次版本作为起点。失败不能替换会话。实例和提供方都须关闭，先关闭会话。运行帧、录制 schema 1、天气 powerzoo.weather/1、诊断 powerzoo.diagnosis/1 分别演进。
 
+## v1 兼容与外部分发演练
+
+Studio 1.3、Contracts 1.1、Core 1.1、Backends 1.1 保留 v1 主协议。新客户端从可选的 `default_mode` 读取手动或原生首屏模式，旧提供方缺省原生。OpenDSS 可接收可选的 `controllers` 启动清单，按网络绑定权重。新增可选的 `step_s`、`environment`、`fork` 和 `study` 能力。只承诺两代共有的意图能互通，旧客户端不得修改新格式计划。研究台字段与实验口径见 [验收手册](../studio/LAB.md)。
+
+```powershell
+python scripts/checks/check_distribution_packages.py --compat-ref 4de9506b
+python -m pip install ./powerzoo/contracts ./studio ./examples/radial_backend
+python -m studio --backend radial --port 8922
+```
+
+第一行在临时目录构建并安装六个 wheel。可选提交号只接受本地可信的十六进制历史版本。新客户端与旧物理包、旧客户端与新物理包各自通过公共会话创建、三馈线原生运行、转手动和一次完整步进。独立示例只安装 Contracts、Studio 和 radial，不加载训练库、Core 或 OpenDSS。它求解三相平衡单段馈线的复功率与阻抗迭代，支持倍率、撤销和步进。与非平衡 OpenDSS 的对照范围限于接口与单位，不主张两种物理模型等价。后两行供独立虚拟环境安装。
+
 ## 接手与回滚
 
 每个模块变更先给对应测试和失败用例。纯规则必须通过无 site-packages 导入。新增设备应覆盖属性注册、编译回读、同帧测量、权限和运行指纹、诊断及呈现。新增后端先证明同输入、同端口方向、相别及缺测规则，再对拍三条馈线。不降低训练绑定校验，不把示例规则当工程限制。
 
-独立构建检查在全新临时目录排除 Studio，执行真实 24 步 HAPPO 更新、保存、配对评估和导出。另检验只安装播放器与协议时的回放，以及安装版在无 studio.adapters 的环境中经插件入口完成三馈线加载与步进。AST 检查防止平台反向依赖。短训只证明运行链路。尚未交付第二个真实求解器，也未发布外部包或拆仓。
+独立构建检查在全新临时目录排除 Studio，执行真实 24 步 HAPPO 更新、保存、配对评估和导出。另检验只安装播放器与协议时的回放，以及安装版在无 studio.adapters 的环境中经插件入口完成三馈线加载与步进。AST 检查防止平台反向依赖。短训只证明运行链路。另建独立径向算例后端并验证安装。尚未发布外部包或拆仓。
 
 回滚时先移除策略参数或用 `--offline` 保留只读访问。模型覆盖可按组合恢复系统默认。程序集成如需撤回，应在任务分支使用独立回退提交，保留主线重构和用户工作区，禁止改写发布历史。

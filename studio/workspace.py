@@ -45,6 +45,16 @@ class Workspace:
         try:
             if self.read(path)[1] != version:
                 raise ValueError("参数文件已变更，请先重新读取")
+            # 保存实际被替换的完整字节，按散列去重，供恢复和外部改写核对。
+            if version:
+                archive = self.root / "history"
+                archive.mkdir(exist_ok=True)
+                prior = path.read_bytes()
+                if sha256(prior).hexdigest() != version:
+                    raise ValueError("参数文件已变更，请重新读取")
+                revision = archive / (path.stem + "-" + version + ".json")
+                if not revision.exists():
+                    revision.write_bytes(prior)
             temp.replace(path)
         finally:
             temp.unlink(missing_ok=True)

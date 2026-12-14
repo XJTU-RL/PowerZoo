@@ -4,7 +4,16 @@ const $ = (id) => document.getElementById(id);
 export function editor(el, model, key, apply, presets = [], onOpenLineEditor = null) {
   const d = model.devices[key],
     current = model.parameters[key];
-  const patch = (change) => apply({ ...model.plan, changes: [...model.plan.changes, change] });
+  const patch = (change) => {
+    if (!model.provenance)
+      return apply({ ...model.plan, changes: [...model.plan.changes, change] });
+    const evidence = {
+      grade: $("ratingGrade").value,
+      document: $("documentRef").value.trim() || "本地实验参数",
+      reviewer: $("reviewedBy").value.trim() || "未核验",
+    };
+    return apply({ ...model.plan, changes: [...model.plan.changes, { ...change, evidence }] });
+  };
   const section = document.createElement("details");
   section.id = "design";
   section.innerHTML =
@@ -22,7 +31,7 @@ export function editor(el, model, key, apply, presets = [], onOpenLineEditor = n
       const input = document.createElement("input");
       input.type = "number";
       input.required = true;
-      input.step = field === "Model" ? 1 : "any";
+      input.step = ["Model", "NumSteps"].includes(field) ? 1 : "any";
       input.min = min;
       input.max = max;
       input.value = current[field];
@@ -185,6 +194,14 @@ export function editor(el, model, key, apply, presets = [], onOpenLineEditor = n
       patch({ ...device, values: asset.values });
     };
   }
+  if (model.provenance)
+    section.insertAdjacentHTML(
+      "beforeend",
+      `<fieldset class="physical"><legend>本次修改来源 · 默认为研究假设</legend>
+  <label class="row">用户声明<select id="ratingGrade"><option value="C">C · 研究假设</option><option value="B">B · 标准引用</option><option value="A">A · 工程核验</option></select></label>
+  <label class="row">参考文档<input id="documentRef" maxlength="200"></label>
+  <label class="row">核验人<input id="reviewedBy" maxlength="200"></label><small>A 与 B 须填两项，平台不代为认证。</small></fieldset>`,
+    );
   section.insertAdjacentHTML(
     "beforeend",
     "<hr><strong>模型方案 · " +

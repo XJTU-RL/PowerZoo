@@ -57,7 +57,10 @@ FIELDS = {
         "%EffCharge": ("充电效率", "%", 1, 100),
         "%EffDischarge": ("放电效率", "%", 1, 100),
     },
-    "Capacitor": {"kvar": ("单组无功", "kvar", 0.01, 50000)},
+    "Capacitor": {
+        "kvar": ("总无功", "kvar", 0.01, 50000),
+        "NumSteps": ("等容量组数", "组", 1, 12),
+    },
     "Line": {
         "Length": ("线路长度", "原生单位", 1e-7, 1e7),
         "NormAmps": ("参考载流值", "A", 0.1, 1e6),
@@ -123,7 +126,11 @@ def read_fields(session, devices):
         for name in fields:
             val = session.read_property(key, name).strip("[] ")
             try:
-                number = float(val)
+                number = (
+                    sum(map(float, val.split()))
+                    if key.startswith("Capacitor.") and name == "kvar"
+                    else float(val)
+                )
             except ValueError:
                 continue
             if math.isfinite(number):
@@ -318,6 +325,8 @@ def compile_plan(plan, base):
     for change in plan["changes"]:
         if not isinstance(change, dict):
             raise ValueError("模型修改必须是对象")
+        change = change.copy()
+        change.pop("evidence", None)
         if "kind" in change:
             device = change.copy()
             values = device.pop("values", None)
@@ -377,13 +386,25 @@ def compile_plan(plan, base):
             if (
                 type(value) not in (int, float)
                 or not low <= value <= high
-                or (name == "Model" and int(value) != value)
+                or (name in ("Model", "NumSteps") and int(value) != value)
             ):
                 raise ValueError(
                     f"{key} {name} 需在 {low} 至 {high} 范围内并符合参数类型"
                 )
             parts.append(f"{name}={value:.15g}")
             checks[key, name] = value
+        if key.startswith("Capacitor.") and (
+            "NumSteps" in values or parameters.get(key, {}).get("NumSteps", 1) > 1
+        ):
+            n = int(values.get("NumSteps", parameters.get(key, {}).get("NumSteps", 1)))
+            total = values.get(
+                "kvar", parameters.get(key, TEMPLATES["Capacitor"])["kvar"]
+            )
+            parts = [
+                f"NumSteps={n}",
+                "kvar=[" + " ".join([format(total / n, ".15g")] * n) + "]",
+                "states=[" + " ".join(["1"] * n) + "]",
+            ]
         if devices[key].get("device_type") == "svg":
             merged = {
                 name: checks.get((key, name), parameters[key][name])

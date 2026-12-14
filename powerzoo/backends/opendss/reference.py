@@ -21,22 +21,26 @@ def reference_input(path):
 
 
 def ratings(devices, network, changes):
-    custom = set()
+    from powerzoo.core.operations import evidence
+
+    custom = {}
     for edit in changes:
         if edit.get("kind") == "Line":
-            custom.add("Line." + edit["name"])
+            custom["Line." + edit["name"]] = evidence(edit)
         if "NormAmps" in edit.get("values", {}):
-            custom.add(edit.get("id") or "Line." + edit["name"])
+            custom[edit.get("id") or "Line." + edit["name"]] = evidence(edit)
     for key, dev in devices.items():
         if dev["kind"] != "Line":
             continue
         grade, source = "未知", "模型来源待核"
         if key in custom:
-            grade, source = "C", "本地实验参数"
+            item = custom[key]
+            grade, source = item["grade"], item["document"] + " · " + item["reviewer"]
         elif network == "13Bus" and dev["normal_a"] == 400:
             grade, source = "D", "OpenDSS 默认值"
         dev.update(
             rating_grade=grade,
-            rating_source=f"{source} · {grade}，铭牌未核实",
-            rating_verified=False,
+            rating_source=f"{source} · {grade}"
+            + (" · 用户核验声明" if grade in ("A", "B") else "，铭牌未核实"),
+            rating_verified=grade == "A",
         )

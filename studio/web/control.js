@@ -1,20 +1,31 @@
 // 只消费求解帧。时间轴按已发布帧排列，预览与物理区间分开计数。
-const labels = { native: "原生自动", manual: "手动接管", happo: "HAPPO", ppo: "PPO" };
+export const labels = {
+  rule: "规则调压",
+  native: "原生自动",
+  manual: "手动接管",
+  happo: "HAPPO",
+  ppo: "PPO",
+};
 const $ = (id) => document.getElementById(id);
 export function syncControl(model, frame) {
   $("edition").value = model.edition;
   $("edition").disabled = model.network !== "13Bus";
   $("controller").replaceChildren(
     ...Object.entries(labels).map(([mode, name]) => {
-      const disabled = !model.modes.includes(mode);
-      const item = new Option(name + (disabled ? " · 未绑定" : ""), mode);
+      const blocked =
+        Object.keys(frame.physics || {}).length > 0 && ["ppo", "happo"].includes(mode);
+      const disabled = !model.modes.includes(mode) || blocked;
+      const item = new Option(name + (blocked ? " · 耦合中" : disabled ? " · 未绑定" : ""), mode);
       item.disabled = disabled;
       return item;
     }),
   );
   $("controller").value = frame.mode;
   $("controller").disabled = false;
-  $("step").textContent = "单步 " + model.step / 3600 + " h";
+  $("step").textContent = model.step === 3600 ? "单步 1 h" : "单步 " + model.step / 60 + " min";
+  $("lab").hidden = !model.capabilities?.includes("study");
+  for (const id of ["case", "addLine", "sky", "loads"])
+    $(id).hidden = model.capabilities?.length === 0;
 }
 
 function timeline(points) {
@@ -51,10 +62,13 @@ export function cockpit(content, model, f, { run, esc, row, num }) {
   if (f.mode === "native")
     html +=
       '<p class="note">OpenDSS 静态控制迭代至动作完成。没有投切控制器的电容保持原状态，外控储能待机。切手动保留当前档位，复位回到初始档。</p>';
+  if (f.mode === "rule")
+    html +=
+      '<p class="note">监测相电压，调压目标 1.035 ± 0.008 pu，每次一档。电容死区 1 ± 0.025 pu。最短间隔 120 秒。</p>';
   if (f.mode === "manual")
     html += '<p class="note">原生自动控制已关闭。可直接点选调压器、电容和储能下达指令。</p>';
   if (!model.modes.includes("happo") || !model.modes.includes("ppo"))
-    html += "<small>策略仅适用原始 13Bus 研究版无风光模型，需启动时加载匹配权重。</small>";
+    html += "<small>策略需原始研究版、无扩展电源、60 分钟步长和匹配权重。</small>";
   const comparison = (title, field, n = 3) =>
     row(title, (d ? num(d.before[field], n) + " → " : "") + num(m[field], n));
   html +=
@@ -121,6 +135,18 @@ export function cockpit(content, model, f, { run, esc, row, num }) {
         <p>策略 SHA-256</p><code>${esc(d.weights)}</code></details>`;
     }
   }
+  if (f.settled?.reward) {
+    const z = f.settled.reward;
+    html +=
+      "<h3>已结算区间 · " +
+      labels[f.settled.mode] +
+      "</h3>" +
+      row("总奖励", num(z.total, 5)) +
+      row(
+        "电压 / 损耗 / 动作",
+        [z.vol_reward, z.powerloss_reward, z.ctrl_reward].map((v) => num(v, 5)).join(" / "),
+      );
+  }
   const grades = {};
   for (const item of Object.values(model.devices))
     if (item.kind === "Line") grades[item.rating_grade] = (grades[item.rating_grade] || 0) + 1;
@@ -136,9 +162,11 @@ export function cockpit(content, model, f, { run, esc, row, num }) {
         .map(([g, n]) => g + " × " + n)
         .join(" · "),
     ) +
-    '<p class="note">负荷随电压响应，需求与实供之差不能直接计作节能。C 为本地实验参数，D 为求解器默认。未核实的定额只用于参考。</p>' +
+    '<p class="note">负荷随电压响应，需求与实供之差不能直接计作节能。A 为工程核验声明，B 为标准引用，C 为本地实验参数，D 为求解器默认。未核实的定额只用于参考。</p>' +
     timeline(f.timeline) +
     "<h3>参数工作区</h3>";
+  if (model.provenance?.length)
+    html += `<details><summary>修改来源与原值 · ${model.provenance.length} 项</summary>${model.provenance.map((p) => row(p.id, p.grade + " · " + p.document + " · " + p.reviewer) + "<code>" + esc(JSON.stringify(p.old) + " → " + JSON.stringify(p.new)) + "</code>").join("")}</details>`;
   if (model.parameter_file)
     html += `<p>${esc(model.parameter_file)} · ${model.plan.changes.length} 项修改</p>
       <p class="note">建模通过后自动保存。重读或恢复会重置时间和历史。恢复仅清空当前版本与电源组合的参数覆盖。</p>

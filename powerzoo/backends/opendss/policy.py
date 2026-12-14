@@ -11,7 +11,7 @@ from utils.training_setup import prepare_run
 
 
 class Controller:
-    def __init__(self, mode, checkpoint):
+    def __init__(self, mode, checkpoint, network="13Bus"):
         config = (
             checkpoint.with_suffix(".environment.yaml")
             if mode == "ppo"
@@ -19,8 +19,9 @@ class Controller:
         )
         cfg = ConfigLoader().load(experiment=str(config))
         prepare_run(cfg)
-        if cfg.main_args["env"] != "vvc" or cfg.env_args["system_name"] != "13Bus":
-            raise ValueError("当前在线观测适配器仅支持 13Bus VVC")
+        if cfg.main_args["env"] != "vvc" or cfg.env_args["system_name"] != network:
+            raise ValueError("在线策略与目标 VVC 网络不匹配")
+        self.network = network
         model_cfg = cfg.algo_args["model"]
         if mode == "happo" and (
             cfg.main_args["algo"] != mode
@@ -159,6 +160,9 @@ class Controller:
             values["Storage." + name] = core._storage_action(name, next(parts))["kw"]
         return dict(
             weights=self.digest,
+            prior_status={
+                key: core.obs[key] for key in ("cap_statuses", "reg_statuses")
+            },
             observation=obs.tolist(),
             outputs=np.ravel(raw).tolist(),
             buses=list(core.obs["bus_voltages"]),
@@ -166,9 +170,13 @@ class Controller:
             centralized=self.central,
         )
 
-    def score(self, before, after):
+    def score(self, before, after, *, settled_soc=None):
         core = self._context(after)
-        previous = self._context(before).obs
+        previous = self._context(before).obs if "readings" in before else before
+        if settled_soc is not None:
+            core.t += 1
+            for name, soc in settled_soc.items():
+                core.obs["bat_statuses"][name][0] = soc
 
         def diff(field):
             return [

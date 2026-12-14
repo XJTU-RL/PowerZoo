@@ -1,4 +1,4 @@
-"""13Bus 小探索方差对照。只在显式训练时导入 SB3。"""
+"""配电网小探索方差对照。只在显式训练时导入 SB3。"""
 
 import argparse
 import json
@@ -21,12 +21,15 @@ from utils.single_agent.binding import (
 )
 
 
-def train(folder, refine=None):
+def train(folder, refine=None, network=13, seed=0, rounds=10):
+    if refine and (seed or network != 13 or rounds != 10):
+        raise ValueError("细化仅支持原 13Bus seed=0 默认轮次")
     cfg = ConfigLoader().load(
-        experiment="configs/experiments/vvc_13bus_smoke.yaml",
+        experiment=f"configs/experiments/vvc_{network}bus_smoke.yaml",
         overrides={
             "train.episode_length": 480,
-            "train.num_env_steps": 124800 if refine else 96000,
+            "seed.seed": seed,
+            "train.num_env_steps": 124800 if refine else rounds * 9600,
             "model.lr": 0.00003 if refine else 0.0003,
         },
     )
@@ -58,10 +61,10 @@ def train(folder, refine=None):
                 gamma=0.99,
                 policy_kwargs=dict(net_arch=[64, 64], log_std_init=-1.8),
                 device="cpu",
-                seed=0,
+                seed=seed,
             )
         folder.mkdir(parents=True, exist_ok=False)
-        for _ in range(3 if refine else 10):
+        for _ in range(3 if refine else rounds):
             model.learn(total_timesteps=9600, reset_num_timesteps=False)
             out = folder / f"ppo-{model.num_timesteps}.zip"
             cfg.save(out.with_suffix(".environment.yaml"))
@@ -82,5 +85,8 @@ if __name__ == "__main__":
         "--output", type=Path, required=True, help="新目录，已有实验拒绝覆盖"
     )
     parser.add_argument("--refine", type=Path, help="已绑定的第一阶段 PPO 权重")
+    parser.add_argument("--network", type=int, choices=[13, 34, 123], default=13)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--rounds", type=int, choices=range(1, 31), default=10)
     args = parser.parse_args()
-    train(args.output, args.refine)
+    train(args.output, args.refine, args.network, args.seed, args.rounds)

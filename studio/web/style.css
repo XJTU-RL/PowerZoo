@@ -1272,3 +1272,85 @@ body.playback :is(#controller, #cockpit, #edition) {
     max-width: 100px;
   }
 }
+
+body.playback #lab {
+  display: none;
+}
+.labTabs {
+  display: flex;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+.labTabs button {
+  flex: 1;
+  padding: 9px 3px;
+}
+#experiment {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+#experiment pre {
+  padding: 10px;
+  background: #f2f7f6;
+  overflow: auto;
+  max-height: 260px;
+  font-size: 12px;
+}
+#experiment textarea {
+  width: 100%;
+  min-height: 100px;
+  resize: vertical;
+  border: 1px solid #c6d8d5;
+  border-radius: 10px;
+  padding: 8px;
+}
+#experiment select,
+#experiment input[type="range"] {
+  width: 100%;
+  accent-color: var(--teal);
+}
+#experiment label select,
+#experiment label input[type="number"],
+#design label input:not([type="checkbox"]) {
+  width: 47%;
+  min-width: 0;
+}
+#experiment small,
+.physical small {
+  display: block;
+  line-height: 1.6;
+  color: #506c73;
+}
+.spark,
+.result,
+.physical {
+  padding: 10px 12px;
+  border: 1px solid #d4e6e0;
+  border-radius: 14px;
+  margin-top: 5px;
+}
+.spark strong {
+  float: right;
+  margin-top: -20px;
+  color: #136c63;
+}
+.spark svg {
+  width: 100%;
+  display: block;
+}
+#experiment h3 {
+  margin: 8px 0 2px;
+}
+@media (max-width: 1170px) {
+  body:has(#experiment) nav {
+    max-width: calc(100vw - 430px);
+    overflow: auto;
+  }
+}
+@media (max-width: 740px) {
+  body:has(#experiment) nav {
+    visibility: hidden;
+  }
+}

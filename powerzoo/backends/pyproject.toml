@@ -4,9 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "powerzoo-backends"
-version = "1.0.0"
+version = "1.1.0"
 requires-python = ">=3.10"
-dependencies = ["PowerZoo>=1,<2", "powerzoo-core>=1,<2", "powerzoo-contracts>=1,<2"]
+dependencies = ["PowerZoo>=1,<2", "powerzoo-core>=1.1,<2", "powerzoo-contracts>=1,<2"]
 
 [tool.setuptools]
 packages = ["powerzoo.backends", "powerzoo.backends.opendss"]
