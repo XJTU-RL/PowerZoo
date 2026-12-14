@@ -48,14 +48,20 @@
       ></label>
       <div class="scores">
         <span>同一时段</span><b>模型</b><b>保持</b> <span>越限相点</span><b></b><b></b>
-        <span>网损 kW</span><b></b><b></b> <span>最低 pu</span><b></b><b></b><span>最高 pu</span><b></b
-        ><b></b> <span>储能 kWh</span><b></b><b></b>
+        <span>网损 kW</span><b></b><b></b> <span>最低 pu</span><b></b><b></b><span>最高 pu</span
+        ><b></b><b></b> <span>储能 kWh</span><b></b><b></b>
       </div>
       <small>越限相点数 · 全回合</small>
       <svg viewBox="0 0 224 50" aria-label="模型与保持基线的越限相点数">
         <path d="M2 45H222" stroke="#c3d5d9" />
         <polyline id="policyCurve" stroke="#008678" stroke-width="2.5" fill="none" />
-        <polyline id="holdCurve" stroke="#bc681a" stroke-width="2" stroke-dasharray="4 2" fill="none" />
+        <polyline
+          id="holdCurve"
+          stroke="#bc681a"
+          stroke-width="2"
+          stroke-dasharray="4 2"
+          fill="none"
+        />
         <line id="cursor" y1="0" y2="50" stroke="#19394d" />
       </svg>
       <div id="actions"></div>

@@ -6,6 +6,7 @@ from pathlib import Path
 from secrets import token_urlsafe
 from time import monotonic
 
+from powerzoo.contracts.distribution import check_session
 from .contracts import PROTOCOL, load_recording, pair
 
 WEB = Path(__file__).with_name("web")
@@ -43,17 +44,21 @@ class Sessions:
         self.networks = networks
         self.factory = factory
         self.active = {}
+        self.files = {}
 
     def expire(self, age=1800):
         for token, (last, box) in list(self.active.items()):
             if monotonic() - last >= age:
+                self.files.pop(token, None)
                 self.active.pop(token)
                 box.close()
 
-    def _new(self, args, op, old=None):
+    def _new(self, token, args, op, old=None):
         options = args.copy()
         if old is not None:
-            options["climate"] = old.history[-1].weather
+            options["climate"] = old.climate_input()
+            if op != "open":
+                options["initial_version"] = old.version
         if self.workspace:
             preset = (
                 "hybrid" if args.get("weather") else "wind" if args["wind"] else "base"
@@ -66,15 +71,23 @@ class Sessions:
                 options["plan"] = stored
         candidate = self.factory(**options)
         try:
+            check_session(candidate)
             if self.workspace:
                 if op in ("model", "defaults"):
-                    digest = self.workspace.write(path, old.file_digest, candidate.plan)
-                candidate.file_digest = digest
-                candidate.file_name = path.name
+                    digest = self.workspace.write(
+                        path, self.files[token][1], candidate.description()["plan"]
+                    )
+                self.files[token] = path.name, digest
             return candidate
         except Exception:
             candidate.close()
             raise
+
+    def _response(self, token, box):
+        model = box.description()
+        if self.workspace:
+            model["parameter_file"] = self.files[token][0]
+        return dict(token=token, model=model, frame=box.frame)
 
     def handle(self, op, token=None, version=None, **args):
         self.expire()
@@ -103,14 +116,15 @@ class Sessions:
                 if type(version) is not int or source.version != version:
                     raise ValueError("天气帧已过期")
             token = token_urlsafe(24)
-            box = self._new(args, op, source)
+            box = self._new(token, args, op, source)
             self.active[token] = (monotonic(), box)
-            return dict(token=token, model=box.description(), frame=box.frame)
+            return self._response(token, box)
         if not isinstance(token, str) or token not in self.active:
             raise ValueError("会话已结束，请刷新页面")
         _, box = self.active[token]
         self.active[token] = (monotonic(), box)
         if op == "close":
+            self.files.pop(token, None)
             self.active.pop(token)
             box.close()
             return {}
@@ -133,13 +147,10 @@ class Sessions:
                 if mode not in ("native", "manual"):
                     raise ValueError("编辑模型前请先退出策略控制")
                 options.update(edition=old["edition"], mode=mode)
-            candidate = self._new(options, op, box if "edition" in old else None)
-            candidate.version = candidate.frame["version"] = version + 1
+            candidate = self._new(token, options, op, box if "edition" in old else None)
             self.active[token] = (monotonic(), candidate)
             box.close()
-            return dict(
-                token=token, model=candidate.description(), frame=candidate.frame
-            )
+            return self._response(token, candidate)
         if (
             op == "diagnose"
             and self.diagnose

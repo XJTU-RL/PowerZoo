@@ -4,9 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "powerzoo-studio"
-version = "1.1.0"
+version = "1.2.0"
+dependencies = ["powerzoo-contracts>=1,<2"]
 requires-python = ">=3.10"
-description = "PowerZoo Studio offline viewer"
+description = "PowerZoo Studio viewer and distribution client"
+
+[project.optional-dependencies]
+study = ["powerzoo-core>=1,<2"]
+opendss = ["powerzoo-backends>=1,<2"]
 
 [project.scripts]
 powerzoo-studio = "studio.__main__:main"

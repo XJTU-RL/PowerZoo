@@ -17,7 +17,7 @@ export function syncControl(model, frame) {
   $("step").textContent = "单步 " + model.step / 3600 + " h";
 }
 
-function timeline(points, num, row) {
+function timeline(points) {
   const values = points.map((p) => p.min_pu);
   const valid = values.filter(Number.isFinite);
   const low = Math.min(...valid, 0.95),
@@ -74,6 +74,16 @@ export function cockpit(content, model, f, { run, esc, row, num }) {
     for (const [i, [key, value]] of Object.entries(d.commands).entries()) {
       const trace = f.trace[key];
       const field = Object.keys(trace.applied)[0];
+      const physical = (v) =>
+        field === "state"
+          ? v === 1
+            ? "投入"
+            : v === 0
+              ? "切除"
+              : "缺测"
+          : field === "kw"
+            ? num(v, 2) + " kW"
+            : num(v, 5) + " pu";
       const text = (ai && !d.centralized ? "A" + (i + 1) + " · " : "") + key;
       const unit = field === "kw" ? " kW" : field === "tap" ? " 档" : "";
       html += `<button class="item command" data-id="${esc(key)}"><span>${esc(text)}</span><b>${d.previous[key]} → ${value}${unit}</b></button>`;
@@ -82,11 +92,11 @@ export function cockpit(content, model, f, { run, esc, row, num }) {
           "<small>输出 " +
           num(d.outputs[i], 4) +
           " · " +
-          field +
-          " 应用 " +
-          num(trace.applied[field], 5) +
+          (field === "tap" ? "变比 " : "") +
+          "应用 " +
+          physical(trace.applied[field]) +
           " · 实测 " +
-          num(trace.measured[field], 5) +
+          physical(trace.measured[field]) +
           " " +
           esc(trace.limit_reason || "") +
           "</small>";
@@ -127,7 +137,7 @@ export function cockpit(content, model, f, { run, esc, row, num }) {
         .join(" · "),
     ) +
     '<p class="note">负荷随电压响应，需求与实供之差不能直接计作节能。C 为本地实验参数，D 为求解器默认。未核实的定额只用于参考。</p>' +
-    timeline(f.timeline, num, row) +
+    timeline(f.timeline) +
     "<h3>参数工作区</h3>";
   if (model.parameter_file)
     html += `<p>${esc(model.parameter_file)} · ${model.plan.changes.length} 项修改</p>

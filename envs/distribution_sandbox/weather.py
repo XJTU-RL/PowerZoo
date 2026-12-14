@@ -1,6 +1,6 @@
-"""旧导入路径，实际实现位于 Studio。"""
+"""旧导入路径，实现由配电后端提供。"""
 
-from studio.adapters.weather import (
+from powerzoo.backends.opendss.weather import (
     BOUNDS,
     PROFILES,
     PV,

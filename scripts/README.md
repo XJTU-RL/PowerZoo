@@ -22,6 +22,10 @@ python scripts/check_runtime.py --train
 
 ## 环境验收 · checks
 
+- `scripts/checks/check_distribution_packages.py` 在临时目录分别构建平台、协议、物理内核、后端与 Studio，脱离 Studio 短训、导出后重装实测。
+- `scripts/checks/check_studio_control.py` 使用指定 HAPPO 和 PPO 权重启动临时服务并用 Chrome 验证控制权与参数同步。
+
+
 | 文件 | 核验对象 |
 | --- | --- |
 | `scripts/checks/check_capabilities.py` | 环境与算法兼容性，使用 `--list` 查看声明 |
@@ -49,6 +53,10 @@ python scripts/check_runtime.py --train
 | `scripts/cases/check_uk_mvlv.py` | UK MV-LV 物理对照 |
 
 ## 性能与策略基准 · benchmarks
+
+- `scripts/benchmarks/train_distribution_ppo.py` 使用训练集训练 13Bus 集中式 PPO，产出带绑定的分段权重。
+- `scripts/benchmarks/benchmark_distribution_control.py` 按合成验证日检查 HAPPO、PPO 与基线，参数见 [复现说明](../studio/OPERATIONS.md)。
+
 
 - `scripts/benchmarks/benchmark_scale.py` 对比不同网络规模下的分段耗时和峰值内存。
 - `scripts/benchmarks/benchmark_vvc.py` 对比 IEEE34、123 合成验证日的控制策略，见[验证协议](../docs/vvc-benchmark.md)。

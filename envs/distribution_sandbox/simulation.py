@@ -1,6 +1,6 @@
-"""旧导入路径，实际实现位于 Studio。"""
+"""旧导入路径，实现由配电后端提供。"""
 
-from studio.adapters.simulation import (
+from powerzoo.backends.opendss.simulation import (
     ALL,
     Point,
     Sandbox,

@@ -108,6 +108,12 @@ jobs:
             --cov-report=xml \
             --cov-report=term-missing
 
+      - name: 分离构建并验证脱离 Studio 的训练与安装后的配电后端
+        if: matrix.python-version == '3.10'
+        run: |
+          python -m pip install "setuptools>=68,<81" wheel
+          python scripts/checks/check_distribution_packages.py
+
       - name: Validate native DSS, spawn workers, and HAPPO update
         run: python scripts/check_runtime.py --train
 

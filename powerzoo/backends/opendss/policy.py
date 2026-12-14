@@ -49,6 +49,7 @@ class Controller:
             or core.bat_act_num != 33
             or core.horizon != 24
             or core.circuit.step_seconds != 3600
+            or core.component_names
             or core.pv_control_list
             or core.svg_names
             or core._obs_buses is not None
@@ -73,6 +74,26 @@ class Controller:
         for module in modules:
             module.eval()
         self.digest = parameter_digest(modules)
+        self._verify_encoding(core)
+
+    def _verify_encoding(self, core):
+        """从训练物理帧重建观测，拒绝字段顺序、符号或精度漂移。"""
+        from .mapping import capture_state, catalog
+
+        circuit = core.circuit
+        frame = capture_state(
+            circuit,
+            catalog(circuit),
+            (core.config.voltage_min, core.config.voltage_max),
+            core.physical_state,
+        )
+        frame.update(
+            trace=circuit.trace,
+            weather=dict(sun=core.current_row[4] * 1000, panel=core.current_row[5]),
+        )
+        copy_core = self._context(frame)
+        if not np.array_equal(core.get_obs(), copy_core.wrap_obs(copy_core.obs)):
+            raise ValueError("在线观测与训练编码不一致")
 
     def close(self):
         self.env.close()
@@ -154,8 +175,6 @@ class Controller:
                 abs(value - previous[field][n]) for n, value in core.obs[field].items()
             ]
 
-        if after["seconds"] > before["seconds"] and core.t == 0:
-            core.t = core.horizon
         batteries = core.obs["bat_statuses"]
         total, terms = core._reward(
             diff("cap_statuses"),

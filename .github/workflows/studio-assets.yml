@@ -3,10 +3,10 @@ name: Studio and Assets
 on:
   push:
     branches: [main]
-    paths: ["studio/**", "assets/**", ".github/workflows/studio-assets.yml"]
+    paths: ["powerzoo/**", "studio/**", "assets/**", ".github/workflows/studio-assets.yml"]
   pull_request:
     branches: [main]
-    paths: ["studio/**", "assets/**", ".github/workflows/studio-assets.yml"]
+    paths: ["powerzoo/**", "studio/**", "assets/**", ".github/workflows/studio-assets.yml"]
   workflow_dispatch:
 
 permissions:
@@ -20,6 +20,7 @@ jobs:
         with:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
+            /powerzoo/contracts/
             /studio/
             !/studio/adapters/
       - uses: actions/setup-python@v6
@@ -27,7 +28,7 @@ jobs:
           python-version: "3.10"
       - name: 独立构建并在仓库外加载两路回放
         run: |
-          python -m pip wheel --no-deps ./studio -w dist
+          python -m pip wheel --no-deps ./powerzoo/contracts ./studio -w dist
           python -m pip install --no-deps dist/*.whl
           cd "$RUNNER_TEMP"
           python -I - <<'PY'

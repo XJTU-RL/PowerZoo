@@ -28,8 +28,8 @@
 | `branches` | 非开关线路长度或非调压变压器 XHL 减少 10% | 仅闭合支路。长度同时影响串联和并联参数。用作模型敏感性分析，不能在线执行 |
 
 - 只有在线会话注入诊断能力。`POST /api` 例子为 `{"op":"diagnose","token":"当前会话令牌","version":1,"bus":"Bus.675","phase":3,"group":"controls"}`。不接受用户脚本、属性名或任意数值。版本过期、断开、失电和缺测拒绝定量判断。离线回放只读。
-- `studio/backend.py` 核对令牌和帧号。`studio/adapters/diagnosis.py` 按网络、电源预设和建模方案创建临时上下文，核对模型 SHA、步长和限值。每次从同一工作点恢复时钟和 SOC，重放指令及当前天气，走共用调度、零时间求解与采样。副本结束即释放，不覆盖运行会话与撤销记录。
-- `studio/diagnosis.py` 只依赖标准库。新后端提供 `Trial` 序列和 `solve(None | Trial)`，通过 `scan` 比较同结构帧。先复现基线，状态、时间、输入和清单须一致，相电压及 SOC 等容差 1e-7，功率与电流容差 1e-4（kW、kvar、A）。复现失败则整组拒绝。单项失败单列在 `failed`，不计入排序。新后端须通过复现、时钟隔离、符号和缺测测试，目前实际接入 OpenDSS。
+- `studio/backend.py` 核对令牌和帧号。`powerzoo/backends/opendss/diagnosis.py` 按网络、电源预设和建模方案创建临时上下文，核对模型 SHA、步长和限值。每次从同一工作点恢复时钟和 SOC，重放指令及当前天气，走共用调度、零时间求解与采样。副本结束即释放，不覆盖运行会话与撤销记录。
+- `powerzoo/core/diagnosis.py` 只依赖标准库。新后端提供 `Trial` 序列和 `solve(None | Trial)`，通过 `scan` 比较同结构帧。先复现基线，状态、时间、输入和清单须一致，相电压及 SOC 等容差 1e-7，功率与电流容差 1e-4（kW、kvar、A）。复现失败则整组拒绝。单项失败单列在 `failed`，不计入排序。新后端须通过复现、时钟隔离、符号和缺测测试，目前实际接入 OpenDSS。
 - `powerzoo.diagnosis/1` 报告包括网络、预设、方案、模型指纹、求解器版本、时刻、步长、基线指令、气象样本、SOC 和试验清单。`results[]` 的 `before/after/unit` 为设定，`trace` 保留可用的请求、应用和实测，`power` 为适用设备的端口功率，`resolved/added` 按母线、相别和异常类型记录，`response.port` 从 0 起，界面从 1 起。导出只覆盖当前截面，跨时段复现实验需另保留原天气输入和模型文件。
 - 单进程串行求解，组内每项独立重置。原生首帧本机单次抽查如下，计时包括建副本和基线复现，未计浏览器通信，与其他测试并行运行，仅供量级参考。
 
@@ -41,4 +41,4 @@
 
 ## 验证与回退
 
-`python -m pytest tests/test_studio_diagnosis.py -q -o addopts=""` 包含独立 DSS 上下文逐项核对 13Bus 电压、进口、损耗及端口电流。三算例另测风光、推进后诊断与撤销。人为复现偏差、缺测和未收敛仅用于错误处理测试。启动带资源的 Studio 后运行 `python scripts/check_distribution_sandbox_browser.py --port 8776 --output results/diagnosis`，需要 Playwright Python、Chrome 及 [README 中的资源包](README.md)。可通过不注入 `diagnose` 关闭试算，原有运行帧和回放协议不变。
+`python -m pytest tests/test_studio_diagnosis.py -q -o addopts=""` 包含独立 DSS 上下文逐项核对 13Bus 电压、进口、损耗及端口电流。三算例另测风光、推进后诊断与撤销。人为复现偏差、缺测和未收敛仅用于错误处理测试。启动带资源的 Studio 后运行 `python scripts/checks/check_distribution_sandbox_browser.py --port 8776 --output results/diagnosis`，需要 Playwright Python、Chrome 及 [README 中的资源包](README.md)。可通过不注入 `diagnose` 关闭试算，原有运行帧和回放协议不变。

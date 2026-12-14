@@ -17,6 +17,12 @@ def read_requirements(filename):
 
 
 PACKAGE_EXCLUDES = (
+    "studio",
+    "studio.*",
+    "powerzoo.contracts",
+    "powerzoo.core",
+    "powerzoo.backends",
+    "powerzoo.backends.*",
     "archive",
     "archive.*",
     "docs",
@@ -41,7 +47,6 @@ setup(
     description="Reinforcement learning environments for power system control",
     url="https://github.com/XJTU-RL/PowerZoo",
     packages=find_packages(exclude=PACKAGE_EXCLUDES),
-    package_data={"studio": ["web/*.js", "web/*.css", "web/*.svg", "web/*.html", "web/*.json.gz"]},
     license="MIT",
     python_requires=">=3.10",
     install_requires=read_requirements("requirements.txt"),

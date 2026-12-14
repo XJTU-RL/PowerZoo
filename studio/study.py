@@ -54,12 +54,13 @@ def study(factory, networks, series, plan=None, commands=None):
 
 
 def main():
-    from importlib.util import find_spec
+    from .providers import connect
 
-    if find_spec("studio.adapters") is None:
-        raise SystemExit("批量求解需要在 PowerZoo 源码环境运行")
-    from .adapters.powerzoo import NETWORKS, create
+    with closing(connect("opendss")) as backend:
+        _run(backend.networks, backend.create)
 
+
+def _run(NETWORKS, create):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", choices=NETWORKS, nargs="+", default=list(NETWORKS))
     parser.add_argument("--weather", type=Path, help="版本 1 天气序列 JSON")

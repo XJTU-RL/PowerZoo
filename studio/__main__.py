@@ -2,9 +2,8 @@
 
 import argparse
 from contextlib import ExitStack
-from functools import partial
+from .providers import connect
 from .workspace import Workspace
-from importlib.util import find_spec
 from pathlib import Path
 
 from .asset_pack import read_pack
@@ -25,6 +24,12 @@ def main():
     parser.add_argument("--workspace", type=Path, help="启用参数方案双向同步的本地目录")
     parser.add_argument("--happo", type=Path, help="受信任的 13Bus HAPPO 检查点目录")
     parser.add_argument("--ppo", type=Path, help="受信任的 13Bus SB3 PPO zip")
+    parser.add_argument(
+        "--backend", default="auto", help="opendss 或已安装的 v1 后端名"
+    )
+    parser.add_argument(
+        "--data-root", type=Path, help="后端算例目录，内含 configs 与 node_systems"
+    )
     args = parser.parse_args()
     with ExitStack() as resources:
         serve(args, resources)
@@ -33,20 +38,14 @@ def main():
 def serve(args, resources):
     experiment = diagnose = None
     factory, networks = None, ()
-    if not args.offline and find_spec("studio.adapters") is not None:
-        from .adapters.diagnosis import diagnose
-        from .adapters.experiment import experiment
-        from .adapters.powerzoo import NETWORKS, create
-
-        policies = {}
-        for mode in ("happo", "ppo"):
-            path = getattr(args, mode)
-            if path:
-                from .adapters.policy import Controller
-
-                policies[mode] = Controller(mode, path.resolve())
-                resources.callback(policies[mode].close)
-        factory, networks = partial(create, policies=policies), NETWORKS
+    if not args.offline:
+        backend = connect(
+            args.backend, data_root=args.data_root, happo=args.happo, ppo=args.ppo
+        )
+        if backend:
+            resources.callback(backend.close)
+            factory, networks = backend.create, backend.networks
+            experiment, diagnose = backend.experiment, backend.diagnose
     with LocalServer(
         args.port,
         factory,

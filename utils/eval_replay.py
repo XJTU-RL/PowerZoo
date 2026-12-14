@@ -104,7 +104,7 @@ def evaluate_replay(
     )
     recorder = None
     if sandbox:
-        from studio.adapters.record import PairedRecording
+        from powerzoo.api.distribution import PairedRecording
 
         if (
             loaded.main_args["env"] != "vvc"

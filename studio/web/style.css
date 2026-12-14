@@ -1200,26 +1200,75 @@ body:has(aside:not([hidden])) #topoCard {
   overflow-wrap: anywhere;
 }
 
-body.playback :is(#controller,#cockpit,#edition) {display:none}
-#controller {background:#dcf4ec;color:#016855}
-.modeCard{background:#e3f5ed;border-radius:14px;padding:14px;line-height:1.8;color:#13504c}
-#content .command {margin-top:6px; font-size:13px}
-#content code{display:block;overflow-wrap:anywhere;white-space:normal;font-size:12px;line-height:1.6}
-#snapshot {width:100%;accent-color:var(--teal)}
-#continuous{color:var(--teal)}
-@media (max-width:1180px) {
-  header{gap:6px}
-  header select{padding:7px}
-  footer button{padding:9px}
+body.playback :is(#controller, #cockpit, #edition) {
+  display: none;
 }
-@media (max-width:900px) {
-  header{flex-wrap:wrap}
-  nav{max-width:96vw;overflow:auto}
-  footer{max-width:98vw;overflow:auto}
-  nav button, nav select{font-size:12px;padding:6px}
+#controller {
+  background: #dcf4ec;
+  color: #016855;
 }
-@media (max-width:530px){
-  nav{top:108px}
-  nav button svg{display:none}
-  #controller{max-width:100px}
+.modeCard {
+  background: #e3f5ed;
+  border-radius: 14px;
+  padding: 14px;
+  line-height: 1.8;
+  color: #13504c;
+}
+#content .command {
+  margin-top: 6px;
+  font-size: 13px;
+}
+#content code {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  font-size: 12px;
+  line-height: 1.6;
+}
+#snapshot {
+  width: 100%;
+  accent-color: var(--teal);
+}
+#continuous {
+  color: var(--teal);
+}
+@media (max-width: 1180px) {
+  header {
+    gap: 6px;
+  }
+  header select {
+    padding: 7px;
+  }
+  footer button {
+    padding: 9px;
+  }
+}
+@media (max-width: 900px) {
+  header {
+    flex-wrap: wrap;
+  }
+  nav {
+    max-width: 96vw;
+    overflow: auto;
+  }
+  footer {
+    max-width: 98vw;
+    overflow: auto;
+  }
+  nav button,
+  nav select {
+    font-size: 12px;
+    padding: 6px;
+  }
+}
+@media (max-width: 530px) {
+  nav {
+    top: 108px;
+  }
+  nav button svg {
+    display: none;
+  }
+  #controller {
+    max-width: 100px;
+  }
 }

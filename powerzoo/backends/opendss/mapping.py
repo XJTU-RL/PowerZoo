@@ -137,7 +137,7 @@ def element_reading(session, key, desc, state):
     if kind == "PVSystem":
         data["pv"] = pv_metrics(obj)
     if kind == "Transformer" and branch:
-        data.update(transformer_metrics(session.native,key,data))
+        data.update(transformer_metrics(session.native, key, data))
     if kind == "Capacitor":
         data["state"] = int(session.capacitor_state(name)[0])
     return data

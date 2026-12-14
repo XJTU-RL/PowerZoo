@@ -1,6 +1,5 @@
-"""控制权和控制前后同一时刻的物理对照。"""
+"""同刻运行校验，仅使用帧和静态清单。"""
 
-from dataclasses import replace
 from hashlib import sha256
 import json
 
@@ -28,35 +27,8 @@ def indicators(frame):
     )
 
 
-def decide(box, point, before):
-    if point.mode == "native":
-        session = box.session
-        session.solve(native_controls=True)
-        actions = {}
-        for name, reg in session.regulators.items():
-            ratio = (session.regulator_tap(name) - reg.mintap) / (
-                reg.maxtap - reg.mintap
-            )
-            actions["RegControl." + name] = round(ratio * reg.numtaps)
-        for name, states in session.capacitors.items():
-            if len(states) == 1:
-                actions["Capacitor." + name] = int(session.capacitor_state(name)[0])
-        info = dict(commands=actions)
-    else:
-        info = box.policies[point.mode].decide(before)
-    commands = info["commands"]
-    if not commands.keys() <= set(owned(point.mode, box.specs)):
-        raise ValueError("控制器输出了不属于该模式的设备")
-    info.update(
-        before=indicators(before), previous={k: point.values[k] for k in commands}
-    )
-    return replace(point, values={**point.values, **commands}, decision=info)
-
-
-def annotate(box, point, frame):
-    loads = [
-        key for key, d in box.devices.items() if d["kind"] == "Load" and d["enabled"]
-    ]
+def annotate(devices, model_sha, edition, step, limits, point, frame):
+    loads = [key for key, d in devices.items() if d["kind"] == "Load" and d["enabled"]]
     demand = sum(frame["trace"][k]["requested"]["kw"] for k in loads)
     ports = [
         r["powers"][0][0]
@@ -66,26 +38,26 @@ def annotate(box, point, frame):
     ]
     frame["balance_kw"] = frame["grid"][0] - frame["losses"][0] - sum(ports)
     signature = dict(
-        model=box.session.model_sha256,
-        edition=box.edition,
+        model=model_sha,
+        edition=edition,
         mode=point.mode,
         weights=(point.decision or {}).get("weights"),
         seconds=point.seconds,
         soc=point.soc,
         values=point.values,
         weather=frame["weather"],
-        step=box.session.step_seconds,
-        limits=box.limits,
+        step=step,
+        limits=limits,
     )
     fingerprint = sha256(
         json.dumps(signature, sort_keys=True, allow_nan=False).encode()
     ).hexdigest()
     frame.update(
         mode=point.mode,
-        locked=owned(point.mode, box.specs),
+        locked=owned(point.mode, point.values),
         decision=point.decision,
         case_hash=fingerprint,
         indicators=indicators(frame),
-        nominal_kw=sum(box.devices[k]["kw"] for k in loads),
+        nominal_kw=sum(devices[k]["kw"] for k in loads),
         demand_kw=demand,
     )

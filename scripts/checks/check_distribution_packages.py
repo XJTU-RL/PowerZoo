@@ -1,0 +1,197 @@
+"""分别构建配电组件，在仓库外验证无 Studio 短训与安装后端的 Studio。"""
+
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def run(cwd, *args):
+    subprocess.run([sys.executable, "-I", *args], cwd=cwd, check=True)
+
+
+def install(cwd, target, wheels):
+    run(
+        cwd,
+        "-m",
+        "pip",
+        "install",
+        "--no-deps",
+        "--no-index",
+        "--target",
+        str(target),
+        *map(str, wheels),
+    )
+
+
+def check(work):
+    # 在全新目录模拟分别发布。绝不移动开发目录，不触碰当前解释器的 site-packages。
+    source, dist = work / "platform", work / "wheels"
+    files = (
+        subprocess.check_output(
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+            cwd=ROOT,
+        )
+        .decode("utf-8")
+        .split("\0")
+    )
+    for file in files:
+        path = ROOT / file
+        if not path.is_file():
+            continue
+        top = file.partition("/")[0]
+        if top == "studio":
+            if file.startswith("studio/adapters/"):
+                continue
+            dest = work / file
+        elif (
+            file.endswith(".py")
+            or file.startswith(
+                (
+                    "configs/",
+                    "node_systems/13Bus/",
+                    "node_systems/34Bus/",
+                    "node_systems/123Bus/",
+                    "node_systems/34Bus_PV/",
+                )
+            )
+            or file.endswith("pyproject.toml")
+            or file.startswith("requirements")
+        ):
+            if top in (
+                "tests",
+                "research",
+                "templates",
+                "archive",
+                "docs",
+                "huggingface_spaces",
+            ):
+                continue
+            dest = source / file
+        else:
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, dest)
+    assert not (source / "studio").exists()
+    for folder in (
+        source / "powerzoo/contracts",
+        source / "powerzoo/core",
+        source / "powerzoo/backends",
+        source,
+        work / "studio",
+    ):
+        run(
+            work,
+            "-m",
+            "pip",
+            "wheel",
+            "--no-deps",
+            "--no-build-isolation",
+            "-w",
+            str(dist),
+            str(folder),
+        )
+    wheels = list(dist.glob("*.whl"))
+    assert len(wheels) == 5
+    training = work / "training"
+    install(
+        work, training, [w for w in wheels if not w.name.startswith("powerzoo_studio-")]
+    )
+    offline = work / "viewer"
+    install(
+        work,
+        offline,
+        [
+            w
+            for w in wheels
+            if w.name.startswith(("powerzoo_studio-", "powerzoo_contracts-"))
+        ],
+    )
+    assert not (training / "studio").exists()
+    run(
+        work,
+        "-S",
+        "-c",
+        f"""
+import sys
+sys.path.insert(0,{str(offline)!r})
+from studio.backend import LocalServer
+from studio.providers import connect
+assert connect("auto") is None
+with LocalServer(0, None, ()) as server:
+    assert server.recording()["alternate"]
+assert not {{"envs","dss","torch","powerzoo.core"}}.intersection(sys.modules)
+""",
+    )
+    # 平台不带任何 Studio 源文件。验证合成数据、更新、冻结权重、配对评估与回放录制。
+    config = "configs/experiments/vvc_13bus_smoke.yaml"
+    run(
+        source,
+        "scripts/train.py",
+        "--config",
+        config,
+        "--set",
+        "train.num_env_steps=24",
+        "--set",
+        "train.save_interval=1",
+        "--exp-name",
+        "isolated",
+    )
+    checkpoint = next(
+        source.glob("results/vvc/13Bus/happo/isolated/*/models/checkpoint_episode_1")
+    )
+    run(
+        source,
+        "scripts/eval.py",
+        "--config",
+        config,
+        "--checkpoint",
+        str(checkpoint),
+        "--episodes",
+        "1",
+        "--compare-baseline",
+        "hold",
+        "--sandbox",
+        "--output",
+        "results/frozen",
+    )
+    run(
+        work,
+        "-c",
+        f"""
+from pathlib import Path
+import sys
+sys.path.insert(0,{str(training)!r})
+from powerzoo.api import open_distribution
+from powerzoo.contracts.replay import load_recording
+from contextlib import closing
+assert load_recording(Path("platform/results/frozen/sandbox.json.gz"))["candidate"]
+assert "studio" not in sys.modules
+sys.path.insert(1,{str(offline)!r})
+from studio.providers import connect
+from studio.backend import Sessions
+from importlib.util import find_spec
+assert find_spec("studio.adapters") is None
+with closing(connect("opendss", data_root=Path("platform").resolve())) as p:
+    pool = Sessions(p.create, p.networks, p.diagnose)
+    for network in p.networks:
+        d = pool.handle("open",network=network,mode="native",wind=False)
+        f = pool.handle("step",token=d["token"],version=1)["frame"]
+        assert f["converged"] and f["seconds"] == d["model"]["step"]
+        print(network,f["indicators"],flush=True)
+    pool.expire(0)
+import studio, envs
+assert Path(studio.__file__).is_relative_to({str(offline)!r})
+assert Path(envs.__file__).is_relative_to({str(training)!r})
+assert "torch" not in sys.modules
+""",
+    )
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as folder:
+        check(Path(folder))
+        print("五个 wheel、无 Studio 短训与回放、独立安装和三馈线校验通过")

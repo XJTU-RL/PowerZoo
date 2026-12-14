@@ -1,17 +1,18 @@
 """独立沙盘。保留两套馈线手动工况的可重建输入。"""
 
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 import math
 import json
 
-from studio.device_data import WINDINGS, balance, discharge_limit
-from .dispatch_control import annotate, decide, owned
+from powerzoo.core.device_data import WINDINGS, balance, discharge_limit
+from powerzoo.core.assessment import annotate, owned
+from .dispatch_control import decide
 from .equipment import storage_metrics
 from .mapping import capture, catalog, native_properties
 from .matrices import MATRICES
 from .modeling import DEVICE_FIELDS, FIELDS, TEMPLATES, read_fields
-from studio.scenarios import BOUNDS, OPTIONAL, Weather, WeatherSeries, generate
-from studio.weather_csv import parse_weather_csv
+from powerzoo.core.scenarios import BOUNDS, OPTIONAL, Weather, WeatherSeries, generate
+from powerzoo.core.weather_csv import parse_weather_csv
 from .weather import PV, WIND, apply_generation, factors, load_profile
 
 ALL = "Load.*"
@@ -293,6 +294,7 @@ class Sandbox:
         mode="manual",
         policies=None,
         climate=None,
+        initial_version=0,
     ):
         self.edition = edition
         self.policies = {
@@ -332,6 +334,12 @@ class Sandbox:
                 )
                 self.specs.pop(key, None)
         self.plan = dict(schema=1, base=session.model_sha256, changes=[])
+        if climate is not None:
+            climate = (
+                WeatherSeries(climate, session.step_seconds)
+                if "schema" in climate
+                else Weather(**climate)
+            )
         self.initial = Point(
             {k: v["initial"] for k, v in self.specs.items() if k != ALL},
             0,
@@ -341,7 +349,7 @@ class Sandbox:
         )
         self.history = []
         self.timeline = []
-        self.version = 0
+        self.version = initial_version
         self.valid = False
         self.run("reset")
 
@@ -355,7 +363,6 @@ class Sandbox:
             plan=self.plan,
             edition=self.edition,
             modes=self.modes,
-            parameter_file=getattr(self, "file_name", None),
             parameters=self.parameters,
             fields=FIELDS,
             device_fields=DEVICE_FIELDS,
@@ -407,7 +414,15 @@ class Sandbox:
             frame = self.sample(point, interval)
             if point.mode in self.policies:
                 point.decision["score"] = self.policies[point.mode].score(before, frame)
-        annotate(self, point, frame)
+        annotate(
+            self.devices,
+            s.model_sha256,
+            self.edition,
+            s.step_seconds,
+            self.limits,
+            point,
+            frame,
+        )
         json.dumps(frame, allow_nan=False)
         self.valid = True
         return point, frame
@@ -444,6 +459,12 @@ class Sandbox:
         # 不可序列化（包括 NaN/Inf）的解也不能提交版本，否则浏览器无法再撤销。
         json.dumps(frame, allow_nan=False)
         return frame
+
+    def climate_input(self):
+        source = self.history[-1].weather
+        if isinstance(source, WeatherSeries):
+            return source.data
+        return asdict(source) if source is not None else None
 
     def export_weather(self):
         source = self.history[-1].weather

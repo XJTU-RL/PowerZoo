@@ -23,6 +23,8 @@ def reference_input(path):
 def ratings(devices, network, changes):
     custom = set()
     for edit in changes:
+        if edit.get("kind") == "Line":
+            custom.add("Line." + edit["name"])
         if "NormAmps" in edit.get("values", {}):
             custom.add(edit.get("id") or "Line." + edit["name"])
     for key, dev in devices.items():

@@ -66,7 +66,10 @@ let csvDraft = {
   error: "",
 };
 let csvReport = null;
-let assets, diagnosisPanel, continuous = false, timer;
+let assets,
+  diagnosisPanel,
+  continuous = false,
+  timer;
 const defaultMode = location.search === "?control=manual" ? "manual" : "native";
 function stopRun() {
   clearTimeout(timer);
@@ -78,11 +81,11 @@ async function advance() {
   await run("step");
   if (continuous) timer = setTimeout(advance, 800);
 }
-$("continuous").onclick=()=>{
-  if(continuous) return stopRun();
-  if(busy || manual) return;
-  continuous=true;
-  $("continuous").textContent="停止";
+$("continuous").onclick = () => {
+  if (continuous) return stopRun();
+  if (busy || manual) return;
+  continuous = true;
+  $("continuous").textContent = "停止";
   advance();
 };
 const scene = new Scene($("city"), $("motion"), hover, select);
@@ -174,11 +177,15 @@ function error(message) {
 $("error").onclick = () => ($("error").hidden = true);
 async function run(op, args = {}) {
   if (busy || manual) return;
-  if (op!=="step") stopRun();
+  if (op !== "step") stopRun();
   busy = true;
   $("status").textContent = "求解中…";
   $("error").hidden = true;
-  $("edition").disabled = $("controller").disabled = $("case").disabled = $("network").disabled = true;
+  $("edition").disabled =
+    $("controller").disabled =
+    $("case").disabled =
+    $("network").disabled =
+      true;
   try {
     const data = await api({ op, token, version: frame?.version, ...args });
     if (op === "open") {
@@ -199,14 +206,10 @@ async function run(op, args = {}) {
       csvReport = null;
       csvDraft.error = "";
     }
-    if (["model","reload","defaults"].includes(op)) {
+    if (["model", "reload", "defaults"].includes(op)) {
       const last = args.plan?.changes.at(-1);
       const addedKind =
-        last?.kind === "SVG"
-          ? "Generator"
-          : last?.kind === "VariableLoad"
-            ? "Load"
-            : last?.kind;
+        last?.kind === "SVG" ? "Generator" : last?.kind === "VariableLoad" ? "Load" : last?.kind;
       const added = addedKind ? addedKind + "." + last.name : null;
       const target = added || key;
       model = data.model;
@@ -236,7 +239,7 @@ async function run(op, args = {}) {
     error(e.message);
   } finally {
     busy = false;
-    if(model?.modes && frame) syncControl(model,frame);
+    if (model?.modes && frame) syncControl(model, frame);
     $("network").value = model?.network || "13Bus";
     $("network").disabled = false;
     $("case").value = model?.preset || (model?.pv ? "hybrid" : model?.wind ? "wind" : "base");
@@ -284,7 +287,7 @@ function leave() {
   scene.pan = manual.pan;
   scene.paused = manual.paused;
   manual = null;
-  syncControl(model,frame);
+  syncControl(model, frame);
   refresh(false);
 }
 async function openReplay(offline = false) {
@@ -409,7 +412,8 @@ function linePanel() {
       scene.draftLine = draftState;
       scene.motion();
     },
-    onSubmit: (change) => run("model", { plan: { ...model.plan, changes: [...model.plan.changes, change] } }),
+    onSubmit: (change) =>
+      run("model", { plan: { ...model.plan, changes: [...model.plan.changes, change] } }),
     onCancel: hide,
   });
 }
@@ -438,9 +442,11 @@ function show(which) {
   $("panelHead").querySelector("strong").textContent = labels[page];
   const scroll = same ? panel.scrollTop : 0;
   panel.hidden = false;
-  scene.panelFit(["loads", "sky", "scale", "compare", "line", "diagnosis"].includes(which));
+  scene.panelFit(
+    ["loads", "sky", "scale", "compare", "line", "diagnosis", "cockpit"].includes(which),
+  );
   const views = {
-    cockpit: () => cockpit(content, model, frame, {run,esc,row,num}),
+    cockpit: () => cockpit(content, model, frame, { run, esc, row, num }),
     list: () => list(false),
     issues: () => list(true),
     diagnosis: () =>
@@ -540,7 +546,11 @@ function layers() {
       .join("") +
     '<h3>重载预警 <span id="threshold"></span></h3><input type="range" min="40" max="99" id="warning"><p class="note">仅改变预警显示。条纹表示超过模型额定值，灰色表示断开或无评级。线路 NormalAmps 未核实。母线按相对中性点 ' +
     model.limits.join("–") +
-    ' pu 判断。</p><p class="note">OpenDSS · '+(manual?'策略回放':esc($("controller").value==="native"?"原生自动调节":"原生自动调节关闭"))+'。箭头为端口 1 的有功，≤ 0.01 kW 停止。</p>';
+    ' pu 判断。</p><p class="note">OpenDSS · ' +
+    (manual
+      ? "策略回放"
+      : esc($("controller").value === "native" ? "原生自动调节" : "原生自动调节关闭")) +
+    "。箭头为端口 1 的有功，≤ 0.01 kW 停止。</p>";
   if (assets) {
     const palettes = document.createElement("select");
     palettes.id = "palette";
@@ -726,13 +736,12 @@ function climate() {
     " m/s</p>" +
     '<button id="disableWeather" type="button">关闭当前天气（保留拓扑）</button>' +
     '<div class="instrument" id="weatherSeries"><strong>' +
-    (w.series ? "载入天气 · " + esc(w.index + "/" + w.series.intervals) + " h" : "人工天气 · 虚拟站点") +
+    (w.series
+      ? "载入天气 · " + esc(w.index + "/" + w.series.intervals) + " h"
+      : "人工天气 · 虚拟站点") +
     "</strong>" +
     (w.series
-      ? esc(w.timestamp) +
-        "<br><small>SHA-256 · " +
-        esc(w.series.sha256.slice(0, 12)) +
-        "</small>"
+      ? esc(w.timestamp) + "<br><small>SHA-256 · " + esc(w.series.sha256.slice(0, 12)) + "</small>"
       : "") +
     row("气温", num(w.ambient, 1) + " °C") +
     row("云量 / 雨强", num(w.cloud, 0) + "% · " + num(w.rain, 1) + " mm/h") +
@@ -768,7 +777,7 @@ function climate() {
       : "") +
     '<details id="weatherCsvBox"' +
     (csvDraft.open ? " open" : "") +
-    '><summary>导入本地气象 CSV</summary>' +
+    "><summary>导入本地气象 CSV</summary>" +
     '<label class="row">来源类型<select id="csvKind" aria-label="来源类型">' +
     '<option value="synthetic">合成 (synthetic)</option>' +
     '<option value="forecast">预报 (forecast)</option>' +
@@ -1039,7 +1048,10 @@ function compare() {
 }
 function edit(id) {
   if (frame.locked?.includes(id)) {
-    content.insertAdjacentHTML("beforeend",'<p class="note">当前由控制器接管。切至手动可调整。</p>');
+    content.insertAdjacentHTML(
+      "beforeend",
+      '<p class="note">当前由控制器接管。切至手动可调整。</p>',
+    );
     return;
   }
   const spec = model.controls[id];
@@ -1354,7 +1366,9 @@ function detail() {
   if (d.kind === "Line") {
     const lp = model.parameters?.[key];
     const lineNodes = d.nodes?.slice(0, d.conductors || d.phases || Math.floor(d.nodes.length / 2));
-    const phaseText = lineNodes?.length ? lineNodes.map((n) => phases[n] || "?").join("") : "不可用";
+    const phaseText = lineNodes?.length
+      ? lineNodes.map((n) => phases[n] || "?").join("")
+      : "不可用";
     const endpointText =
       d.buses?.length >= 2
         ? d.buses.join(" → ")
@@ -1414,7 +1428,10 @@ function detail() {
       row("设备类型", d.device_type) +
       row("当前时刻", hourText) +
       row("当前曲线倍率", vl ? "× " + num(vl.multiplier, 3) : "不可用") +
-      row("基准铭牌 kW / kvar", num(meta.base_kw ?? d.kw, 2) + " / " + num(meta.base_kvar ?? d.kvar, 2)) +
+      row(
+        "基准铭牌 kW / kvar",
+        num(meta.base_kw ?? d.kw, 2) + " / " + num(meta.base_kvar ?? d.kvar, 2),
+      ) +
       row(
         "OpenDSS 实测端口 P / Q",
         validMeas ? num(pMeas, 3) + " kW / " + num(qMeas, 3) + " kvar" : "不可用",
@@ -1517,14 +1534,19 @@ $("pause").onclick = () => {
   $("pause").innerHTML = icon(scene.paused ? "play" : "pause");
   $("pause").title = scene.paused ? "继续动画" : "仅暂停视觉动画";
 };
-$("controller").onchange=()=>run("controller",{mode:$("controller").value});
-$("cockpit").onclick=()=>page==="cockpit"?hide():show("cockpit");
-$("edition").onchange=()=>openCase($("case").value);
+$("controller").onchange = () => run("controller", { mode: $("controller").value });
+$("cockpit").onclick = () => (page === "cockpit" ? hide() : show("cockpit"));
+$("edition").onchange = () => openCase($("case").value);
 function openCase(mode) {
   return run("open", {
     mode: frame?.mode === "manual" ? "manual" : defaultMode,
-    edition: $("network").value==="13Bus" ? $("edition").value : "research",
-    carry: !!frame?.weather && !!token && model?.network!==$("network").value,
+    edition: $("network").value === "13Bus" ? $("edition").value : "research",
+    carry:
+      !!frame?.weather &&
+      !!token &&
+      (model?.network !== $("network").value ||
+        model?.edition !== $("edition").value ||
+        mode === "hybrid"),
     network: $("network").value,
     wind: mode === "wind",
     weather: mode === "hybrid",
