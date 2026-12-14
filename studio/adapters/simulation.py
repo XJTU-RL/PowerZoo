@@ -251,12 +251,10 @@ def measured(trace, readings):
         if entry.get("limit_reason") in LIMIT_REASONS:
             entry["limit_reason"] = LIMIT_REASONS[entry["limit_reason"]]
         elif entry["requested"] != entry["applied"]:
-            default = (
-                "SVG 无功容量限幅"
-                if key.startswith("Generator.") and "kvar" in entry["requested"]
-                else "储能 SOC 与区间能量限制"
-            )
-            entry.setdefault("limit_reason", default)
+            if key.startswith("Storage."):
+                entry.setdefault("limit_reason", "储能 SOC 与区间能量限制")
+            elif key.startswith("Generator.") and "kvar" in entry["requested"]:
+                entry.setdefault("limit_reason", "SVG 无功容量限幅")
 
 
 def describe(session, devices, limits, network, specs):
@@ -369,7 +367,16 @@ class Sandbox:
                 point, seconds=s.time_s, soc={k: d.soc for k, d in s.batteries.items()}
             )
             self.restore(point)
+        frame = self.sample(point, interval)
+        self.valid = True
+        return point, frame
+
+    def sample(self, point, interval=None, intervention=None):
+        """读取已恢复的工作点。可选单变量试验仅由隔离副本调用。"""
+        s = self.session
         trace, weather, multipliers = dispatch(s, point, self.devices)
+        if intervention:
+            intervention(s, trace)
         s.solve()
         data = capture(s, self.devices, self.limits)
         measured(trace, data["readings"])
@@ -395,8 +402,7 @@ class Sandbox:
         )
         # 不可序列化（包括 NaN/Inf）的解也不能提交版本，否则浏览器无法再撤销。
         json.dumps(frame, allow_nan=False)
-        self.valid = True
-        return point, frame
+        return frame
 
     def export_weather(self):
         source = self.history[-1].weather

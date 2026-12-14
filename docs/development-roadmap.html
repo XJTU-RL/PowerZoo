@@ -536,6 +536,24 @@ dialog p{margin:.6rem 0}dialog a{color:var(--aqua)}
      "status": "本机候选验收",
      "result": "右上角新增可折叠单线电路拓扑图（按真实母线坐标渲染），支持沙盘母线/负荷/支路与拓扑节点双向悬停高亮、点击定位及重载预警阈值同步。",
      "next": "待 PR 合入 sheldon123z/studio。"
+    },
+    {
+     "id": "studio-bus-alarms",
+     "date": "2026-12-13",
+     "label": "母线异常标注",
+     "state": "wait",
+     "status": "本机候选验收",
+     "result": "按相标注异常和限值，支持追踪同相来电侧。三个网络已完成浏览器回归。",
+     "next": "待远端验证。端点电压差只作诊断线索。"
+    },
+    {
+     "id": "studio-counterfactual-diagnosis",
+     "date": "2026-12-14",
+     "label": "分相反事实诊断",
+     "state": "wait",
+     "status": "本机候选验收",
+     "result": "隔离复现同一帧，逐台试算并展示电压变化、越限增减与支路电流响应。13Bus 独立求解对照通过。",
+     "next": "待远端验证，尚未合并。影响排序仅针对指定扰动。"
     }
    ]
   },

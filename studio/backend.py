@@ -16,6 +16,7 @@ ASSETS = {
     "/replay.js": "replay.js",
     "/topology.js": "topology.js",
     "/schematic.js": "schematic.js",
+    "/diagnosis.js": "diagnosis.js",
     "/analysis.js": "analysis.js",
     "/weather.js": "weather.js",
     "/equipment.js": "equipment.js",
@@ -35,7 +36,8 @@ TYPES = {
 
 
 class Sessions:
-    def __init__(self, factory, networks):
+    def __init__(self, factory, networks, diagnose=None):
+        self.diagnose = diagnose
         self.networks = networks
         self.factory = factory
         self.active = {}
@@ -95,6 +97,12 @@ class Sessions:
             return dict(
                 token=token, model=candidate.description(), frame=candidate.frame
             )
+        if (
+            op == "diagnose"
+            and self.diagnose
+            and args.keys() == {"bus", "phase", "group"}
+        ):
+            return dict(token=token, report=self.diagnose(self.factory, box, **args))
         if op == "export_weather" and not args:
             return dict(series=box.export_weather(), version=version)
         if op == "properties" and args.keys() == {"key"}:
@@ -126,6 +134,7 @@ class LocalHandler(BaseHTTPRequestHandler):
                     protocol=PROTOCOL,
                     networks=self.server.sessions.networks,
                     assets=self.server.assets,
+                    diagnosis=bool(self.server.sessions.diagnose),
                 ),
             )
             return
@@ -172,14 +181,21 @@ class LocalHandler(BaseHTTPRequestHandler):
 
 class LocalServer(HTTPServer):
     def __init__(
-        self, port, factory, networks, replay=None, compare=None, experiment=None
+        self,
+        port,
+        factory,
+        networks,
+        replay=None,
+        compare=None,
+        experiment=None,
+        diagnose=None,
     ):
         self.assets = None
         self.compare = compare
         self.experiment = experiment
         self.replay = replay
         super().__init__(("127.0.0.1", port), LocalHandler)
-        self.sessions = Sessions(factory, tuple(networks))
+        self.sessions = Sessions(factory, tuple(networks), diagnose)
         self._data = None
 
     def recording(self):

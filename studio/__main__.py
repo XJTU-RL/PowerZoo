@@ -20,15 +20,22 @@ def main():
     parser.add_argument("--compare-replay", type=Path, help="第二份同工况检查点录制")
     parser.add_argument("--assets", type=Path, help="本地 PowerZoo Assets 数据包")
     args = parser.parse_args()
-    experiment = None
+    experiment = diagnose = None
     factory, networks = None, ()
     if not args.offline and find_spec("studio.adapters") is not None:
+        from .adapters.diagnosis import diagnose
         from .adapters.experiment import experiment
         from .adapters.powerzoo import NETWORKS, create
 
         factory, networks = create, NETWORKS
     with LocalServer(
-        args.port, factory, networks, args.replay, args.compare_replay, experiment
+        args.port,
+        factory,
+        networks,
+        args.replay,
+        args.compare_replay,
+        experiment,
+        diagnose,
     ) as server:
         if args.assets:
             server.assets = read_pack(args.assets)

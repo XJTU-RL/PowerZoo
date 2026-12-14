@@ -1,6 +1,10 @@
-# PowerZoo Studio 开发规格 v1.3
+# PowerZoo Studio 开发规格 v1.4
 
 2026-12-13 · 基线为 PowerZoo #95 合并提交 `22e63165`。本文规定开发目标与验收方法，实际完成度以 [交接表](PROGRESS.md) 和当前 Git 树为准。原始实现证据见 [沙盘设计](../docs/plans/2026-12-13-distribution-sandbox.md)。从仓库根目录执行文中命令。
+
+## S90 母线反事实诊断
+
+[诊断契约与验收样例](DIAGNOSIS.md) 定义在线可选能力 `diagnosis` 和报告 `powerzoo.diagnosis/1`。新试验先登记适配器支持的单变量、单位、方向和步长，再通过基线复现与独立物理对照，最后接入 `web/diagnosis.js`。保持在线运行帧和离线回放协议兼容。禁止从网页接收可执行表达式，禁止在运行会话上直接试算。
 
 ## 交给下一位 agent
 

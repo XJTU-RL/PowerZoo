@@ -112,3 +112,81 @@ export function analysisPanel(parent, scene, frame, refresh) {
   }
   parent.prepend(el);
 }
+
+export const phases = ["N", "A", "B", "C"];
+const statusNotes = {
+  缺测: "没有有效相电压读数",
+  断开: "该相没有通往有效电源的导通路径",
+  失电: "该相仍连通，但电压接近零",
+};
+const symbols = { 低压: "↓", 高压: "↑", 缺测: "?", 断开: "断", 失电: "失电" };
+
+// 告警以当前帧的分相状态为准。图层色阶、线路重载预警阈值均不参与判定。
+export function busAlert(reading, limits) {
+  const groups = new Map();
+  const details = [];
+  let worst = null;
+  for (const [node, status] of Object.entries(reading.status)) {
+    if (status === "正常") continue;
+    const phase = phases[node] ?? node;
+    groups.set(status, (groups.has(status) ? groups.get(status) + "/" : "") + phase);
+    const v = reading.voltage[node];
+    const low = status === "低压";
+    const limit = limits?.[low ? 0 : 1];
+    let reason = statusNotes[status] || "判据不可用";
+    if ((low || status === "高压") && Number.isFinite(v) && Number.isFinite(limit)) {
+      const gap = Math.abs(v - limit);
+      const digits = gap < 0.0001 ? 7 : 4;
+      const actual = v.toFixed(digits) === limit.toFixed(digits) ? String(v) : v.toFixed(digits);
+      const amount = gap < 1e-7 ? gap.toExponential(2) : gap.toFixed(digits);
+      reason = `${actual} ${low ? "<" : ">"} ${limit} pu（${low ? "低" : "高"} ${amount} pu）`;
+      if (!worst || gap > worst.gap) worst = { gap, phase, actual, node };
+    }
+    details.push(`${phase} 相${status} · ${reason}`);
+  }
+  if (!details.length) return null;
+  const grouped = [...groups];
+  const name = grouped.map(([s, p]) => p + s).join(" ");
+  const compact = grouped.map(([s, p]) => p + (symbols[s] || s)).join(" ");
+  const color = groups.has("失电")
+    ? "#77335b"
+    : groups.has("高压")
+      ? "#973d89"
+      : groups.has("低压")
+        ? "#b93f2c"
+        : "#556576";
+  return { name, compact, details, color, worst };
+}
+
+export function minimumVoltage(r) {
+  const values = Object.entries(r.voltage)
+    .filter(([n, v]) => Number.isFinite(v) && !["缺测", "断开"].includes(r.status[n]))
+    .map(([, v]) => v);
+  return values.length ? Math.min(...values) : null;
+}
+
+// 只沿当前相实际送入有功的线路核对。不把变压器两侧、异相或不同基准作直接比较。
+export function incomingVoltage(id, node, devices, readings) {
+  const base = devices[id].base_kv;
+  if (!(base > 0)) return [];
+  const result = [];
+  for (const [line, d] of Object.entries(devices)) {
+    if (d.kind !== "Line" || d.parents.length !== 2 || !readings[line]?.closed) continue;
+    const end = d.parents.indexOf(id);
+    if (end < 0) continue;
+    const other = d.parents[1 - end];
+    if (devices[other]?.base_kv !== base) continue;
+    const local = d.nodes.indexOf(Number(node), end * d.conductors);
+    if (local < 0 || local >= (end + 1) * d.conductors) continue;
+    const remote = local + (1 - 2 * end) * d.conductors;
+    if (d.nodes[remote] !== Number(node)) continue;
+    const ports = readings[line].conductor_pq;
+    if (!(ports?.[local]?.[0] < -0.01 && ports?.[remote]?.[0] > 0.01)) continue;
+    const source = readings[other];
+    const value = source?.voltage?.[node];
+    const status = source?.status?.[node];
+    if (!Number.isFinite(value) || !["正常", "低压", "高压"].includes(status)) continue;
+    result.push({ other, line, value, status, delta: readings[id].voltage[node] - value });
+  }
+  return result;
+}

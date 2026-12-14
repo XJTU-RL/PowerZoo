@@ -15,7 +15,8 @@
 
 | 脚本 | 用途 |
 | :--- | :--- |
-| `check_distribution_sandbox_browser.py` | 启动 `python -m envs.distribution_sandbox` 后，用 Playwright 与 Chrome 核验 13Bus、34Bus、天气、分类负荷与逐对象点选，`--output` 可保存截图 |
+| `check_studio_svg_e2e.py` | 在临时 13Bus 模型中用 Chrome 核验 SVG 的新增、双向无功、限幅、实测与模型复位 |
+| `check_distribution_sandbox_browser.py` | 启动 `python -m envs.distribution_sandbox` 后，用 Playwright 与 Chrome 核验 13Bus、34Bus、天气、分类负荷、母线告警、反事实诊断与逐对象点选，`--output` 可保存截图 |
 | `check_runtime.py` | 跨平台最小基线自检（OpenDSS 双引擎、CUDA、带空格路径、spawn 多进程、可选 `--train --require-cuda`） |
 | `check_training.py` | 五类电力环境公共 CLI 短训练与恢复冒烟 |
 | `check_capabilities.py` | 环境与算法能力矩阵及预检拦截核验 |
