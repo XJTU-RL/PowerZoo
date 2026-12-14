@@ -1,5 +1,6 @@
 system_ref: 13Bus
 env:
+  env_name: 13Bus_wind
   pv_plan: "none"
   pv_control_enabled: false
   pv_control_mode: fixed

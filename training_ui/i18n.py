@@ -31,8 +31,7 @@ _TEXTS: dict[str, dict[str, str]] = {
 	# Tab labels (top-level)
 	# =====================================================================
 	"tab_vvc": {"en": "VVC", "zh": "VVC"},
-	"tab_der_vvc": {"en": "DerVVC", "zh": "智能电网"},
-	"tab_stackelberg": {"en": "Stackelberg", "zh": "Stackelberg博弈"},
+	"tab_der_vvc": {"en": "DerVVC", "zh": "DER调压"},
 	"tab_dsr": {"en": "DSR", "zh": "DSR故障恢复"},
 	"tab_monitor": {"en": "Monitor", "zh": "训练监控"},
 	"tab_models": {"en": "Models", "zh": "模型管理"},
@@ -184,14 +183,6 @@ _TEXTS: dict[str, dict[str, str]] = {
 		"zh": "启用 LLM 增强的观测和动作解释",
 	},
 
-	# =====================================================================
-	# Stackelberg tab (stackelberg_tab.py)
-	# =====================================================================
-	"label_stackelberg_variant": {"en": "Stackelberg Variant", "zh": "Stackelberg 变体"},
-	"info_stackelberg_variant": {
-		"en": "Selects the IEEE bus system and default agent count",
-		"zh": "选择 IEEE 母线系统和默认智能体数量",
-	},
 	"accordion_agent_config": {"en": "Agent Configuration", "zh": "智能体配置"},
 	"label_n_consumer_agents": {"en": "Number of Consumer Agents", "zh": "消费者智能体数量"},
 	"label_max_episode_steps": {"en": "Max Episode Steps", "zh": "最大回合步数"},
