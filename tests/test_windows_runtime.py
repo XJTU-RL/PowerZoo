@@ -40,20 +40,20 @@ def test_dataset_respects_another_process_lock(tmp_path, monkeypatch):
     import json
     import time
     from filelock import FileLock
-    from envs.smartgrid.base_env.env_config import DataConfig
-    from envs.smartgrid.data_process import dataset
+    from envs.der_vvc.base_env.env_config import DataConfig
+    from envs.der_vvc.data_process import dataset
 
     cfg = DataConfig(episodes_per_split=6)
     key = hashlib.sha256(
         json.dumps(dataset._generation(cfg, 24), sort_keys=True).encode()
     ).hexdigest()[:20]
-    folder = tmp_path / "results/powergrid_data" / key
+    folder = tmp_path / "results/grid_common_data" / key
     folder.parent.mkdir(parents=True)
     marker = tmp_path / "waiting"
     code = """import sys
 from pathlib import Path
-from envs.smartgrid.data_process import dataset
-from envs.smartgrid.base_env.env_config import DataConfig
+from envs.der_vvc.data_process import dataset
+from envs.der_vvc.base_env.env_config import DataConfig
 dataset.ROOT=Path(sys.argv[1])
 original=dataset.FileLock
 class SignalingLock(original):

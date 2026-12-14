@@ -3,7 +3,7 @@ Render System Visual Theme (Common)
 渲染系统统一视觉主题
 
 定义 Plotly 和 Matplotlib 的统一样式，确保所有环境图表风格一致。
-扩展 District Dispatch 配色，增加 VVC/SmartGrid/Stackelberg/DSR 设备色。
+扩展 District Dispatch 配色，增加 VVC/DerVVC/Stackelberg/DSR 设备色。
 所有图表文本使用英文标注。
 """
 
@@ -30,8 +30,7 @@ COLORS: Dict[str, str] = {
 # === Environment Accent Colors ===
 ENV_COLORS: Dict[str, str] = {
 	"vvc": "#4F46E5",           # Indigo
-	"smartgrid": "#10B981",     # Emerald
-	"stackelberg": "#F59E0B",   # Amber
+	"der_vvc": "#10B981",       # Emerald
 	"dsr": "#EF4444",           # Red
 	"district_dispatch": "#7C3AED",  # Violet
 }
@@ -55,7 +54,7 @@ DEVICE_COLORS: Dict[str, str] = {
 	"capacitor_off": "#475569",
 	"regulator_tap": "#A78BFA",
 	"battery_soc": "#06B6D4",
-	# SmartGrid 特有
+	# DerVVC 特有
 	"lagrangian_lambda": "#EC4899",
 	"constraint_violation": "#F43F5E",
 	"objective_cost": "#8B5CF6",

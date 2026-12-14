@@ -133,7 +133,7 @@ def test_eval_replays_saved_ippo_checkpoint_deterministically_and_rejects_mismat
 
 def test_eval_replays_saved_qmix_and_maddpg_and_sb3_ppo_checkpoints(tmp_path):
     """覆盖 ValueDecomposition(QMIX)、Off-Policy(MADDPG 连续储能)与集中式 SB3 PPO 重载回放。"""
-    from envs.powergrid.adapters import CentralizedAdapter
+    from envs.grid_common.adapters import CentralizedAdapter
     from runners import RUNNER_REGISTRY
     from stable_baselines3 import PPO
     from utils.envs_tools import make_power_env

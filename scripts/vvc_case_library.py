@@ -26,7 +26,7 @@ def _storage_commands(contents):
 
 def reference_inputs(case):
     """仅从锁定的 PowerZoo 静态闭包剥离研究储能，拓扑与依赖保持原样。"""
-    from envs.powergrid.case_inventory import dependency_closure
+    from envs.grid_common.case_inventory import dependency_closure
 
     feeder = case["feeder"]
     folder = ROOT / feeder["folder"]

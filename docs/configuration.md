@@ -111,14 +111,14 @@ worker 只接收最终字段。新 Python 代码优先调用 `ConfigLoader.load(
 上表的采样长度独立性适用于同步MARL。`sequential_ppo`首版要求采样长度等于完整有限回合长度，
 只支持单采样进程，并使用自己的精简算法字段表；不能把HAPPO的RNN/共享参数字段复制过去。
 
-同步MARL路径对VVC、SmartGrid、District、DSR统一使用spawn，即使只有一个worker，也隔离训练/评估的DSS与随机状态。
+同步MARL路径对VVC、DerVVC、District、DSR统一使用spawn，即使只有一个worker，也隔离训练/评估的DSS与随机状态。
 定价通过同一入口分派到`sequential_ppo`，首版单采样进程、独立训练/验证context，禁止伪装同步worker。
 worker seed 在构造环境之前设定；训练 `(seed + rank*1000) % 2**32`，评估
 `(seed*50000 + rank*10000) % 2**32`，渲染 `(seed*60000) % 2**32`。
 worker 不再先用 dataclass 的另一个默认种子创建环境。Python 在启动时已经确定哈希种子，
 运行时设置 `PYTHONHASHSEED` 不会重置当前解释器的哈希；严格复现还需启动前设置它。
 
-VVC/SmartGrid 的设备数量、容量来自 DSS，系统 YAML 不再提供可随意填写的计数或容量副本。
+VVC/DerVVC 的设备数量、容量来自 DSS，系统 YAML 不再提供可随意填写的计数或容量副本。
 District 的拓扑、位置、容量用于建立运行对象，必须与 DSS 对应；数量由清单派生并核对。
 更改实际拓扑需要同步更改 DSS。`configs/systems/_registry.yaml` 是界面选择器的说明元数据，
 不会代替物理模型或覆盖训练参数。
@@ -127,8 +127,8 @@ District 的拓扑、位置、容量用于建立运行对象，必须与 DSS 对
 
 - **VVC**：`voltage_min/max` 进入电压奖励；动作离散数、连续电池、奖励系数进入
   `to_env_info()`；路径与关闭时清理都使用同一个配置。底层尚无有效 PV 控制实现，
-  已移除无效的 PV 参数，正式入口拒绝这些字段；PV 实验请选 SmartGrid。
-- **SmartGrid**：`reward_weights` 真正进入 CMDP 奖励。`power_loss/control/pv` 是主奖励
+  已移除无效的 PV 参数，正式入口拒绝这些字段；PV 实验请选 DerVVC。
+- **DerVVC**：`reward_weights` 真正进入 CMDP 奖励。`power_loss/control/pv` 是主奖励
   三个系数；`capacitor/regulator/battery_soc/battery_discharge/pv_control` 是控制成本内部系数；
   `action_smoothing` 是平滑系数。过去这些 CRBP 权重被解析却未使用，接通后旧实验结果
   会改变，不能与旧日志当作相同实验比较。安全区间 `voltage_min/max` 用于越限报告和
@@ -137,7 +137,7 @@ District 的拓扑、位置、容量用于建立运行对象，必须与 DSS 对
   设备动作直接使用 `reg_act_num/bat_act_num/pv_act_num/pv_control_enabled`，
   与 VVC 使用同样的动作数量词汇；电容器固定为二状态。旧 `regulator/battery/pv` 嵌套输入
   只在入口迁移一次。连续调压器、关闭 CRB 控制、非二值电容尚未实现，正式入口拒绝这些组合。
-  配置、DataConfig、RewardWeights 都定义在 `envs/smartgrid/base_env/env_config.py`；
+  配置、DataConfig、RewardWeights 都定义在 `envs/der_vvc/base_env/env_config.py`；
   数据读写与生成留在 dataset.py，配置预览不再导入 NumPy/Pandas/DSS。
 - **DSR**：`data`指定故障JSON、split、SHA256与工程区间秒数；`control_groups`绑定真实
   Switch Line/Load，`priorities`按真实Load ID定义服务权重，额定值和相别只从DSS读取。
@@ -185,7 +185,7 @@ python scripts/train.py --config <结果目录>/config.resolved.yaml --set train
 同一环境换系统/奖励/训练组合：新增 `configs/experiments/<名称>.yaml`，只写差异。
 同一环境维护常用预设：新增 `configs/envs_cfgs/<family>_<preset>.yaml`，使用
 `--env-config` 选择；DSR / Stackelberg 已有直接选择的预设示例。
-SmartGrid PV 方案使用 `--env smartgrid --env-config configs/envs_cfgs/smartgrid_pv_plans/smartgrid_aggressive.yaml`。
+DerVVC PV 方案使用 `--env der_vvc --env-config configs/envs_cfgs/der_vvc_pv_plans/der_vvc_aggressive.yaml`。
 实际 PV 元件由 `node_systems/34Bus_PV/pv_plans/*.dss` 定义。
 
 新增环境字段：在消费方 dataclass 声明类型和默认值，直接在消费方使用它，再在 YAML 写差异。
@@ -194,7 +194,7 @@ SmartGrid正式奖励直接消费dataclass，District也不再往返转换字典
 新增环境家族：在 `utils/environment_registry.py` 的 `ENVIRONMENTS` 中登记配置类和包装器，
 并注册对应 logger。包装器统一接收 `(config, rank=None)`。需要特殊系统投影时只修改 `_system_values()`，不要添加第二个加载器。
 
-SmartGrid、DSR、District 的嵌套 dataclass 同样检查未知字段。Stackelberg 为兼容旧核心保留
+DerVVC、DSR、District 的嵌套 dataclass 同样检查未知字段。Stackelberg 为兼容旧核心保留
 少量字典子配置，但允许的实际键在 StackelbergConfig.validate() 限定；拼写错误也会报错。
 聚合专属参数只在对应方法中使用，例如 `priority_weights` 用于 priority，
 `spectral_clusters/consider_power_flow` 用于 graph，不能把条件分支的配置理解成所有模式都生效。
@@ -206,8 +206,8 @@ SmartGrid、DSR、District 的嵌套 dataclass 同样检查未知字段。Stacke
 公共 MARL 入口要求算法默认文件提供标准八节字典。离散 VVC 的 QMIX 和 VDN 使用
 `ValueDecompositionRunner`，支持范围与复跑方式见[离散 MARL 基线](discrete-marl-vvc.md)。
 仅在注册表中出现的算法仍需核验配置和训练器契约。
-SmartGrid 已提供共用内核的 SB3 PPO 入口 `examples/single_agent/scripts/train_smartgrid.py`；
-旧研究脚本不再作为支持入口。数据配置、单位、动作及验证见 [SmartGrid 说明](smartgrid-data-runtime.md)。
+DerVVC 已提供共用内核的 SB3 PPO 入口 `examples/single_agent/scripts/train_der_vvc.py`；
+旧研究脚本不再作为支持入口。数据配置、单位、动作及验证见 [DerVVC 说明](der-vvc-data-runtime.md)。
 完整代码定位、遗留路径和验证结果见 [参数流审计](configuration-audit.md)。
 
 DSR 和 District 各自推荐的训练节与环境设置放在同一个环境文件，便于一起修改；
@@ -230,13 +230,13 @@ LFC（OHASAC 论文算例）于 2026-11 按同一入口接入，是第六个环�
 | 环境 | 精简前 → 后（顶层字段数） | 已移除的无效设置举例 |
 | --- | --- | --- |
 | VVC | 31 → 26 | `big2small/for_LLM/irrad_dss`、未实现的 PV 开关与动作数 |
-| SmartGrid | 44 → 29 | 旧数据源别名、未消费的绘图/敏感度/噪声开关；四层设备对象改为四个动作字段 |
+| DerVVC | 44 → 29 | 旧数据源别名、未消费的绘图/敏感度/噪声开关；四层设备对象改为四个动作字段 |
 | DSR | 52 → 37 | `use_action_mask/use_dynamic_network/fault_scenarios`、未消费的过载/显示/负荷参数 |
 | Stackelberg | 25 → 19 | 未实现的 TOU/阶梯价/N-1/奖励字典、空转的 circuit_adapter_config |
 | District | 36 → 30 | `connection_mode/debug_mode/use_render` 与未消费的监控/日志开关 |
 
 总计188 → 141个顶层字段；这是结构规模指标，不把计数减少本身作为正确性证据。
-SmartGrid 不再需要按 worker 编号写模型文件，移除配置中的 worker_idx；进程编号保留在适配器。
+DerVVC 不再需要按 worker 编号写模型文件，移除配置中的 worker_idx；进程编号保留在适配器。
 DSR/District 无消费者的 scenario_name 删除，实验名称统一使用 run.exp_name。
 嵌套项另删除了只存储不执行的异步延迟/动作持久化/预测、区域手写列表、碳监控等。
 DSR 的 monitoring 仅保留真正调用监控器的 visualization/visualization_interval。
@@ -249,7 +249,7 @@ VVC 的旧 `_ENV_INFO/_SYS_INFO` 默认表已删除，字符串工厂也调用�
 
 修改参数时用 `--explain` 检查最终来源；再以行为验证，例如测试电价翻倍、SOC 门限阻止控制、
 邻居开关改变实际观测。不要只断言参数仍在字典里。行为测试见
-`tests/test_configuration_effects.py`；真实运行检查仍使用 check_training/check_runtime/check_smartgrid。
+`tests/test_configuration_effects.py`；真实运行检查仍使用 check_training/check_runtime/check_der_vvc。
 
 
 早期 resolved 快照可能带有本次删除的字段，重放会明确报错。按上表删除无消费者项，
@@ -261,7 +261,7 @@ VVC 的旧 `_ENV_INFO/_SYS_INFO` 默认表已删除，字符串工厂也调用�
 ## VVC与SmartGrid共享物理入口
 
 正式VVC不再构造to_env_info/to_sys_info视图，worker中的同一配置对象直接传给任务。
-VVC、SmartGrid、District共享powergrid的DataConfig/ScenarioDataset、唯一运行场景换算及DSSSession，任务目标各自定义。
+VVC、DerVVC、District共享powergrid的DataConfig/ScenarioDataset、唯一运行场景换算及DSSSession，任务目标各自定义。
 VVC的data.step_seconds默认3600，SmartGrid默认60；环境时长与算法采样长度仍分别设置。
 旧VVC的scale/load_noise/显示/灵敏度标志已退役，使用实际data.load_scale/data.noise，详见[VVC记录](vvc-physics.md)。
 系统文件只定义模型路径、动作分辨率、约束和基准权重；不再接受无消费者的display/source_bus设置。

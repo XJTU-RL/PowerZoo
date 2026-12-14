@@ -9,7 +9,7 @@ from gymnasium.spaces import Box, Discrete
 from common.buffers.on_policy_actor_buffer import OnPolicyActorBuffer
 from envs.env_wrappers import ShareDummyVecEnv
 from envs.lfc.lfc_env import LFCEnv
-from envs.powergrid.smartds_timeseries import SmartDSEpisodeDataset
+from envs.grid_common.smartds_timeseries import SmartDSEpisodeDataset
 from runners.on_policy_base_runner import OnPolicyBaseRunner
 
 

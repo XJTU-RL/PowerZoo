@@ -34,8 +34,8 @@ pytest -m integration
 # PowerZoo environment tests
 pytest -m powerzoo
 
-# PowerZoo_LLM environment tests (SmartGrid)
-pytest -m smartgrid
+# PowerZoo_LLM environment tests (DerVVC)
+pytest -m der_vvc
 
 # Skip slow tests
 pytest -m "not slow"
@@ -50,8 +50,8 @@ pytest -m "not requires_opendss"
 # PowerZoo (VVC) physics tests
 pytest tests/test_vvc_physics.py
 
-# PowerZoo_LLM environment tests (SmartGrid)
-pytest tests/envs/smartgrid/
+# PowerZoo_LLM environment tests (DerVVC)
+pytest tests/envs/der_vvc/
 
 # LFC (OHASAC) physics tests — MATLAB-free layers only; the co-simulation
 # layer runs via `python scripts/check_lfc.py --matlab`
@@ -86,13 +86,13 @@ tests/
 ├── conftest.py                    # Shared fixtures, configuration, marker registration
 ├── envs/
 │   ├── vvc/                       # VVC environment registration tests
-│   └── smartgrid/                 # SmartGrid env config / rewards / logging / single-agent
+│   └── der_vvc/                 # DerVVC env config / rewards / logging / single-agent
 ├── test_algorithms.py             # Algorithm registry and actor contracts
 ├── test_common.py / test_models.py / test_runners.py / test_utils.py
 ├── test_config_pipeline.py / test_unified_config.py / test_configuration_*.py
 │                                  # Config parsing, provenance, contract and behavioral effects
 ├── test_*_physics.py              # Physics contracts per task family:
-│                                  #   vvc / smartgrid / dsr / district / pricing / lfc / powergrid
+│                                  #   vvc / der_vvc / dsr / district / pricing / lfc / grid_common
 └── test_training_entrypoints.py / test_windows_runtime.py / test_hf_shared_assets.py
 ```
 
@@ -104,7 +104,7 @@ Tests are categorized using pytest markers:
 - `@pytest.mark.integration`: Integration tests, may require system setup
 - `@pytest.mark.slow`: Slow tests, full environment simulation
 - `@pytest.mark.vvc`: Tests specific to PowerZoo environment
-- `@pytest.mark.smartgrid`: Tests specific to PowerZoo_LLM environment
+- `@pytest.mark.der_vvc`: Tests specific to PowerZoo_LLM environment
 - `@pytest.mark.requires_opendss`: Tests requiring OpenDSS installation
 - `@pytest.mark.requires_gpu`: Tests requiring GPU/CUDA
 
@@ -121,10 +121,10 @@ Tests are categorized using pytest markers:
 import pytest
 
 @pytest.mark.unit
-@pytest.mark.smartgrid
+@pytest.mark.der_vvc
 def test_example():
     """Test description."""
-    from envs.smartgrid import VVCEnv
+    from envs.der_vvc import VVCEnv
     assert VVCEnv is not None
 ```
 
@@ -133,9 +133,9 @@ def test_example():
 Common fixtures are defined in `tests/conftest.py`:
 
 ```python
-def test_with_config(smartgrid_config):
+def test_with_config(der_vvc_config):
     """Use predefined configuration fixture."""
-    assert smartgrid_config["num_agents"] > 0
+    assert der_vvc_config["num_agents"] > 0
 ```
 
 ## Continuous Integration

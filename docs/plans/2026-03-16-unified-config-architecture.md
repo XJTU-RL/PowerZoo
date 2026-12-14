@@ -6,7 +6,7 @@
 
 **Date:** 2026-03-16
 **Status:** Approved
-**Scope:** 全部 4 个环境（VVC, SmartGrid, Stackelberg, DSR）的配置-环境-数据加载管线统一重构
+**Scope:** 全部 4 个环境（VVC, DerVVC, Stackelberg, DSR）的配置-环境-数据加载管线统一重构
 **Supersedes:** `docs/plans/2026-03-08-34bus-pv-consolidation.md`（34Bus PV 合并作为 Phase 0 子任务嵌入本方案）
 
 ---
@@ -18,7 +18,7 @@ PowerZoo 的配置加载体系存在 **4 套并行加载系统**，每个环境�
 | 环境 | 配置来源 | 核心问题 |
 |------|---------|---------|
 | VVC | `env_register._ENV_INFO` 硬编码字典 | YAML 配置完全失效 |
-| SmartGrid | 私有 `ConfigLoader` + `PRESET_CONFIGS` + JSON | 三层配置源，优先级混乱 |
+| DerVVC | 私有 `ConfigLoader` + `PRESET_CONFIGS` + JSON | 三层配置源，优先级混乱 |
 | Stackelberg | `_parse_config()` 手工拼装 | 键名不匹配（`num_steps` vs `max_episode_steps`），大量死参数 |
 | DSR | `DEFAULT_DSR_CONFIG` + 选择性 `update_keys` | 手工列表遗漏导致死参数 |
 
@@ -53,7 +53,7 @@ envs_tools.py:make_train_env()        ← 环境路由（保留 if/elif）
          ↓
 ┌────────────────────────────────────────────────────────┐
 │  VVCConfig.from_env_args(env_args)                     │  ← 新增
-│  SmartGridConfig.from_env_args(env_args)               │  ← 已有，加 from_env_args
+│  DerVVCConfig.from_env_args(env_args)               │  ← 已有，加 from_env_args
 │  StackelbergConfig.from_env_args(env_args)             │  ← 新增
 │  DSRConfig.from_env_args(env_args)                     │  ← 已有，加 from_env_args
 └────────────────────────────────────────────────────────┘
@@ -73,9 +73,9 @@ OpenDSS backend (Circuits / DSRCoreEnv / StackelbergBaseEnv)
 
 **D4: `envs_tools.py` 的 if/elif 路由保持不变。** 不引入 factory pattern。每个分支内部新增 `Config.from_env_args()` 调用。
 
-**D5: 每个环境拥有自己的 typed Config，不创建共同基类。** VVC/SmartGrid/Stackelberg/DSR 的配置参数差异太大，共同基类会沦为空壳或充满 Optional 字段。
+**D5: 每个环境拥有自己的 typed Config，不创建共同基类。** VVC/DerVVC/Stackelberg/DSR 的配置参数差异太大，共同基类会沦为空壳或充满 Optional 字段。
 
-**D6: Worker 文件管理暂不统一。** 各环境的 worker 文件需求不同（SmartGrid 有 PV irradiation/temperature，VVC 没有），抽象收益低。
+**D6: Worker 文件管理暂不统一。** 各环境的 worker 文件需求不同（DerVVC 有 PV irradiation/temperature，VVC 没有），抽象收益低。
 
 ## 4. Config Dataclass 设计
 
@@ -127,13 +127,13 @@ class VVCConfig:
 
 替代 `env_register.py` 的 `_ENV_INFO`（约 24 个硬编码条目，含 VVC/DSR/Stackelberg 交叉条目）和 `_SYS_INFO`（4 个系统固定信息）。旧变体名通过 `unified_config_loader` 的 legacy mapping 自动展开为参数组合。注意：`_ENV_INFO` 中的 DSR/Stackelberg 条目（如 `dsr_13bus`、`stackelberg_34bus`）需在 Phase 4 中审计是否为死代码——这些环境已有独立的配置路径，这些条目可能是历史遗留。
 
-### 4.2 SmartGridConfig（已有，修复加载链）
+### 4.2 DerVVCConfig（已有，修复加载链）
 
 ```python
-# envs/smartgrid/base_env/env_config.py（修改）
+# envs/der_vvc/base_env/env_config.py（修改）
 
 @dataclass
-class SmartGridConfig:
+class DerVVCConfig:
     # 现有字段全部保留
     # ...
 
@@ -141,12 +141,12 @@ class SmartGridConfig:
     pv_plan: Optional[str] = None  # PV 方案选择
 
     @classmethod
-    def from_env_args(cls, env_args: dict) -> 'SmartGridConfig':
+    def from_env_args(cls, env_args: dict) -> 'DerVVCConfig':
         """替代原有的 ConfigLoader.get_config()"""
         ...
 ```
 
-删除 SmartGrid 私有的 `config_loader.py`、`PRESET_CONFIGS`。
+删除 DerVVC 私有的 `config_loader.py`、`PRESET_CONFIGS`。
 
 ### 4.3 StackelbergConfig（新增）
 
@@ -211,8 +211,8 @@ class DSRConfig:
 | 环境 | 当前 | 改造后 |
 |------|------|--------|
 | VVCEnv | `__init__(self, args: dict, rank)` | `__init__(self, config: VVCConfig, rank)` |
-| SmartGrid Env | `__init__(self, info, dss_act, mode, worker_idx)` | `__init__(self, config: SmartGridConfig, worker_idx)` |
-| SmartGrid VVCEnv | `__init__(self, base_env, env_args, rank)` | `__init__(self, base_env, config: SmartGridConfig, rank)` |
+| DerVVC Env | `__init__(self, info, dss_act, mode, worker_idx)` | `__init__(self, config: DerVVCConfig, worker_idx)` |
+| DerVVC VVCEnv | `__init__(self, base_env, env_args, rank)` | `__init__(self, base_env, config: DerVVCConfig, rank)` |
 | StackelbergVVCEnv | `__init__(self, args: dict)` | `__init__(self, config: StackelbergConfig, rank)` |
 | DSREnv | `__init__(self, args: dict, rank)` | `__init__(self, config: DSRConfig, rank)` |
 
@@ -224,7 +224,7 @@ class DSRConfig:
 |--------|------|---------|
 | `_ENV_INFO` (~24 条目) | `envs/vvc/vvc/env_register.py:62-200` | `configs/systems/*.yaml` + `configs/envs_cfgs/vvc.yaml` |
 | `_SYS_INFO` (4 系统) | `envs/vvc/vvc/env_register.py:27-58` | `configs/systems/*.yaml` |
-| `PRESET_CONFIGS` | `envs/smartgrid/base_env/env_config.py` | `configs/systems/*.yaml` |
+| `PRESET_CONFIGS` | `envs/der_vvc/base_env/env_config.py` | `configs/systems/*.yaml` |
 | `environments_info.json` | `configs/sys_cfgs/environments_info.json` | `configs/systems/*.yaml` |
 | `system_info.json` | `configs/sys_cfgs/system_info.json` | `configs/systems/*.yaml` |
 | `DEFAULT_DSR_CONFIG` | `envs/dsr/core/config.py` | `DSRConfig` dataclass 默认值 |
@@ -292,7 +292,7 @@ VVC_LEGACY_VARIANTS = {
 
 - 4 个冗余目录 → 1 个 `node_systems/34Bus_PV/` + `pv_plans/` 子目录
 - `configs/systems/34Bus_PV.yaml` 新增 `pv_plans` 段
-- `configs/envs_cfgs/smartgrid.yaml` 新增 `pv_plan: aggressive`
+- `configs/envs_cfgs/der_vvc.yaml` 新增 `pv_plan: aggressive`
 - `circuit.py:_create_temp_compile_file()` 根据 `pv_plan` 参数选择 DSS 文件
 - 删除 `34Bus_PV_Aggressive.yaml`、`34Bus_PV_Conservative.yaml`、`34Bus_PV_Optimized.yaml`
 
@@ -327,8 +327,8 @@ def make_train_env(env_name, seed, n_threads, env_args):
             if env_name in ("vvc", "powerzoo"):
                 config = VVCConfig.from_env_args(env_args)
                 env = VVCEnv(config, rank)
-            elif env_name == "smartgrid":
-                config = SmartGridConfig.from_env_args(env_args)
+            elif env_name == "der_vvc":
+                config = DerVVCConfig.from_env_args(env_args)
                 base_env = Env(config, worker_idx=rank)
                 env = VVCEnv(base_env, config, rank)
             elif env_name == "dsr":
@@ -360,21 +360,21 @@ def make_train_env(env_name, seed, n_threads, env_args):
 
 | 文件 | 变更 |
 |------|------|
-| `envs/smartgrid/base_env/env_config.py` | 加 `from_env_args()`、`pv_plan` 字段；删 `PRESET_CONFIGS` |
+| `envs/der_vvc/base_env/env_config.py` | 加 `from_env_args()`、`pv_plan` 字段；删 `PRESET_CONFIGS` |
 | `envs/dsr/core/config.py` | 加 `from_env_args()`；删 `DEFAULT_DSR_CONFIG` |
 | `envs/vvc/vvc/env_register.py` | 删 `_ENV_INFO`/`_SYS_INFO`；`make_base_env` 改接 `VVCConfig` |
 | `envs/vvc/vvc_env.py` | `__init__` 改接 `VVCConfig` |
 | `envs/stackelberg/stackelberg_vvc_env.py` | 删 `_parse_config()`；`__init__` 改接 `StackelbergConfig` |
 | `envs/dsr/dsr_env.py` | 删 `_parse_config()`；`__init__` 改接 `DSRConfig` |
-| `envs/smartgrid/base_env/env.py` | `__init__` 改接 `SmartGridConfig`；`folder_path` 由 `resolve_system_path(config.system_name)` 提供 |
-| `envs/smartgrid/base_env/vvc_env.py` | `__init__` 改接 `SmartGridConfig` 替代 raw dict |
-| `envs/smartgrid/base_env/env_register.py` | `make_base_env` 改接 `SmartGridConfig`；删除 `config_loader` 导入 |
-| `envs/smartgrid/circuit_system/circuit.py` | 新增 `pv_plan` 参数 |
+| `envs/der_vvc/base_env/env.py` | `__init__` 改接 `DerVVCConfig`；`folder_path` 由 `resolve_system_path(config.system_name)` 提供 |
+| `envs/der_vvc/base_env/vvc_env.py` | `__init__` 改接 `DerVVCConfig` 替代 raw dict |
+| `envs/der_vvc/base_env/env_register.py` | `make_base_env` 改接 `DerVVCConfig`；删除 `config_loader` 导入 |
+| `envs/der_vvc/circuit_system/circuit.py` | 新增 `pv_plan` 参数 |
 | `utils/envs_tools.py` | 各分支加 `Config.from_env_args()` |
 | `utils/unified_config_loader.py` | 加 VVC legacy variant 映射 |
 | `utils/path_utils.py` | 加 `resolve_system_path()` |
 | `configs/envs_cfgs/vvc.yaml` | 加 `system_ref` |
-| `configs/envs_cfgs/smartgrid.yaml` | 简化；加 `pv_plan` |
+| `configs/envs_cfgs/der_vvc.yaml` | 简化；加 `pv_plan` |
 | `configs/envs_cfgs/stackelberg_*.yaml` | 确保 `system_ref` |
 | `configs/envs_cfgs/dsr*.yaml` | 确保 `system_ref` |
 | `configs/systems/13Bus.yaml` | 补全 VVC 所需字段 |
@@ -386,7 +386,7 @@ def make_train_env(env_name, seed, n_threads, env_args):
 
 | 文件 | 理由 |
 |------|------|
-| `envs/smartgrid/base_env/config_loader.py` | 私有 ConfigLoader → 统一走 unified_config_loader |
+| `envs/der_vvc/base_env/config_loader.py` | 私有 ConfigLoader → 统一走 unified_config_loader |
 | `configs/sys_cfgs/environments_info.json` | JSON → YAML |
 | `configs/sys_cfgs/system_info.json` | JSON → YAML |
 | `configs/systems/34Bus_PV_Aggressive.yaml` | 合并入 34Bus_PV + pv_plan |
@@ -410,13 +410,13 @@ Phase 0: 基础设施
   - unified_config_loader 加 legacy variant 映射
   - 34Bus PV 目录合并 + pv_plans/
 
-Phase 1: SmartGrid（最容易）
-  - SmartGridConfig.from_env_args()（新增，替代 from_dict）
+Phase 1: DerVVC（最容易）
+  - DerVVCConfig.from_env_args()（新增，替代 from_dict）
   - 删除 config_loader.py / PRESET_CONFIGS / JSON
-  - 更新 env_register.py 移除 config_loader 导入，改接 SmartGridConfig
+  - 更新 env_register.py 移除 config_loader 导入，改接 DerVVCConfig
   - Env(config) + vvc_env.py VVCEnv(base_env, config) 改造
   - circuit.py pv_plan 注入
-  - **同步更新 envs_tools.py 的 smartgrid 分支**
+  - **同步更新 envs_tools.py 的 der_vvc 分支**
 
 Phase 2: DSR（次容易）
   - DSRConfig.from_env_args()（字段反射替代 update_keys）
@@ -472,12 +472,12 @@ Phase 5: 清理
 | 风险 | 缓解 |
 |------|------|
 | VVC _ENV_INFO 迁移遗漏某变体 | legacy mapping + 测试覆盖所有 13 个变体名 |
-| SmartGrid 删 config_loader.py 后有隐含依赖 | grep 全项目搜索引用 |
+| DerVVC 删 config_loader.py 后有隐含依赖 | grep 全项目搜索引用 |
 | from_env_args() 丢失嵌套 dict 参数 | Layer 2 测试覆盖嵌套参数路径 |
 | 34Bus PV sinterval 不一致 | Phase 0 中对齐并验证 |
 | 多 worker 并行 worker 文件路径出错 | n_threads=4 集成测试 |
 | `_ENV_INFO` 含 DSR/Stackelberg 交叉引用条目 | Phase 4 审计 `get_info_and_folder()` 全部调用点 |
-| SmartGrid `env_register.py` 导入 `config_loader.py` | Phase 1 必须同步移除导入并替换调用 |
+| DerVVC `env_register.py` 导入 `config_loader.py` | Phase 1 必须同步移除导入并替换调用 |
 | DSR 存在 `DSR_13BUS_CONFIG` 等预设常量 | Phase 2 审计并清理所有预设常量引用 |
 
 ### 回滚策略

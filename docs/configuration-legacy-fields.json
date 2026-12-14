@@ -91,7 +91,7 @@
     "tensorboard_log_dir",
     "model_dir"
   ],
-  "smartgrid": [
+  "der_vvc": [
     "num_workers",
     "mode",
     "system_log_dir",

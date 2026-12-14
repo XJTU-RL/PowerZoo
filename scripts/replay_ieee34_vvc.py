@@ -46,8 +46,8 @@ def prepare_replay(output, data_seed):
     """Stage the registered case and keep every generated input under output."""
     import yaml
 
-    from envs.powergrid.config import DataConfig
-    from envs.powergrid.scenario import generate_dataset
+    from envs.grid_common.config import DataConfig
+    from envs.grid_common.scenario import generate_dataset
     from scripts.vvc_case_library import stage_reference
     from utils.config_pipeline import ConfigLoader
 
@@ -212,6 +212,8 @@ def trace_header(core, frames):
     del resolved_env["data"]["path"]
     if resolved_env.get("voltage_basis") == "phase_to_neutral":
         del resolved_env["voltage_basis"]
+    if not resolved_env.get("components"):
+        resolved_env.pop("components", None)
     mapping = {
         name: core.dataset.group_for(name, core.config.data.load_groups)
         for name in core.circuit.loads

@@ -49,11 +49,14 @@ jobs:
           tests/test_packaging_contract.py
           tests/test_ci_workflows.py
           tests/test_windows_runtime.py
-          tests/test_powergrid_session.py
+          tests/test_grid_common_session.py
           tests/test_grid_measurements.py
           tests/test_smartds_source.py
           tests/test_scale_optimizations.py
-          tests/test_pricing_physics.py
+          tests/test_envs_architecture.py
+          tests/test_wind_component_physics.py
+          tests/test_wind_component_session.py
+          tests/test_der_vvc_wind_13bus.py
           tests/test_dsr_physics.py
           tests/test_district_physics.py
           tests/test_multi_session_snapshot.py

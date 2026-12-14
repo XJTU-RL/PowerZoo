@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import torch
 
-from envs.powergrid.scenario import COLUMNS, UNITS, VERSION
+from envs.grid_common.scenario import COLUMNS, UNITS, VERSION
 from utils.config_pipeline import ConfigLoader
 from utils.config_validation import ConfigError
 

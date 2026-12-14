@@ -1,6 +1,6 @@
 """VVC公共MARL入口，物理动作和数组适配不重复实现。"""
 
-from envs.powergrid.adapters import DeviceMARLAdapter
+from envs.grid_common.adapters import DeviceMARLAdapter
 from envs.vvc.vvc.env_register import make_base_env
 
 

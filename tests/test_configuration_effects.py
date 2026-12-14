@@ -46,15 +46,14 @@ def test_native_capacity_cannot_be_shadowed_by_task_config():
     "family,key",
     [
         ("vvc", "irrad_dss"),
-        ("smartgrid", "big2small"),
+        ("der_vvc", "big2small"),
         ("dsr", "use_action_mask"),
-        ("stackelberg", "tou_config"),
         ("district_dispatch", "connection_mode"),
     ],
 )
 def test_retired_no_op_fields_cannot_silently_enter_training(family, key):
     with pytest.raises(ConfigError, match=key):
-        ConfigLoader().load("sequential_ppo" if family == "stackelberg" else "happo", family, values={"env": {key: True}})
+        ConfigLoader().load("happo", family, values={"env": {key: True}})
 
 
 def test_unused_system_knobs_and_component_keys_are_rejected():
@@ -63,18 +62,12 @@ def test_unused_system_knobs_and_component_keys_are_rejected():
     system["devices"]["regulators"]["count"] = 900
     with pytest.raises(ConfigError, match="count"):
         loader._system_values(system, "vvc")
-    with pytest.raises(ConfigError, match="async_config"):
-        loader.load(
-            "sequential_ppo",
-            "stackelberg",
-            values={"env": {"async_config": {"consumer_delay": 5}}},
-        )
     with pytest.raises(ConfigError, match="sentivity_order"):
         loader.load("happo", "vvc", values={"algo": {"sentivity_order": True}})
 
 
 def test_config_preview_does_not_import_simulation_or_training_dependencies():
-    code = "from utils.config_pipeline import ConfigLoader; import sys; ConfigLoader().load('happo','smartgrid'); assert not {'numpy','pandas','dss','torch'} & set(sys.modules)"
+    code = "from utils.config_pipeline import ConfigLoader; import sys; ConfigLoader().load('happo','der_vvc'); assert not {'numpy','pandas','dss','torch'} & set(sys.modules)"
     subprocess.run(
         [sys.executable, "-c", code],
         cwd=ROOT,
@@ -84,17 +77,17 @@ def test_config_preview_does_not_import_simulation_or_training_dependencies():
     )
 
 
-def test_smartgrid_requires_a_consumer_for_lagrangian_penalty():
+def test_der_vvc_requires_a_consumer_for_lagrangian_penalty():
     with pytest.raises(ConfigError, match="use_cmdp"):
         ConfigLoader().load(
             "happo",
-            "smartgrid",
+            "der_vvc",
             values={"env": {"use_cmdp": False, "use_lagrangian_reward": True}},
         )
 
 
 def test_file_data_does_not_accept_inapplicable_generator_overrides():
-    from envs.smartgrid.base_env.env_config import DataConfig
+    from envs.der_vvc.base_env.env_config import DataConfig
 
     with pytest.raises(ValueError, match="合成数据"):
         DataConfig(source="files", path="manifest.json", noise=0.5)

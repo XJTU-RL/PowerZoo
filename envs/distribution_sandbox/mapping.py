@@ -2,7 +2,7 @@
 
 from math import isfinite
 
-from envs.powergrid.topology import is_closed, reachable_phases, source_nodes
+from envs.grid_common.topology import is_closed, reachable_phases, source_nodes
 
 
 def bus_id(terminal):

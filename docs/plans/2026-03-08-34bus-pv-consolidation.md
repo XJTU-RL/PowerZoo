@@ -1,12 +1,12 @@
 # 34Bus PV 变体合并与配置驱动化 Implementation Plan
 
-> 历史计划（2026-03-08）：已被 [统一配置架构提案](2026-03-16-unified-config-architecture.md) 纳入替代。当前 PV 方案选择与公共物理层以 [配置说明](../configuration.md) 和 [SmartGrid 运行设计](../smartgrid-data-runtime.md) 为准；下文保留原始计划，不作为执行清单。
+> 历史计划（2026-03-08）：已被 [统一配置架构提案](2026-03-16-unified-config-architecture.md) 纳入替代。当前 PV 方案选择与公共物理层以 [配置说明](../configuration.md) 和 [DerVVC 运行设计](../der-vvc-data-runtime.md) 为准；下文保留原始计划，不作为执行清单。
 
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** 将 4 个 34Bus PV 变体目录（44MB、90%+ 重复文件）合并为单一目录 + `pv_plans/` 配置驱动方案，实现通过 YAML 参数 `pv_plan` 切换 PV 方案。
 
-**Architecture:** 核心思路是"Python 动态注入"——`circuit.py` 根据 `pv_plan` 参数选择对应的 DSS 文件（`pv_plans/{plan}.dss`），替代当前硬编码的 `pv_systems_base.dss` 查找。配置链路：`smartgrid.yaml` → `unified_config_loader` → `env.py` → `Circuits.__init__()` → `_create_temp_compile_file()`。
+**Architecture:** 核心思路是"Python 动态注入"——`circuit.py` 根据 `pv_plan` 参数选择对应的 DSS 文件（`pv_plans/{plan}.dss`），替代当前硬编码的 `pv_systems_base.dss` 查找。配置链路：`der_vvc.yaml` → `unified_config_loader` → `env.py` → `Circuits.__init__()` → `_create_temp_compile_file()`。
 
 **Tech Stack:** Python 3.10+, OpenDSS (dss-python), YAML config, pytest
 
@@ -29,10 +29,10 @@
 
 | 文件 | 行号 | 变更内容 |
 |------|------|----------|
-| `envs/smartgrid/circuit_system/circuit.py` | L49-53, L182-248 | `__init__` 新增 `pv_plan` 参数；`_create_temp_compile_file()` 改用 `pv_plans/` |
-| `envs/smartgrid/base_env/env.py` | L248-253 | 传递 `pv_plan` 给 `Circuits` |
+| `envs/der_vvc/circuit_system/circuit.py` | L49-53, L182-248 | `__init__` 新增 `pv_plan` 参数；`_create_temp_compile_file()` 改用 `pv_plans/` |
+| `envs/der_vvc/base_env/env.py` | L248-253 | 传递 `pv_plan` 给 `Circuits` |
 | `utils/unified_config_loader.py` | L209-215 | 提取 `pv_plan` 到 `env_args` |
-| `configs/envs_cfgs/smartgrid.yaml` | L12 | 新增 `pv_plan` 字段 |
+| `configs/envs_cfgs/der_vvc.yaml` | L12 | 新增 `pv_plan` 字段 |
 | `configs/systems/34Bus_PV.yaml` | L4-8 | 统一为 `dss_folder: node_systems/34Bus_PV` |
 | `configs/systems/_registry.yaml` | 全文 | 删除独立变体条目，改为 `pv_plans` 子列表 |
 | `node_systems/34Bus_PV/pv_plans/` | 新目录 | 4 个 PV 方案 DSS 文件 |
@@ -70,7 +70,7 @@ Expected: 4 个 DSS 文件，`aggressive.dss` 最大（9 组 PV），`none.dss` 
 
 **Step 3: 更新 pv_systems_base.dss 为软链接（向后兼容）**
 
-保留 `pv_systems_base.dss` 作为默认方案（指向 `pv_plans/aggressive.dss`，因为当前 `smartgrid.yaml` 使用 Aggressive），确保未升级的代码路径不会崩溃。
+保留 `pv_systems_base.dss` 作为默认方案（指向 `pv_plans/aggressive.dss`，因为当前 `der_vvc.yaml` 使用 Aggressive），确保未升级的代码路径不会崩溃。
 
 ```bash
 cd node_systems/34Bus_PV
@@ -93,8 +93,8 @@ git commit -m "feat: create pv_plans/ directory with 4 PV scheme DSS files"
 ### Task 2: 修改 Circuits 类接受 pv_plan 参数
 
 **Files:**
-- Modify: `envs/smartgrid/circuit_system/circuit.py:49-53` (`__init__`)
-- Modify: `envs/smartgrid/circuit_system/circuit.py:182-248` (`_create_temp_compile_file`)
+- Modify: `envs/der_vvc/circuit_system/circuit.py:49-53` (`__init__`)
+- Modify: `envs/der_vvc/circuit_system/circuit.py:182-248` (`_create_temp_compile_file`)
 - Test: `tests/test_circuit_pv_plan.py`
 
 **Step 1: 写 failing test**
@@ -111,14 +111,14 @@ class TestCircuitPvPlan:
 
     def test_circuits_accepts_pv_plan_param(self):
         """Circuits.__init__ 应该接受 pv_plan 参数并存储为属性"""
-        from envs.smartgrid.circuit_system.circuit import Circuits
+        from envs.der_vvc.circuit_system.circuit import Circuits
         import inspect
         sig = inspect.signature(Circuits.__init__)
         assert 'pv_plan' in sig.parameters, "Circuits.__init__ 缺少 pv_plan 参数"
 
     def test_default_pv_plan_is_none(self):
         """pv_plan 参数默认值应为 None（向后兼容）"""
-        from envs.smartgrid.circuit_system.circuit import Circuits
+        from envs.der_vvc.circuit_system.circuit import Circuits
         import inspect
         sig = inspect.signature(Circuits.__init__)
         default = sig.parameters['pv_plan'].default
@@ -150,7 +150,7 @@ class TestCircuitPvPlan:
         os.chdir(str(dss_dir))
         try:
             # 直接调用 _create_temp_compile_file（不实际编译 DSS）
-            from envs.smartgrid.circuit_system.circuit import Circuits
+            from envs.der_vvc.circuit_system.circuit import Circuits
             # 创建一个不初始化 DSS 的 mock 实例
             c = object.__new__(Circuits)
             c.worker_idx = None
@@ -179,7 +179,7 @@ Expected: FAIL — `Circuits.__init__` 缺少 `pv_plan` 参数
 
 **Step 3: 修改 `Circuits.__init__` 新增 pv_plan 参数**
 
-在 `envs/smartgrid/circuit_system/circuit.py:49-53`：
+在 `envs/der_vvc/circuit_system/circuit.py:49-53`：
 
 ```python
 # 修改前：
@@ -205,7 +205,7 @@ self.pv_plan = pv_plan  # PV 方案名称（如 'aggressive'），None 时使用
 
 **Step 4: 修改 `_create_temp_compile_file` 使用 pv_plan**
 
-在 `envs/smartgrid/circuit_system/circuit.py:225-242`，替换 PV 加载逻辑：
+在 `envs/der_vvc/circuit_system/circuit.py:225-242`，替换 PV 加载逻辑：
 
 ```python
 # 修改前 (L225-242)：
@@ -271,7 +271,7 @@ Expected: 3 tests PASS
 **Step 6: Commit**
 
 ```bash
-git add envs/smartgrid/circuit_system/circuit.py tests/test_circuit_pv_plan.py
+git add envs/der_vvc/circuit_system/circuit.py tests/test_circuit_pv_plan.py
 git commit -m "feat: add pv_plan parameter to Circuits for config-driven PV scheme selection"
 ```
 
@@ -280,7 +280,7 @@ git commit -m "feat: add pv_plan parameter to Circuits for config-driven PV sche
 ### Task 3: 修改 env.py 传递 pv_plan 到 Circuits
 
 **Files:**
-- Modify: `envs/smartgrid/base_env/env.py:248-253`
+- Modify: `envs/der_vvc/base_env/env.py:248-253`
 - Test: `tests/test_circuit_pv_plan.py` (追加)
 
 **Step 1: 写 failing test**
@@ -292,10 +292,10 @@ class TestEnvPvPlanPassthrough:
     """测试 env.py 将 pv_plan 传递给 Circuits"""
 
     def test_env_info_accepts_pv_plan(self):
-        """SmartGridEnv 的 info dict 应该支持 pv_plan 键"""
+        """DerVVCEnv 的 info dict 应该支持 pv_plan 键"""
         # 验证 env.py 代码中有 pv_plan 的提取逻辑
         import ast
-        with open("envs/smartgrid/base_env/env.py", "r") as f:
+        with open("envs/der_vvc/base_env/env.py", "r") as f:
             source = f.read()
         assert "pv_plan" in source, "env.py 应包含 pv_plan 参数处理逻辑"
 ```
@@ -307,7 +307,7 @@ Expected: FAIL — `env.py` 中没有 `pv_plan`
 
 **Step 3: 修改 env.py**
 
-在 `envs/smartgrid/base_env/env.py` 中，找到 Circuits 实例化处（约 L248）：
+在 `envs/der_vvc/base_env/env.py` 中，找到 Circuits 实例化处（约 L248）：
 
 ```python
 # 修改前：
@@ -338,7 +338,7 @@ Expected: ALL PASS
 **Step 5: Commit**
 
 ```bash
-git add envs/smartgrid/base_env/env.py tests/test_circuit_pv_plan.py
+git add envs/der_vvc/base_env/env.py tests/test_circuit_pv_plan.py
 git commit -m "feat: pass pv_plan from env config through to Circuits constructor"
 ```
 
@@ -401,14 +401,14 @@ git commit -m "test: verify pv_plan passes through unified_config_loader"
 ### Task 5: 更新 YAML 配置文件
 
 **Files:**
-- Modify: `configs/envs_cfgs/smartgrid.yaml:12`
+- Modify: `configs/envs_cfgs/der_vvc.yaml:12`
 - Modify: `configs/systems/34Bus_PV.yaml`
 - Modify: `configs/systems/_registry.yaml`
 - Remove: `configs/systems/34Bus_PV_Aggressive.yaml`
 - Remove: `configs/systems/34Bus_PV_Conservative.yaml`
 - Remove: `configs/systems/34Bus_PV_Optimized.yaml`
 
-**Step 1: 修改 smartgrid.yaml 添加 pv_plan 字段**
+**Step 1: 修改 der_vvc.yaml 添加 pv_plan 字段**
 
 ```yaml
 # 修改前：
@@ -503,7 +503,7 @@ git rm configs/systems/34Bus_PV_Optimized.yaml
 **Step 6: Commit**
 
 ```bash
-git add configs/envs_cfgs/smartgrid.yaml configs/systems/34Bus_PV.yaml configs/systems/_registry.yaml
+git add configs/envs_cfgs/der_vvc.yaml configs/systems/34Bus_PV.yaml configs/systems/_registry.yaml
 git commit -m "feat: config-driven PV plan selection, remove redundant variant configs"
 ```
 
@@ -586,16 +586,16 @@ git commit -m "refactor: consolidate 34Bus PV data directories, archive old vari
 
 ---
 
-### Task 7: SmartGrid PV 专用配置文件更新
+### Task 7: DerVVC PV 专用配置文件更新
 
 **Files:**
-- Modify: `configs/envs_cfgs/smartgrid_pv_plans/` (如存在)
-- Modify: `configs/envs_cfgs/smartgrid.yaml` 注释
+- Modify: `configs/envs_cfgs/der_vvc_pv_plans/` (如存在)
+- Modify: `configs/envs_cfgs/der_vvc.yaml` 注释
 
-**Step 1: 检查是否存在 smartgrid_pv_plans 目录**
+**Step 1: 检查是否存在 der_vvc_pv_plans 目录**
 
 ```bash
-ls configs/envs_cfgs/smartgrid_pv_plans/ 2>/dev/null
+ls configs/envs_cfgs/der_vvc_pv_plans/ 2>/dev/null
 ```
 
 如果存在（之前的分析发现有 aggressive/conservative/optimized 子配置），需要更新这些文件的 `system_ref` 和添加 `pv_plan`。
@@ -611,8 +611,8 @@ ls configs/envs_cfgs/smartgrid_pv_plans/ 2>/dev/null
 **Step 3: Commit**
 
 ```bash
-git add configs/envs_cfgs/smartgrid_pv_plans/
-git commit -m "feat: update smartgrid PV variant configs to use pv_plan parameter"
+git add configs/envs_cfgs/der_vvc_pv_plans/
+git commit -m "feat: update der_vvc PV variant configs to use pv_plan parameter"
 ```
 
 ---
@@ -632,13 +632,13 @@ class TestPvPlanIntegration:
         """完整链路：YAML pv_plan → ConfigLoader → env_args → Circuits"""
         from utils.unified_config_loader import ConfigLoader
         loader = ConfigLoader()
-        config = loader.load('happo', 'smartgrid')
+        config = loader.load('happo', 'der_vvc')
 
         env_args = config.env_args
         # 验证 pv_plan 在 env_args 中
         assert 'pv_plan' in env_args, "env_args 应包含 pv_plan"
         assert env_args['pv_plan'] == 'aggressive', \
-            f"smartgrid.yaml 中配置的 pv_plan 应为 'aggressive'，实际: {env_args.get('pv_plan')}"
+            f"der_vvc.yaml 中配置的 pv_plan 应为 'aggressive'，实际: {env_args.get('pv_plan')}"
 
     def test_pv_plan_file_exists_for_all_plans(self):
         """所有注册的 PV 方案对应的 DSS 文件都必须存在"""
@@ -667,9 +667,9 @@ class TestPvPlanIntegration:
 Run: `cd /home/zhengxiaodong/exps/PowerZoo && python -m pytest tests/test_circuit_pv_plan.py -v --tb=short`
 Expected: ALL PASS
 
-**Step 3: Run existing SmartGrid tests (regression)**
+**Step 3: Run existing DerVVC tests (regression)**
 
-Run: `cd /home/zhengxiaodong/exps/PowerZoo && python -m pytest tests/envs/smartgrid/ -v --tb=short 2>&1 | tail -20`
+Run: `cd /home/zhengxiaodong/exps/PowerZoo && python -m pytest tests/envs/der_vvc/ -v --tb=short 2>&1 | tail -20`
 Expected: 无回归
 
 **Step 4: Commit**
@@ -730,7 +730,7 @@ git commit -m "chore: cleanup backup files after 34Bus PV consolidation"
 |------|----------|
 | 旧代码引用 `34Bus_PV_Aggressive` 等名称 | `pv_systems_base.dss` 软链接保持向后兼容 |
 | sinterval 统一导致仿真结果变化 | 先比较两种 sinterval 的仿真结果差异 |
-| 其他环境（VVC/Stackelberg/DSR）的 circuit.py | 仅影响 SmartGrid 的 `circuit.py`，其他环境独立 |
+| 其他环境（VVC/Stackelberg/DSR）的 circuit.py | 仅影响 DerVVC 的 `circuit.py`，其他环境独立 |
 | worker 数据目录数量不一致 | Task 6 中明确对齐步骤 |
 | `_archived/` 目录忘记加入 `.gitignore` | Task 6 Step 6 中明确处理 |
 

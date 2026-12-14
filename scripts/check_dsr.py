@@ -127,7 +127,7 @@ def check_training(profile, output, cuda):
     import numpy as np
     import torch
     from scripts.check_vvc import run_logged
-    from envs.powergrid.checkpoint import load_checkpoint
+    from envs.grid_common.checkpoint import load_checkpoint
     from envs.dsr.render.engine.episode_runner import DSREpisodeRunner
 
     began = time.time_ns()
@@ -211,7 +211,7 @@ def check_training(profile, output, cuda):
     from utils.config_pipeline import ConfigLoader
     from utils.envs_tools import make_power_env
     from utils.centralized_cli import load_model
-    from envs.powergrid.adapters import CentralizedAdapter
+    from envs.grid_common.adapters import CentralizedAdapter
 
     cfg = ConfigLoader().load(experiment=model.with_suffix(".environment.yaml"))
     env = CentralizedAdapter(
@@ -238,7 +238,7 @@ def main():
     p.add_argument("--train", action="store_true")
     p.add_argument("--require-cuda", action="store_true")
     args = p.parse_args()
-    from scripts.check_smartgrid import check_spawn
+    from scripts.check_der_vvc import check_spawn
 
     root = ROOT / "results/validation/dsr"
     root.mkdir(parents=True, exist_ok=True)

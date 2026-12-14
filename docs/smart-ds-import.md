@@ -55,7 +55,7 @@
 变体存在，base_timeseries 行的 Number of PVs=0 与实测一致）。**以编译清单
 为准**的原则下无冲突。
 
-## 3. 忠实时序（`envs/powergrid/smartds_timeseries.py`）
+## 3. 忠实时序（`envs/grid_common/smartds_timeseries.py`）
 
 - **数据语义（已实测闭环验证）**：负荷 pu 曲线（35040 点单列）= 负荷对象
   年峰值归一，`Loads.dss` 的 kW 即该对象年峰值；PV 曲线单位 **kW/m²**
@@ -116,7 +116,7 @@
 - **可用功率探测副作用核查**：子集探测恢复设定且不触碰未列入设备；探测只
   调 SolveSnap（不推进时间/能量，`FinishTimeStep` 仍每区间恰一次，既有锁定
   测试不变）；探测后补解使量测栅栏立即可读。
-- SMART-DS 系统注册守卫：非 34Bus_PV 系统在 SmartGrid 家族下必须显式
+- SMART-DS 系统注册守卫：非 34Bus_PV 系统在 DerVVC 家族下必须显式
   `pv_plan: none`（防止家族预设把 34Bus 的 PV overlay 静默叠加到外部模型）。
 
 ## 5. 24 小时基线（p4udt4，2017-01-01，96×15min，四模式）
@@ -174,8 +174,8 @@ native/fixed 的 PV 实际发电一致（1480.6），同样源于 §5.1 的引�
   文件清单下载补丁/未命中拒绝/篡改检出；真实 p4udt4 2 项：清单+时序+夜间
   可用 0+午间可用>0、三态端到端（rl 停用 InvControl 引擎侧生效、fixed 不
   写 PV 且奖励有限））。
-- 既有回归（本任务改动的回归保护）：test_powergrid_session、
-  test_smartgrid_physics、test_smartgrid_dataset_runtime、
+- 既有回归（本任务改动的回归保护）：test_grid_common_session、
+  test_der_vvc_physics、test_der_vvc_dataset_runtime、
   test_observation_projection、test_vvc_physics、test_envs、
   test_configuration_contract/config_pipeline/unified_config、
   test_large_systems（8500/9500）、test_external_cases（任务 1）全过——
@@ -199,12 +199,12 @@ native/fixed 的 PV 实际发电一致（1480.6），同样源于 §5.1 的引�
 | `utils/external_cases.py` | 新增 FileSetCase/FilePatch/CaseEntry、文件清单下载校验、S3 listing；两算例登记 |
 | `scripts/download_external_case.py` | 文件清单下载 + `--discover` 清单发现 |
 | `configs/external/smart_ds_{sfo_p4udt4,gso_rdt1534}_files.json` | 提交仓库的逐文件 SHA-256 清单 |
-| `envs/powergrid/case_inventory.py` | 依赖闭包扩展 LoadShape `file=` 数据依赖（kind=datafile） |
-| `envs/powergrid/smartds_timeseries.py` | 新增：SMART-DS 忠实时序接口（逐负荷 P/Q、逐 PV 辐照/温度、中心抽头口径、单位/时间基准记录） |
-| `envs/powergrid/session.py` | set_pv_conditions 逐 PV 映射；available_pv_power 子集探测+快照恢复+补解透明化；LoadMult 栅栏；read_state 拒绝原因细化 |
-| `envs/powergrid/devices.py` | invcontrol_bindings（前缀剥离）；pv_command_request 共享动作映射 |
-| `envs/powergrid/control_env.py` | PV 三态控制权 + q_only + 接管名单 + InvControl 守卫（legacy 零回归）；manifest pv_control 段 |
-| `envs/smartgrid/base_env/{env_config,runtime_env,env_register}.py` | 三态参数透传与校验；非 34Bus_PV 系统 pv_plan 守卫 |
+| `envs/grid_common/case_inventory.py` | 依赖闭包扩展 LoadShape `file=` 数据依赖（kind=datafile） |
+| `envs/grid_common/smartds_timeseries.py` | 新增：SMART-DS 忠实时序接口（逐负荷 P/Q、逐 PV 辐照/温度、中心抽头口径、单位/时间基准记录） |
+| `envs/grid_common/session.py` | set_pv_conditions 逐 PV 映射；available_pv_power 子集探测+快照恢复+补解透明化；LoadMult 栅栏；read_state 拒绝原因细化 |
+| `envs/grid_common/devices.py` | invcontrol_bindings（前缀剥离）；pv_command_request 共享动作映射 |
+| `envs/grid_common/control_env.py` | PV 三态控制权 + q_only + 接管名单 + InvControl 守卫（legacy 零回归）；manifest pv_control 段 |
+| `envs/der_vvc/base_env/{env_config,runtime_env,env_register}.py` | 三态参数透传与校验；非 34Bus_PV 系统 pv_plan 守卫 |
 | `configs/systems/SMARTDS_P4UDT4.yaml`、`_registry.yaml` | 系统登记（布局根 + 馈线相对入口） |
 | `scripts/check_smartds.py` | 24h 四模式基线 |
 | `tests/test_smartds_import.py` | 合成+真实测试 |

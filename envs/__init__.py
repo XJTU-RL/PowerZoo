@@ -9,7 +9,7 @@ def __getattr__(name):
     if name != "LOGGER_REGISTRY":
         raise AttributeError(name)
     from envs.vvc.vvc_logger import VVCLogger
-    from envs.smartgrid.logging.smartgrid_logger import SmartGridLogger
+    from envs.der_vvc.logging.der_vvc_logger import DerVVCLogger
     from envs.dsr.dsr_logger import DSRLogger
     from envs.district_dispatch.district_dispatch_logger import DistrictDispatchLogger
     from envs.lfc.lfc_logger import LFCLogger
@@ -17,7 +17,7 @@ def __getattr__(name):
     registry = {
         "vvc": VVCLogger,
         "powerzoo": VVCLogger,
-        "smartgrid": SmartGridLogger,
+        "der_vvc": DerVVCLogger,
         "dsr": DSRLogger,
         "district_dispatch": DistrictDispatchLogger,
         "lfc": LFCLogger,

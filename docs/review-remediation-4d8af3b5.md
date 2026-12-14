@@ -43,7 +43,7 @@
 
 ## 2. P1：PV 探测恢复漏掉模型原生 constant-Q 模式
 
-位置：`envs/powergrid/session.py:326–372`。
+位置：`envs/grid_common/session.py:326–372`。
 
 - 根因：仅通过 `session.apply` 写过 Q 的设备进入 `_pv_explicit_q`；DSS 模型
   本身以 `kvar=10` 定义的设备被误判为 fixed-pf，恢复时写 pf 丢掉恒无功模式。
@@ -59,8 +59,8 @@
 
 ## 3. P2：按天留出缺少不相交门禁
 
-位置：`envs/powergrid/smartds_timeseries.py:278–282`，
-`envs/powergrid/control_env.py:49–54`，`utils/envs_tools.py:80–85`。
+位置：`envs/grid_common/smartds_timeseries.py:278–282`，
+`envs/grid_common/control_env.py:49–54`，`utils/envs_tools.py:80–85`。
 
 - 根因：仅复制列表、检查选中 split 非空，未验证两集合不相交。
 - 修复：日号必须是0..364整数（排除bool）、各列表无重复、训练与验证不相交；
@@ -73,7 +73,7 @@
 
 ## 4. P2：未采集支路数据仍记录过载数0
 
-位置：`envs/powergrid/control_env.py:808–817`，
+位置：`envs/grid_common/control_env.py:808–817`，
 `scripts/check_smartds.py:110–112`；检查 `scripts/benchmark_scale.py` 的输出契约。
 
 - 修复：明确区分未采集、已采集但无额定值、已采集且无过载。未采集时最大值和
@@ -86,7 +86,7 @@
 
 ## 5. P2：性能读取分段仍重复计时
 
-位置：`envs/powergrid/session.py:532–534,595–597,659`，
+位置：`envs/grid_common/session.py:532–534,595–597,659`，
 `scripts/benchmark_scale.py:171–197`。
 
 - 根因：read_state 父计时包含 branch_state，基准将父子再相加，负余量钳零。
@@ -115,8 +115,8 @@
 ## 7. P2：真实时序未统一进入训练数据冻结记录
 
 位置：`utils/training_setup.py:35–41`，
-`envs/powergrid/control_env.py:30–48`，
-`envs/powergrid/smartds_timeseries.py:286–297`。
+`envs/grid_common/control_env.py:30–48`，
+`envs/grid_common/smartds_timeseries.py:286–297`。
 
 - 根因：prepare_run仍冻结合成ScenarioDataset，而worker改用SMART-DS真实数据；
   真实dataset哈希仅含路径/master/日期/步数，未绑定实际曲线内容与外部清单。
@@ -137,7 +137,7 @@
 ```bash
 python -m pytest tests/test_real_timeseries.py tests/test_smartds_import.py \
   tests/test_external_cases.py tests/test_local_observation.py \
-  tests/test_scale_optimizations.py tests/test_powergrid_session.py \
+  tests/test_scale_optimizations.py tests/test_grid_common_session.py \
   tests/test_divergence_semantics.py -o addopts="" -q -rs
 python -m pip check
 python scripts/check_runtime.py --train

@@ -21,8 +21,7 @@ def build_models_tab() -> gr.Tab:
 		with gr.Row():
 			env_filter = gr.Dropdown(
 				label=t("label_env_filter"),
-				choices=["All", "vvc", "smartgrid", "stackelberg_13bus", "stackelberg_34bus",
-						"stackelberg_123bus", "dsr", "dsr_13bus", "dsr_8500node"],
+				choices=["All", "vvc", "der_vvc", "dsr", "dsr_13bus", "dsr_8500node"],
 				value="All",
 				scale=2,
 			)

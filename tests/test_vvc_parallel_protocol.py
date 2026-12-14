@@ -4,7 +4,7 @@ import gymnasium
 import numpy as np
 import pytest
 
-from envs.powergrid.adapters import DeviceMARLAdapter
+from envs.grid_common.adapters import DeviceMARLAdapter
 from envs.vvc.parallel_adapter import VVCParallelAdapter
 
 

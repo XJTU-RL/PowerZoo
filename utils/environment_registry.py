@@ -14,10 +14,6 @@ class EnvironmentSpec:
     interaction: str = "synchronous"
 
     def create(self, config, rank):
-        if self.interaction == "sequential":
-            raise ValueError(
-                "顺序任务须使用sequential_ppo阶段采样，不能创建同步MARL worker"
-            )
         # interaction == "centralized"：可构造（集中控制入口消费），
         # 但不提供同步 MARL worker（_vector_env 显式拦截）。
         wrapper = getattr(import_module(self.wrapper_module), self.wrapper_class)
@@ -28,21 +24,14 @@ ENVIRONMENTS = {
     "vvc": EnvironmentSpec(
         "envs.vvc.vvc.vvc_config", "VVCConfig", "envs.vvc.vvc_env", "VVCEnv"
     ),
-    "smartgrid": EnvironmentSpec(
-        "envs.smartgrid.base_env.env_config",
-        "SmartGridConfig",
-        "envs.smartgrid.base_env.marl_adapter",
+    "der_vvc": EnvironmentSpec(
+        "envs.der_vvc.base_env.env_config",
+        "DerVVCConfig",
+        "envs.der_vvc.base_env.marl_adapter",
         "VVCEnv",
     ),
     "dsr": EnvironmentSpec(
         "envs.dsr.core.config", "DSRConfig", "envs.dsr.dsr_env", "DSREnv"
-    ),
-    "stackelberg": EnvironmentSpec(
-        "envs.stackelberg.stackelberg_config",
-        "StackelbergConfig",
-        "envs.stackelberg.pricing_env",
-        "SequentialPricingEnv",
-        interaction="sequential",
     ),
     "district_dispatch": EnvironmentSpec(
         "envs.district_dispatch.core.config",

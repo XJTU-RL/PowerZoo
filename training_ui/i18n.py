@@ -31,8 +31,7 @@ _TEXTS: dict[str, dict[str, str]] = {
 	# Tab labels (top-level)
 	# =====================================================================
 	"tab_vvc": {"en": "VVC", "zh": "VVC"},
-	"tab_smartgrid": {"en": "SmartGrid", "zh": "智能电网"},
-	"tab_stackelberg": {"en": "Stackelberg", "zh": "Stackelberg博弈"},
+	"tab_der_vvc": {"en": "DerVVC", "zh": "DER调压"},
 	"tab_dsr": {"en": "DSR", "zh": "DSR故障恢复"},
 	"tab_monitor": {"en": "Monitor", "zh": "训练监控"},
 	"tab_models": {"en": "Models", "zh": "模型管理"},
@@ -150,10 +149,10 @@ _TEXTS: dict[str, dict[str, str]] = {
 	"label_log_save_interval": {"en": "Log Save Interval", "zh": "日志保存间隔"},
 
 	# =====================================================================
-	# SmartGrid tab (smartgrid_tab.py)
+	# DerVVC tab (der_vvc_tab.py)
 	# =====================================================================
-	"smartgrid_accordion_settings": {"en": "SmartGrid Environment Settings", "zh": "智能电网环境设置"},
-	"info_smartgrid_episode": {
+	"der_vvc_accordion_settings": {"en": "DerVVC Environment Settings", "zh": "智能电网环境设置"},
+	"info_der_vvc_episode": {
 		"en": "Maximum steps per episode (360 = 15min resolution over 24h)",
 		"zh": "每回合最大步数（360 = 24小时内15分钟分辨率）",
 	},
@@ -184,14 +183,6 @@ _TEXTS: dict[str, dict[str, str]] = {
 		"zh": "启用 LLM 增强的观测和动作解释",
 	},
 
-	# =====================================================================
-	# Stackelberg tab (stackelberg_tab.py)
-	# =====================================================================
-	"label_stackelberg_variant": {"en": "Stackelberg Variant", "zh": "Stackelberg 变体"},
-	"info_stackelberg_variant": {
-		"en": "Selects the IEEE bus system and default agent count",
-		"zh": "选择 IEEE 母线系统和默认智能体数量",
-	},
 	"accordion_agent_config": {"en": "Agent Configuration", "zh": "智能体配置"},
 	"label_n_consumer_agents": {"en": "Number of Consumer Agents", "zh": "消费者智能体数量"},
 	"label_max_episode_steps": {"en": "Max Episode Steps", "zh": "最大回合步数"},

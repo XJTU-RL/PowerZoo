@@ -10,10 +10,10 @@ import numpy as np
 
 from envs.dsr.core.config import DSRConfig
 from envs.dsr.core.scenario import RestorationDataset
-from envs.powergrid.adapters import parse_actions
-from envs.powergrid.measurements import summarize_branch_stats
-from envs.powergrid.session import DSSSession
-from envs.powergrid.topology import (
+from envs.grid_common.adapters import parse_actions
+from envs.grid_common.measurements import summarize_branch_stats
+from envs.grid_common.session import DSSSession
+from envs.grid_common.topology import (
     energized_phases,
     graph_from_branches,
     reachable_phases,

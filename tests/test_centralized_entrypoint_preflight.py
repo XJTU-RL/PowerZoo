@@ -240,7 +240,7 @@ def test_native_checks_before_central_adapter_and_cleans_failed_wrapper(
     assert calls == ["layout", "close"]
 
 
-@pytest.mark.parametrize("family", ["smartgrid", "district_dispatch", "vvc"])
+@pytest.mark.parametrize("family", ["der_vvc", "district_dispatch", "vvc"])
 def test_unprofiled_family_or_wrapper_without_layout_preserves_legacy_factory(
     family, monkeypatch
 ):

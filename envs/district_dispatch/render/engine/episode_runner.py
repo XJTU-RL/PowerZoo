@@ -1,6 +1,6 @@
 """区域回放复用正式任务、局部actor观测及原生快照。"""
 
-from envs.powergrid.episode_runner import DeviceEpisodeRunner
+from envs.grid_common.episode_runner import DeviceEpisodeRunner
 from envs.render_common.engine.base_episode_runner import EpisodeData
 from envs.district_dispatch.core.config import DistrictDispatchConfig
 from envs.district_dispatch.core.dispatch_core import DistrictDispatchCore

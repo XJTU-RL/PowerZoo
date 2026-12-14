@@ -32,7 +32,7 @@
 
 ## 已实现的边界
 
-P1首先建立三个主要物理模块：`envs/powergrid/session.py` 管理context、复制模型、时钟、求解与量测；
+P1首先建立三个主要物理模块：`envs/grid_common/session.py` 管理context、复制模型、时钟、求解与量测；
 `devices.py`负责实际原生设备发现、物理指令及能力限幅；`state.py`声明有单位的状态。
 P2在第二个实际任务接入后提取共享场景、设备运行流程、动作适配、观测清单和回放模块；
 不引入通用插件框架。
@@ -66,8 +66,8 @@ SmartGrid只选择模型/数据、转换动作、组织观测与奖励；其他�
 ```powershell
 python -m pip check
 python scripts/check_runtime.py --train --require-cuda
-python scripts/check_smartgrid.py --train --require-cuda
-python scripts/check_smartgrid.py --config configs/experiments/smartgrid_svg_smoke.yaml --output results/validation/smartgrid_svg --train --require-cuda
+python scripts/check_der_vvc.py --train --require-cuda
+python scripts/check_der_vvc.py --config configs/experiments/der_vvc_svg_smoke.yaml --output results/validation/der_vvc_svg --train --require-cuda
 ```
 
 | 检查 | 实测证据 |
@@ -86,7 +86,7 @@ python scripts/check_smartgrid.py --config configs/experiments/smartgrid_svg_smo
 | checkpoint | 两算例分别检查88/92个有限参数文件；普通/SVG新训练19/20个actor分别实际恢复、回放24步 |
 | 回归 | 配置/入口/数据/原生物理/Windows/SmartGrid活动测试整组262项通过、无跳过（包括原生收尾失败后的状态失效） |
 
-完整结果在 `results/validation/{smartgrid,smartgrid_svg}/report.json`，日志在
+完整结果在 `results/validation/{der_vvc,der_vvc_svg}/report.json`，日志在
 `results/validation/physics_refactor/`，这些运行输出不提交Git。固定/原生控制输出网损kWh、
 主网交换kWh、PV kWh、累计相电压越限分钟、最大支路负载率、守恒残差和最终SOC。
 这些是可运行性和物理一致性检查，不是算法收敛或全部场景可行性的证明。
@@ -197,7 +197,7 @@ P4提交为9af37fbf。之后完成的顺序定价与全局收尾见下；旧Stac
 
 | 原始问题 | 当前可复现的保护与证据 |
 | --- | --- |
-| PV动作仅改Python变量 | test_powergrid_session的原生PV功率/能力、test_smartgrid_physics半可用功率与SVG响应 |
+| PV动作仅改Python变量 | test_grid_common_session的原生PV功率/能力、test_der_vvc_physics半可用功率与SVG响应 |
 | Storage时间/SOC冻结或重复推进 | 原生Storage功率/效率/边界/dt/reset/零时间求解，finish失败不发布量测 |
 | 价格/碳价被归一化抵消 | District固定物理动作下真实元金额比例、900/3600秒积分、进出口账本 |
 | Enabled被当作恢复供电 | DSR断源、缺相、过载与实际交付/合格服务分离，永久故障不可重合 |

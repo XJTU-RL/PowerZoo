@@ -20,9 +20,9 @@
 
 | 架构层 | 仓库路径 | 职责与边界 |
 | :--- | :--- | :--- |
-| **物理仿真底座** | `envs/powergrid/`、`node_systems/` | OpenDSS 会话封装（`DSSSession`）、电路静态模型、依赖闭包与 SHA-256 校验；运行期不得改写受版本控制的原始 DSS 文件。 |
+| **物理仿真底座** | `envs/grid_common/`、`node_systems/` | OpenDSS 会话封装（`DSSSession`）、电路静态模型、依赖闭包与 SHA-256 校验；运行期不得改写受版本控制的原始 DSS 文件。 |
 | **场景与配置层** | `scenarios/`、`configs/`、`utils/config_pipeline.py`、`utils/config_validation.py` | 叠加层（overlay）、数据契约、统一配置加载、覆盖优先级、未知字段拦截与最终配置快照。 |
-| **任务环境与协议层** | `envs/<family>/`、`utils/environment_registry.py`、`envs/vvc/parallel_adapter.py` | VVC、SmartGrid、DSR、District Dispatch、Stackelberg、LFC 等任务环境及 Gymnasium / PettingZoo Parallel 适配器。 |
+| **任务环境与协议层** | `envs/<family>/`、`utils/environment_registry.py`、`envs/vvc/parallel_adapter.py` | VVC、DerVVC、DSR、District Dispatch、Stackelberg、LFC 等任务环境及 Gymnasium / PettingZoo Parallel 适配器。 |
 | **算法与训练入口** | `algorithms/`、`runners/`、`scripts/train.py`、`scripts/train_centralized.py`、`utils/train_cli.py` | 公共 MARL 入口与集中控制入口、能力预检（preflight）、策略更新、checkpoint 保存与重载回放。 |
 | **验收与诊断层** | `scripts/check_*.py`、`scripts/benchmark_scale.py`、`tests/` | 运行时自检、物理一致性对照、性能剖析与自动化回归测试。 |
 
@@ -38,7 +38,7 @@
 3. 在 `configs/envs_cfgs/` 与 `configs/experiments/` 组合最小实验配置，不把特定算例的细节写进 `scripts/train.py`。
 
 ### 3.2 新增任务环境或外部接口（Wrapper 优先）
-1. 新任务优先组合 `envs/powergrid/session.py`（`DSSSession`）与 `DeviceControlEnv`，不强行继承某一特定任务的奖励设计。
+1. 新任务优先组合 `envs/grid_common/session.py`（`DSSSession`）与 `DeviceControlEnv`，不强行继承某一特定任务的奖励设计。
 2. 在 `utils/environment_registry.py` 登记配置 dataclass、包装器与交互类型（同步协作 vs 顺序非合作）。
 3. 新增外部框架接口（如 PettingZoo Parallel、Gymnasium 单智能体封装）必须通过**同初态、同动作序列的物理一致性对照**，确认适配器不改变节点电压、设备出力与终止语义。
 

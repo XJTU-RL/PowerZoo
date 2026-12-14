@@ -29,7 +29,7 @@ sys.path.insert(0, str(ROOT))
 
 CASE_PRESETS = {
     "34Bus_PV": {
-        "family": "smartgrid",
+        "family": "der_vvc",
         "system_ref": "34Bus_PV",
         "values": {"env": {"max_episode_steps": 200}},
     },
@@ -59,7 +59,7 @@ CASE_PRESETS = {
         "values": {"env": {"observation_neighborhood": 2}},
     },
     "SMARTDS_P4UDT4": {
-        "family": "smartgrid",
+        "family": "der_vvc",
         "system_ref": "SMARTDS_P4UDT4",
         "values": {
             "env": {
@@ -72,7 +72,7 @@ CASE_PRESETS = {
         },
     },
     "SMARTDS_RDT1534": {
-        "family": "smartgrid",
+        "family": "der_vvc",
         "system_ref": "SMARTDS_RDT1534",
         "values": {
             "env": {

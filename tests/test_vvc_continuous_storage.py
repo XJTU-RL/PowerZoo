@@ -25,7 +25,7 @@ def test_smoke_presets_use_the_standard_config_loader():
 
 @pytest.fixture
 def train_manifest(tmp_path):
-    from envs.powergrid.scenario import COLUMNS, UNITS, VERSION
+    from envs.grid_common.scenario import COLUMNS, UNITS, VERSION
 
     profile = tmp_path / "train.csv"
     profile.write_text(
@@ -194,7 +194,7 @@ def test_legacy_ma_warmup_still_delegates_discrete_masks(monkeypatch):
     from runners.off_policy_ma_runner import OffPolicyMARunner
 
     runner = object.__new__(OffPolicyMARunner)
-    runner.args = {"env": "smartgrid"}
+    runner.args = {"env": "der_vvc"}
     runner.env_args = {}
     masks = np.array([[[0, 1]]])
 

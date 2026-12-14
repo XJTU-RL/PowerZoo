@@ -1,6 +1,6 @@
 """恢复任务的实际服务能量、物理越限与操作计量。"""
 
-from envs.powergrid.operational_logger import OperationalLogger
+from envs.grid_common.operational_logger import OperationalLogger
 
 
 class DSRLogger(OperationalLogger):

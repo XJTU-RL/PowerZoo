@@ -111,12 +111,12 @@ def skip_if_no_opendss():
 
 
 # ==============================================================================
-# SmartGrid-specific fixtures
+# DerVVC-specific fixtures
 # ==============================================================================
 
 @pytest.fixture
-def smartgrid_config(node_systems_dir: Path) -> Dict[str, Any]:
-	"""Return configuration for SmartGrid environment."""
+def der_vvc_config(node_systems_dir: Path) -> Dict[str, Any]:
+	"""Return configuration for DerVVC environment."""
 	system_34bus = node_systems_dir / "34Bus_PV_Aggressive"
 
 	config = {
@@ -197,7 +197,7 @@ def pytest_configure(config):
 		"markers", "vvc: VVC environment tests"
 	)
 	config.addinivalue_line(
-		"markers", "smartgrid: SmartGrid environment tests"
+		"markers", "der_vvc: DerVVC environment tests"
 	)
 	config.addinivalue_line(
 		"markers", "requires_opendss: Requires OpenDSS installation"
@@ -215,8 +215,8 @@ def pytest_collection_modifyitems(config, items):
 	"""Modify test collection to add markers automatically."""
 	for item in items:
 		# Add markers based on test path
-		if "smartgrid" in str(item.fspath):
-			item.add_marker(pytest.mark.smartgrid)
+		if "der_vvc" in str(item.fspath):
+			item.add_marker(pytest.mark.der_vvc)
 		elif "vvc" in str(item.fspath):
 			item.add_marker(pytest.mark.vvc)
 

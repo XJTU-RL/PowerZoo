@@ -188,7 +188,7 @@ profile_inputs:
   classic_synthetic:
     load_base: OpenDSS Load kW and kvar
     pv_base: No PV devices in these two scenarios.
-    generator: envs/powergrid/scenario.py
+    generator: envs/grid_common/scenario.py
     mapping: DataConfig.load_groups or deterministic DSS load-name grouping.
     splits:
       train: policy fitting

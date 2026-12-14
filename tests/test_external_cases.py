@@ -20,7 +20,7 @@ from utils.external_cases import (
     locate,
     verify,
 )
-from envs.powergrid.case_inventory import (
+from envs.grid_common.case_inventory import (
     compare,
     dependency_closure,
     inventory,
@@ -192,7 +192,7 @@ def test_inventory_refuses_unsolved_voltage_section(tiny_model):
 
 def test_session_loads_model_with_disabled_elements(tiny_model):
     """含编译期停用元件的模型必须能被 DSSSession 加载并原生控制求解。"""
-    from envs.powergrid.session import DSSSession, _derived_node_order
+    from envs.grid_common.session import DSSSession, _derived_node_order
 
     session = DSSSession(tiny_model, "master.dss")
     try:
@@ -212,7 +212,7 @@ def test_session_loads_model_with_disabled_elements(tiny_model):
 
 def test_engine_vs_session_comparison_matches(tiny_model):
     """A2（引擎对齐会话设置）与 B（DSSSession）对照必须逐点一致。"""
-    from envs.powergrid.session import DSSSession
+    from envs.grid_common.session import DSSSession
 
     ctx = _compile(tiny_model)
     solution = ctx.ActiveCircuit.Solution
@@ -394,7 +394,7 @@ def test_uk_case_verifies_and_inventories():
 def test_uk_engine_vs_session_baseline_matches():
     """UK 算例 A2（引擎对齐会话设置）vs B（DSSSession 原生控制）必须一致。"""
     from dss import DSS
-    from envs.powergrid.session import DSSSession
+    from envs.grid_common.session import DSSSession
 
     model = locate("uk_mvlv_hv_ug")
     master = model / "master_mvlv.dss"

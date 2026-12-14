@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from envs.powergrid.session import DSSSession
+from envs.grid_common.session import DSSSession
 
 from .profile_store import DayProfile, ProfileStore
 from .physics import (

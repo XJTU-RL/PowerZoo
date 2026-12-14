@@ -115,7 +115,7 @@ def test_regional_actor_and_global_critic_observations(core):
     from envs.district_dispatch.district_dispatch_env import DistrictDispatchEnv
 
     wrapper = DistrictDispatchEnv.__new__(DistrictDispatchEnv)
-    from envs.powergrid.adapters import DeviceMARLAdapter
+    from envs.grid_common.adapters import DeviceMARLAdapter
 
     DeviceMARLAdapter.__init__(wrapper, core)
     obs, share, _ = wrapper.reset()
@@ -184,7 +184,7 @@ def test_native_source_zero_index_is_valid(core):
 
 
 def test_centralized_and_regional_actions_produce_same_physics(core):
-    from envs.powergrid.adapters import CentralizedAdapter
+    from envs.grid_common.adapters import CentralizedAdapter
 
     other = DistrictDispatchCore(configuration())
     central = CentralizedAdapter(other)
@@ -219,7 +219,7 @@ def test_region_membership_is_bound_into_checkpoint_schema(core):
 
 
 def test_regional_manual_labels_and_replay_project_real_actor_spaces(core):
-    from envs.powergrid.manual_override import DeviceManualOverride
+    from envs.grid_common.manual_override import DeviceManualOverride
     from envs.district_dispatch.render.engine.episode_runner import EpisodeRunner
 
     manual = DeviceManualOverride(core)

@@ -30,7 +30,7 @@ ConfigLoader.load 解析 configs/experiments/vvc_13bus_smoke.yaml，经 configs/
 - simulation.py 持有受限输入、时间和 SOC 历史。每次从隔离会话 reset 后重建确定工况，所有可变输入全量写入。预览仅 solve；单步执行 begin_interval → apply → solve → finish_interval 一次，再以新时刻和新 SOC 重新限幅求解当前帧。区间实交另存。失败不提交版本或历史，撤销重算前一状态。只允许静态手动控制。负荷按铭牌 P、Q 同比例 0–2 倍（展示实验范围，全网设置覆盖各台），储能正放负充，服从 devices.prepare 的能量限幅。浏览器不能发送 DSS 文本或路径。
 - mapping.py 编译清单与同帧采集。静态描述含模型指纹、坐标、端子、相序、额定值、关联、控制范围。动态帧只调用一次完整 read_state，复用 GridState 的分相电压、支路、总损耗、注入和 SOC。补读同解缺少的导体和端口、档位、电容状态，线间电压复用 session 的相量差。原生属性按需按键读取，读取后下次操作必重编译。端口 P/Q 为流入正，设备发出和主网进口为正，负荷指令为消耗正，电流 A，功率 kW/kvar，电压相对中性点 pu，线间 pu 以 √3 倍相基准归一。有效零保留，缺测为 null，无法求解的整帧拒绝发布。
 - web/ 是浏览器原生 ES 模块。固定正交轴测相机投影程序化三维顶点，Canvas 2D 按深度绘制可见面与软阴影，分离缓存背景与动态层。固定视角便于对齐文字、引线和点击区域，避免 WebGL 驱动与额外依赖。坐标取 DSS 加载的 IEEE13Node_BusXY.csv，保留原值，等序拉开短跨距，缺坐标从邻接位置确定性补齐。装饰不参与计算。
-- 保留 render_common 和 VVC / SmartGrid 的 Gradio、Plotly 入口及旧设计的录制分析边界。DeviceManualOverride 使用训练动作空间，DeviceEpisodeRunner 绑定环境和策略，assemble_snapshot 额外读状态且不能恢复全部负荷、相量。multi_session 快照未覆盖通用 Generator、所有控制队列与开断。独立沙盘只共享会话、拓扑、量测和设备规则，不改模型绑定、奖励或 checkpoint。
+- 保留 render_common 和 VVC / DerVVC 的 Gradio、Plotly 入口及旧设计的录制分析边界。DeviceManualOverride 使用训练动作空间，DeviceEpisodeRunner 绑定环境和策略，assemble_snapshot 额外读状态且不能恢复全部负荷、相量。multi_session 快照未覆盖通用 Generator、所有控制队列与开断。独立沙盘只共享会话、拓扑、量测和设备规则，不改模型绑定、奖励或 checkpoint。
 
 ## 三、浏览与验证
 

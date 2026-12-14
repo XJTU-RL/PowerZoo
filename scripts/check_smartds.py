@@ -8,7 +8,7 @@
 - rl_q_only：接管全部 PV，有功=当步可用功率，无功命令 +0.5（示例固定策略）。
 - rl_pq：接管全部 PV，有功分数 0.75、无功命令 -0.3（示例固定策略）。
 
-RL 两模式的动作构造与训练环境共用 envs.powergrid.devices.pv_command_request，
+RL 两模式的动作构造与训练环境共用 envs.grid_common.devices.pv_command_request，
 最终限幅统一由会话 apply 的设备层执行。每步记录电压越限幅度/节点数、网损、
 支路过载、逐 PV 可用/实际 P/Q、限发与求解失败；输出 JSON 与摘要。示例策略
 不代表算法收敛或泛化，仅验证控制权与物理链路。
@@ -51,7 +51,7 @@ def branch_summary(state):
 
 def _run_day(session, series, mode, *, offset=0, fraction=0.75, qcommand=-0.3):
     """从全年第 offset 步起跑 96 步（一天）；返回逐步记录与汇总。"""
-    from envs.powergrid.devices import pv_command_request
+    from envs.grid_common.devices import pv_command_request
 
     session.reset(seconds=offset * INTERVAL)  # 时钟锚定到当日 00:00
     steps, failures = [], 0
@@ -186,8 +186,8 @@ def main():
     parser.add_argument("--output", default=None)
     args = parser.parse_args()
 
-    from envs.powergrid.session import DSSSession
-    from envs.powergrid.smartds_timeseries import SmartDSTimeseries
+    from envs.grid_common.session import DSSSession
+    from envs.grid_common.smartds_timeseries import SmartDSTimeseries
     from utils.external_cases import locate_entry
 
     folder, master = locate_entry(args.case, args.entry, args.data_dir)

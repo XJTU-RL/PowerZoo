@@ -1,6 +1,6 @@
 """区域调度按实际回合累计有单位的成本和物理指标。"""
 
-from envs.powergrid.operational_logger import OperationalLogger
+from envs.grid_common.operational_logger import OperationalLogger
 
 
 class DistrictDispatchLogger(OperationalLogger):

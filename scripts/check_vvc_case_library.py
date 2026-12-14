@@ -9,10 +9,10 @@ import math
 from pathlib import Path
 import re
 
-from envs.powergrid.case_inventory import dependency_closure, node_voltages
-from envs.powergrid.config import DataConfig
-from envs.powergrid.scenario import COLUMNS, UNITS, VERSION
-from envs.powergrid.session import DSSSession
+from envs.grid_common.case_inventory import dependency_closure, node_voltages
+from envs.grid_common.config import DataConfig
+from envs.grid_common.scenario import COLUMNS, UNITS, VERSION
+from envs.grid_common.session import DSSSession
 from envs.vvc.vvc.env_register import make_base_env
 from envs.vvc.vvc.vvc_config import VVCConfig
 from scripts.vvc_case_library import ROOT, load_catalog, stage_reference

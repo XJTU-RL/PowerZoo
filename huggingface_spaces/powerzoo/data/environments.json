@@ -58,8 +58,8 @@
       }
     }
   },
-  "SmartGrid": {
-    "id": "smartgrid",
+  "DerVVC": {
+    "id": "der_vvc",
     "description": "Modular smart grid environment with PV integration and curriculum learning support",
     "features": [
       "PV curtailment control",

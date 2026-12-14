@@ -30,7 +30,7 @@ def main():
 
     from dss import DSS
     from utils.external_cases import CASES, locate, read_manifest, verify
-    from envs.powergrid.case_inventory import dependency_closure, inventory
+    from envs.grid_common.case_inventory import dependency_closure, inventory
 
     if args.case not in CASES:
         raise SystemExit(f"未登记的外部算例：{args.case}")
