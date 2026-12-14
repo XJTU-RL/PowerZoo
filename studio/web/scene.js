@@ -19,12 +19,14 @@ export const names = {
   Capacitor: "电容器",
   Generator: "示例风机",
   SVG: "SVG",
+  VariableLoad: "可变负荷",
   PVSystem: "光伏阵列",
 };
 const SVG_COLOR = "#594597";
 // 只改变画法，保留原生 kind、ID、接线和可编辑能力。
 export function displayKind(id, d) {
   if (d.device_type === "svg" && ["Generator", "Load"].includes(d.kind)) return "SVG";
+  if (d.device_type === "variable_load" && d.kind === "Load") return "VariableLoad";
   return d.kind;
 }
 // 端口 1 流入为正；SVG 显示实际无功注入（流出为发出，流入为吸收）。
@@ -779,22 +781,31 @@ export class Scene {
       if (d.switch) mark([x, y + 14], row.closed ? "合" : "分", "#365572");
       if (
         d.kind === "Load" &&
-        (this.zoom / this.extent > 1.6 || this.layers.demand || this.selected === id)
-      )
+        (d.device_type === "variable_load" ||
+          this.zoom / this.extent > 1.6 ||
+          this.layers.demand ||
+          this.selected === id)
+      ) {
+        const vload = d.device_type === "variable_load";
+        const valText = !this.frame.converged
+          ? "未收敛"
+          : !Number.isFinite(row.powers?.[0]?.[0])
+            ? "读数缺失"
+            : Math.round(row.powers[0][0]) + " kW";
         mark(
           [x, y + 15],
-          d.profile +
+          (vload ? "可变负荷" : d.profile) +
             " " +
-            Math.round(row.powers[0][0]) +
-            " kW" +
+            valText +
             " · " +
             d.nodes
               .filter(Boolean)
               .map((n) => phases[n])
               .join(""),
-          "#fffcf1",
-          "#30475a",
+          vload ? "#0b6f6a" : "#fffcf1",
+          vload ? "#ffffff" : "#30475a",
         );
+      }
       if (
         this.metric !== "loss" &&
         d.kind === "Line" &&

@@ -1,5 +1,5 @@
 // 固有参数操作创建新模型，运行指令留在原来的手动控制面板。
-import { windingEditor, curveEditor } from "./equipment.js";
+import { windingEditor, curveEditor, CURVE_SPECS, loadCurveEditor } from "./equipment.js";
 const $ = (id) => document.getElementById(id);
 export function editor(el, model, key, apply, presets = [], onOpenLineEditor = null) {
   const d = model.devices[key],
@@ -31,7 +31,10 @@ export function editor(el, model, key, apply, presets = [], onOpenLineEditor = n
       section.append(line);
     }
     const windings = windingEditor(section, model.winding_fields, current);
-    const curve = curveEditor(section, current.inverter_curve);
+    const curves = (CURVE_SPECS[d.kind] ?? []).map((spec) =>
+      curveEditor(section, current[spec.key], spec, current),
+    );
+    const loadCurve = d.kind === "Load" ? loadCurveEditor(section, current.load_curve) : () => true;
     const matrices = new Map();
     for (const [name, unit] of Object.entries(model.matrices)) {
       if (!current[name]) continue;
@@ -66,7 +69,7 @@ export function editor(el, model, key, apply, presets = [], onOpenLineEditor = n
     save.textContent = "重新建模并求解";
     save.onclick = () => {
       const values = {};
-      if (!windings(values) || !curve(values)) return;
+      if (!windings(values) || curves.some((read) => !read(values)) || !loadCurve(values)) return;
       for (const input of inputs) {
         if (!input.reportValidity()) return;
         const name = input.dataset.field;
@@ -96,6 +99,7 @@ export function editor(el, model, key, apply, presets = [], onOpenLineEditor = n
             Storage: "储能",
             Transformer: "配电变压器",
             SVG: "SVG 静止无功发生器",
+            VariableLoad: "可变负荷（24 h 曲线）",
           }[kind] || kind,
           kind,
         ),
@@ -140,6 +144,11 @@ export function editor(el, model, key, apply, presets = [], onOpenLineEditor = n
         $("addPhase").value = "123";
         hints.textContent =
           "需 ABC 三相。新增 500 kVA 变压器，自动生成 0.48 kV 母线 名称_lv，三绕组另建 名称_aux。点击新母线可接入负荷或储能。";
+        return;
+      }
+      if (kind === "VariableLoad") {
+        hints.textContent =
+          "基准 60 kW / 20 kvar（Model=1），挂接 24 点逐小时倍率曲线（1 h 间隔，固定功率因数 Q 同倍率缩放）。接入后可在设备详情调整基准与曲线。";
         return;
       }
       const fields = presets[preset.value]?.values;

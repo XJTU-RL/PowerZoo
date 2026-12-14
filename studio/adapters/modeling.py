@@ -2,17 +2,44 @@
 
 import math
 import re
+from functools import partial
 
-from studio.device_data import SVG_DEFAULTS, SVG_FIELDS, WINDINGS, check_svg_limits
+from studio.device_data import (
+    DEFAULT_LOAD_CURVE,
+    SVG_DEFAULTS,
+    SVG_FIELDS,
+    WINDINGS,
+    check_curve_shape,
+    check_efficiency_curve,
+    check_efficiency_cover,
+    check_svg_limits,
+    check_temperature_curve,
+    max_dc_pu,
+    peak_factor,
+)
 from .equipment import (
     curve_command,
+    load_curve_command,
     read_curve,
+    read_load_curve,
     read_windings,
     svg_template,
     transformer_template,
     winding_command,
 )
 from .matrices import MATRICES, matrix_value, read_matrices
+
+# 曲线参数 -> 回读失败时的名称。
+CURVES = {
+    "inverter_curve": "逆变器效率曲线",
+    "temperature_curve": "温度曲线",
+    "efficiency_curve": "效率曲线",
+}
+# 光伏曲线 -> 原生属性、曲线对象名前缀。
+PV_CURVES = {
+    "temperature_curve": ("P-TCurve", "pt"),
+    "efficiency_curve": ("EffCurve", "eff"),
+}
 
 # 类型 -> 属性 -> 显示名称、单位、下限、上限。模型初值只在编译时读取。
 FIELDS = {
@@ -75,6 +102,7 @@ TEMPLATES = {
     "Capacitor": {"kvar": 60},
     "Transformer": {},
     "SVG": dict(SVG_DEFAULTS),
+    "VariableLoad": {"kW": 60, "kvar": 20, "Model": 1},
 }
 DEVICE_FIELDS = {"svg": SVG_FIELDS}
 
@@ -110,6 +138,22 @@ def read_fields(session, devices):
                 values.pop("XLT", None)
         if device["kind"] == "Storage":
             values["inverter_curve"] = read_curve(session, key)
+        if device["kind"] == "PVSystem":
+            # 只拦形状损坏的曲线：平台原始曲线可能不覆盖运行范围，由界面标注外推。
+            values["temperature_curve"] = read_curve(
+                session, key, "P-TCurve", check_curve_shape
+            )
+            values["efficiency_curve"] = read_curve(
+                session, key, check=check_curve_shape
+            )
+            # 供界面说明效率曲线须覆盖的范围；只读派生量，不在可写属性内。
+            values["max_dc_pu"] = max_dc_pu(
+                values["Pmpp"], values["kVA"], peak_factor(values["temperature_curve"])
+            )
+        if device["kind"] == "Load":
+            load_curve = read_load_curve(session, key)
+            if load_curve is not None:
+                values["load_curve"] = load_curve
         result[key] = values
     return result
 
@@ -158,7 +202,13 @@ def create_device(change, devices, parameters, checks):
         or not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", name)
     ):
         raise ValueError("模板不支持或名称无效，请用小写字母开头的英文、数字和下划线")
-    native_kind = "Generator" if kind == "SVG" else kind
+    native_kind = (
+        "Generator"
+        if kind == "SVG"
+        else "Load"
+        if kind == "VariableLoad"
+        else kind
+    )
     key = native_kind + "." + name
     endpoints = (bus, bus2) if kind == "Line" else (bus,)
     if (
@@ -201,6 +251,14 @@ def create_device(change, devices, parameters, checks):
         return key, cmd
     defaults = " ".join(f"{k}={v}" for k, v in TEMPLATES[kind].items())
     terminal = bus[4:] + "." + ".".join(map(str, nodes))
+    if kind == "VariableLoad":
+        curve = list(DEFAULT_LOAD_CURVE)
+        shape_cmd, shape_name = load_curve_command(curve, key, "init")
+        checks[key, "load_curve"] = curve
+        return (
+            key,
+            f"{shape_cmd}\nNew {key} bus1={terminal} phases={len(nodes)} conn=wye kV={kv:.12g} {defaults} daily={shape_name}",
+        )
     return (
         key,
         f"New {key} bus1={terminal} phases={len(nodes)} conn=wye kV={kv:.12g} {defaults}",
@@ -219,6 +277,34 @@ def edit_windings(key, initial, values, checks):
         checks[key, field] = v
     checks[key, "%loadloss"] = sum(merged["r_pct"][:2])
     return command
+
+
+def edit_pv_curves(key, values, current, checks, number):
+    """校验并生成光伏两条曲线的命令；额定量与温度倍率取前序及本条修改后的生效值。"""
+
+    def effective(name):
+        return values.get(name, checks.get((key, name), current[name]))
+
+    commands, refs = [], []
+    # PV_CURVES 先列温度曲线：它若在本条修改中，会先经校验，再供效率曲线取峰值。
+    for name, (prop, prefix) in PV_CURVES.items():
+        if name not in values:
+            continue
+        check = check_temperature_curve
+        if name == "efficiency_curve":
+            check = partial(
+                check_efficiency_curve,
+                pmpp_kw=effective("Pmpp"),
+                kva=effective("kVA"),
+                max_factor=peak_factor(effective("temperature_curve")),
+            )
+        command, curve = curve_command(
+            values[name], key, number + len(commands), prefix, check
+        )
+        commands.append(command)
+        refs.append(f"{prop}={curve}")
+        checks[key, name] = values[name]
+    return commands, refs
 
 
 def compile_plan(plan, base):
@@ -247,6 +333,11 @@ def compile_plan(plan, base):
             if device["kind"] == "SVG":
                 devices[key] = dict(kind="Generator", device_type="svg")
                 svg_elements.append(key)
+            elif device["kind"] == "VariableLoad":
+                devices[key] = dict(kind="Load", device_type="variable_load")
+                parameters[key] = dict(
+                    TEMPLATES["VariableLoad"], load_curve=list(DEFAULT_LOAD_CURVE)
+                )
             else:
                 devices[key] = dict(kind=device["kind"])
             commands.append(cmd)
@@ -271,10 +362,14 @@ def compile_plan(plan, base):
                 raise ValueError("没有第三绕组")
         if key.startswith("Storage."):
             extra = {"inverter_curve"}
+        if devices[key]["kind"] == "PVSystem":
+            extra = set(PV_CURVES)
+        if key.startswith("Load."):
+            extra = {"load_curve"}
         if not values.keys() <= fields.keys() | matrix_keys | extra:
             raise ValueError("属性未开放建模")
         if key.startswith("Load.") and "kW" in values and "kvar" not in values:
-            original = base.parameters.get(key, TEMPLATES["Load"])
+            original = parameters.get(key, TEMPLATES["Load"])
             values = dict(values, kvar=checks.get((key, "kvar"), original["kvar"]))
         if key.startswith("Storage.") and ("kWRated" in values or "kWhRated" in values):
             # DSS 重设额定量时会隐式充满电池并重设逆变器，保留原方案中未改的值。
@@ -309,6 +404,20 @@ def compile_plan(plan, base):
             commands.append(cmd)
             parts.append(f"EffCurve={curve}")
             checks[key, "inverter_curve"] = points
+        if devices[key]["kind"] == "PVSystem":
+            new, refs = edit_pv_curves(
+                key, values, parameters[key], checks, len(commands)
+            )
+            commands.extend(new)
+            parts.extend(refs)
+            # 额定量与曲线互相约束，编译后按回读值核对；未改动的光伏不追溯。
+            checks[key, "efficiency_cover"] = True
+        if "load_curve" in values:
+            curve_points = values["load_curve"]
+            cmd, shape = load_curve_command(curve_points, key, len(commands))
+            commands.append(cmd)
+            parts.append(f"daily={shape}")
+            checks[key, "load_curve"] = curve_points
         if key.startswith("Transformer.") and (
             values.keys() & WINDINGS.keys() or "%loadloss" in values
         ):
@@ -342,6 +451,16 @@ def verify_model(box, checks, ids, svg_elements=()):
         if box.devices[key].get("device_type") != "svg" or name not in box.session.svgs:
             raise ValueError(f"{key} 未完成 SVG 原生绑定")
     for (key, name), value in checks.items():
+        if name == "efficiency_cover":
+            params = box.parameters[key]
+            if params["efficiency_curve"]:
+                check_efficiency_cover(
+                    params["efficiency_curve"],
+                    params["Pmpp"],
+                    params["kVA"],
+                    peak_factor(params["temperature_curve"]),
+                )
+            continue
         if name in ("buses", "nodes"):
             if box.devices[key][name] != value:
                 raise ValueError(f"{key} 接线或相序回读不一致")
@@ -350,7 +469,7 @@ def verify_model(box, checks, ids, svg_elements=()):
         if name == "units":
             if actual != value:
                 raise ValueError(f"{key} 线路长度单位被重置")
-        elif name == "inverter_curve":
+        elif name in CURVES:
             if (
                 not actual
                 or len(actual) != len(value)
@@ -360,7 +479,17 @@ def verify_model(box, checks, ids, svg_elements=()):
                     for x, y in zip(a, b)
                 )
             ):
-                raise ValueError(f"{key} 逆变器曲线回读不一致")
+                raise ValueError(f"{key} {CURVES[name]}回读不一致")
+        elif name == "load_curve":
+            if (
+                not actual
+                or len(actual) != len(value)
+                or any(
+                    not math.isclose(x, y, rel_tol=1e-7, abs_tol=1e-12)
+                    for x, y in zip(value, actual)
+                )
+            ):
+                raise ValueError(f"{key} 24 小时负荷曲线回读不一致")
         elif name in MATRICES or name in WINDINGS:
             if (
                 not isinstance(actual, list)

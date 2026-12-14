@@ -43,3 +43,14 @@ def test_app_and_scene_wire_schematic_highlighting():
     assert "schematic.setHighlight(" in app_js
     assert "schematic.update(" in app_js
     assert "setHover(id)" in scene_js
+
+
+def test_schematic_shares_heavy_threshold_with_scene():
+    """拓扑图须与沙盘共享同一重载预警阈值，并在滑块变化时同步刷新着色。"""
+    web_dir = Path(__file__).resolve().parents[1] / "studio" / "web"
+    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    schematic_js = (web_dir / "schematic.js").read_text(encoding="utf-8")
+    assert "heavy_threshold" not in schematic_js
+    assert "setThreshold(threshold)" in schematic_js
+    assert "schematic.update(model, frame, key, scene.threshold)" in app_js
+    assert "schematic.setThreshold(scene.threshold)" in app_js

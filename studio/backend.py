@@ -76,11 +76,17 @@ class Sessions:
             raise ValueError("帧号过期，请刷新页面")
         if op == "model" and args.keys() == {"plan"} and isinstance(args["plan"], dict):
             old = box.description()
-            weather = bool(old["weather_bounds"])
+            preset = old.get("preset")
+            if preset is None:
+                weather = bool(old.get("pv"))
+                wind = bool(old.get("wind")) and not weather
+            else:
+                weather = preset == "hybrid"
+                wind = preset == "wind"
             candidate = self.factory(
                 network=old["network"],
                 weather=weather,
-                wind=old["wind"] and not weather,
+                wind=wind,
                 plan=args["plan"],
             )
             candidate.version = candidate.frame["version"] = version + 1

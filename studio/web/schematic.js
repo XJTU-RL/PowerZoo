@@ -113,6 +113,9 @@ export class Schematic {
     this.attachedByBus = new Map();
     this.hoveredId = null;
     this.selectedId = null;
+    this.threshold = 0.8;
+    this._entries = [];
+    this._busIds = [];
     this.collapsed = false;
     this.hiLayer = null;
 
@@ -124,10 +127,11 @@ export class Schematic {
     };
   }
 
-  update(model, frame, selectedId = null) {
+  update(model, frame, selectedId = null, threshold = this.threshold) {
     this.model = model;
     this.frame = frame;
     this.selectedId = selectedId;
+    if (Number.isFinite(threshold)) this.threshold = threshold;
     if (!model || !frame) {
       this.root.hidden = true;
       return;
@@ -139,6 +143,8 @@ export class Schematic {
 
     const entries = Object.entries(model.devices);
     const busIds = entries.filter(([, d]) => d.kind === "Bus").map(([id]) => id);
+    this._entries = entries;
+    this._busIds = busIds;
     for (const id of busIds) this.attachedByBus.set(id, []);
 
     for (const [id, d] of entries) {
@@ -154,12 +160,20 @@ export class Schematic {
     this.renderHighlight();
   }
 
+  setThreshold(threshold) {
+    if (!Number.isFinite(threshold) || threshold === this.threshold) return;
+    this.threshold = threshold;
+    if (!this.model || !this.frame) return;
+    this.renderBase(this._entries, this._busIds);
+    this.renderHighlight();
+  }
+
   renderBase(entries, busIds) {
     const svg = this.svg;
     svg.replaceChildren();
     const { devices } = this.model;
     const { readings } = this.frame;
-    const threshold = this.model.heavy_threshold ?? 0.8;
+    const threshold = this.threshold;
 
     const gGrid = el("g", { class: "topo-grid" });
     const gBranch = el("g", { class: "topo-branches" });
