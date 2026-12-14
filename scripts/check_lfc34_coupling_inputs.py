@@ -45,9 +45,9 @@ def verify_checkout(repo, cwd, script_file=__file__,
 
 
 def archived_deck(repo, scratch):
-    if git(repo, "rev-parse", f"HEAD:{STANDARD}") != DECK_TREE:
+    if git(repo, "rev-parse", f"HEAD:{STANDARD.as_posix()}") != DECK_TREE:
         raise ValueError("IEEE34 deck tree changed")
-    archive = subprocess.check_output(["git", "-C", str(repo), "archive", "HEAD", str(STANDARD)])
+    archive = subprocess.check_output(["git", "-C", str(repo), "archive", "HEAD", STANDARD.as_posix()])
     with tarfile.open(fileobj=io.BytesIO(archive)) as z:
         for m in z.getmembers():
             relative = Path(m.name)
