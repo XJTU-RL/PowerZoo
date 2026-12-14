@@ -196,6 +196,13 @@ def dispatch(session, point, devices):
             kind == "Generator" and name in session.svgs
         ):
             requests[key] = device_request(session, key, value)
+    for key, dev in devices.items():
+        if dev.get("device_type") == "variable_load" and dev.get("enabled"):
+            name = key.split(".", 1)[1]
+            load = session.loads[name]
+            hour = round(point.seconds / session.step_seconds) % 24
+            mult = dev["load_curve"][hour]
+            requests[key] = dict(kw=mult * load.kw, kvar=mult * load.kvar)
     limited = limit_discharge(
         session.batteries, session.step_seconds, devices, requests
     )
@@ -285,6 +292,20 @@ class Sandbox:
                 self.devices[key].update(
                     inverter_curve=params["inverter_curve"], kva=params["kVA"]
                 )
+            if params.get("load_curve"):
+                self.devices[key].update(
+                    device_type="variable_load",
+                    load_curve=params["load_curve"],
+                    load_curve_meta=dict(
+                        rule="multiplier",
+                        interval_s=3600,
+                        points=24,
+                        q_mode="fixed_pf",
+                        base_kw=self.devices[key]["kw"],
+                        base_kvar=self.devices[key]["kvar"],
+                    ),
+                )
+                self.specs.pop(key, None)
         self.plan = dict(schema=1, base=session.model_sha256, changes=[])
         self.initial = Point(
             {k: v["initial"] for k, v in self.specs.items() if k != ALL},
@@ -352,6 +373,18 @@ class Sandbox:
         s.solve()
         data = capture(s, self.devices, self.limits)
         measured(trace, data["readings"])
+        for key, dev in self.devices.items():
+            if dev.get("device_type") == "variable_load" and dev.get("enabled"):
+                hour = round(point.seconds / s.step_seconds) % 24
+                mult = dev["load_curve"][hour]
+                load = s.loads[key.split(".", 1)[1]]
+                data["readings"][key]["variable_load"] = dict(
+                    hour=hour,
+                    seconds=point.seconds,
+                    multiplier=mult,
+                    scheduled_kw=mult * load.kw,
+                    scheduled_kvar=mult * load.kvar,
+                )
         frame = dict(
             data,
             values=point.values,

@@ -1,5 +1,5 @@
 import { weatherPlot } from "./weather.js";
-import { diagnostics } from "./equipment.js";
+import { diagnostics, drawLoadCurve } from "./equipment.js";
 import { editor } from "./modeling.js";
 import { renderLineEditor } from "./line_editor.js";
 import { analysisPanel } from "./analysis.js";
@@ -71,6 +71,7 @@ function title(id) {
   const d = model.devices[id];
   if (d.switch) return "开关线";
   if (displayKind(id, d) === "SVG") return "SVG 静止无功发生器";
+  if (displayKind(id, d) === "VariableLoad") return "可变负荷";
   return d.profile || names[d.kind];
 }
 const firstP = (r) => r.powers?.[0]?.[0] ?? undefined;
@@ -85,9 +86,15 @@ const all = "Load.*";
 function brief(id, f = frame) {
   const r = f.readings[id];
   const d = model.devices[id];
-  const status = deviceStatus(displayKind(id, d), d, r);
+  const dk = displayKind(id, d);
+  const status = deviceStatus(dk, d, r);
   if (status) return status.text;
   if (r.enabled === false) return "停用";
+  if (dk === "VariableLoad") {
+    if (!f.converged) return "未收敛";
+    if (!Number.isFinite(firstP(r)) || !Number.isFinite(r.powers?.[0]?.[1])) return "读数缺失";
+    return num(firstP(r), 1) + " kW / " + num(r.powers[0][1], 1) + " kvar";
+  }
   if (r.voltage) return num(minV(r), 3) + " pu " + alertsFor(r).join(" ");
   if (r.tap != null) return "Tap " + num(r.tap, 5);
   if (r.state != null) return r.state ? "已投入" : "已切除";
@@ -167,7 +174,12 @@ async function run(op, args = {}) {
     }
     if (op === "model") {
       const last = args.plan.changes.at(-1);
-      const addedKind = last?.kind === "SVG" ? "Generator" : last?.kind;
+      const addedKind =
+        last?.kind === "SVG"
+          ? "Generator"
+          : last?.kind === "VariableLoad"
+            ? "Load"
+            : last?.kind;
       const added = addedKind ? addedKind + "." + last.name : null;
       const target = added || key;
       model = data.model;
@@ -864,10 +876,10 @@ function climate() {
 function loads() {
   const groups = {};
   for (const [id, d] of Object.entries(model.devices)) {
-    if (!d.profile) continue;
+    if (!d.profile || d.device_type === "variable_load") continue;
     (groups[d.profile] ??= []).push(id);
   }
-  const total = (ids) => ids.reduce((s, id) => s + firstP(frame.readings[id]), 0);
+  const total = (ids) => ids.reduce((s, id) => s + (firstP(frame.readings[id]) ?? 0), 0);
   content.innerHTML =
     "<strong>实际用电　" +
     num(frame.load, 1) +
@@ -1148,11 +1160,13 @@ function detail() {
     " 帧 · " +
     (editable
       ? "手动控制"
-      : frame.weather && (key === pv || (key === turbine && kind !== "SVG"))
-        ? "天气驱动"
-        : !manual && model.parameters?.[key]
-          ? "可编辑固有属性"
-          : "只读") +
+      : kind === "VariableLoad"
+        ? "24 h 曲线驱动"
+        : frame.weather && (key === pv || (key === turbine && kind !== "SVG"))
+          ? "天气驱动"
+          : !manual && model.parameters?.[key]
+            ? "可编辑固有属性"
+            : "只读") +
     (manual
       ? " · Δ 相对同刻" + (frame.branch ? "原策略" : esc($("rival").selectedOptions[0].text))
       : ref
@@ -1255,13 +1269,43 @@ function detail() {
     html +=
       metric("SOC %", 100 * r.soc, old && 100 * old.soc) +
       row("额定 / 保留", d.max_kwh + " kWh / " + percent(d.reserve));
+  if (d.kind === "Load" && d.device_type === "variable_load") {
+    const vl = r.variable_load;
+    const meta = d.load_curve_meta || {};
+    const pMeas = r.powers?.[0]?.[0];
+    const qMeas = r.powers?.[0]?.[1];
+    const validMeas = frame.converged && Number.isFinite(pMeas) && Number.isFinite(qMeas);
+    const hourText = vl
+      ? `T + ${num(vl.seconds / 3600, 0)} h · 第 ${String(vl.hour).padStart(2, "0")}:00 时`
+      : "不可用";
+    html +=
+      '<section class="instrument" id="variableLoadPanel"><strong>可变负荷 · 24 h 曲线求解结果</strong>' +
+      (!frame.converged
+        ? '<b class="alert">当前潮流未收敛，实测读数不可用</b>'
+        : !validMeas
+          ? '<b class="alert">OpenDSS 端口实测 P/Q 缺失</b>'
+          : "") +
+      row("设备类型", d.device_type) +
+      row("当前时刻", hourText) +
+      row("当前曲线倍率", vl ? "× " + num(vl.multiplier, 3) : "不可用") +
+      row("基准铭牌 kW / kvar", num(meta.base_kw ?? d.kw, 2) + " / " + num(meta.base_kvar ?? d.kvar, 2)) +
+      row(
+        "OpenDSS 实测端口 P / Q",
+        validMeas ? num(pMeas, 3) + " kW / " + num(qMeas, 3) + " kvar" : "不可用",
+      ) +
+      '<canvas id="vloadCurveCanvas" width="500" height="130" aria-label="24 小时负荷倍率曲线"></canvas>' +
+      "<small>规则：24 点逐小时无量纲倍率（1 h 间隔），以铭牌 P/Q 为基准按固定功率因数等比例缩放；上方 P/Q 为 OpenDSS 实测端口流入功率。</small>" +
+      "</section>";
+  }
   if (d.kind === "Load")
     html +=
       row("铭牌 kW / kvar", d.kw + " / " + d.kvar) +
       row("原生模型 / 假设用途", d.load_model + " / " + d.profile) +
-      (manual
-        ? row("负荷来源", "回放场景")
-        : row("时段与温度系数", num(frame.multipliers[d.profile] ?? 1, 3)));
+      (d.device_type === "variable_load"
+        ? row("负荷驱动", "24 小时倍率曲线（固定功率因数）")
+        : manual
+          ? row("负荷来源", "回放场景")
+          : row("时段与温度系数", num(frame.multipliers[d.profile] ?? 1, 3)));
   if (d.kind === "Generator" && kind !== "SVG")
     html +=
       '<p class="note">' +
@@ -1311,6 +1355,9 @@ function detail() {
       .join("") +
     "</details>";
   content.insertAdjacentHTML("beforeend", html);
+  if ($("vloadCurveCanvas") && d.load_curve) {
+    drawLoadCurve($("vloadCurveCanvas"), d.load_curve, r.variable_load?.hour ?? null);
+  }
   $("locate").onclick = () => scene.focus(key);
   if ($("adjustWeather")) $("adjustWeather").onclick = () => show("sky");
   if ($("native"))

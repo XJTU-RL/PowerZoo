@@ -847,6 +847,16 @@ body.playback :is(#sky, #case, #network, #replay, #manual) {
 #lineLengthRow {
   flex: 1;
 }
+#vloadCurveCanvas,
+#loadCurvePreview {
+  width: 100%;
+  display: block;
+  margin-top: 6px;
+}
+#loadCurveError {
+  display: block;
+  margin-top: 4px;
+}
 .weatherNotice {
   margin: 8px 0;
   padding: 9px 11px;
