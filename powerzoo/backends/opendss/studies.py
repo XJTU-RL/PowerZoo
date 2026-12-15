@@ -279,13 +279,22 @@ def analyze(factory, source, kind, **args):
 
 
 def hold(point, key=None):
-    previous = (point.decision or {}).get("previous", {})
+    decision = point.decision or {}
+    previous = decision.get("previous", {})
+    previous_acted = decision.get("previous_acted")
+    acted = point.acted.copy()
     if key is not None and key not in previous:
         raise ValueError("当前决策没有该设备")
     values = point.values.copy()
     for name in values:
         if key is None or key == name:
+            # 撤回当前动作的闭锁时间，不影响未消融设备及历史动作。
+            if name in previous and previous_acted is not None:
+                if name in previous_acted:
+                    acted[name] = previous_acted[name]
+                else:
+                    acted.pop(name, None)
             values[name] = (
                 0 if name.startswith("Storage.") else previous.get(name, values[name])
             )
-    return replace(point, mode="manual", values=values, decision=None)
+    return replace(point, mode="manual", values=values, acted=acted, decision=None)

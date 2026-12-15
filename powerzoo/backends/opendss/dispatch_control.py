@@ -28,7 +28,9 @@ def decide(box, point, before):
     if not commands.keys() <= set(owned(point.mode, box.specs)):
         raise ValueError("控制器输出了不属于该模式的设备")
     info.update(
-        before=indicators(before), previous={k: point.values[k] for k in commands}
+        before=indicators(before),
+        previous={k: point.values[k] for k in commands},
+        previous_acted={k: point.acted[k] for k in commands if k in point.acted},
     )
     acted = {
         **point.acted,
