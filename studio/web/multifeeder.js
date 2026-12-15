@@ -1,3 +1,4 @@
+import { zonePanel } from "./zone-panel.js";
 import { feederPanel } from "./feeder-panel.js";
 import { draw } from "./archipelago.js";
 import {
@@ -9,6 +10,7 @@ import {
   controllers,
   storageState,
   flowReading,
+  batteryRamp,
 } from "./holds.js";
 
 const $ = (id) => document.getElementById(id);
@@ -33,6 +35,7 @@ function presentation(meta) {
   if (!meta)
     return {
       grid: "IEEE9",
+      order: "请求",
       unit: "kW",
       power: (kw) => fmt(kw),
       shortfall: (s) => Math.max(0, s.request - s.delivered),
@@ -40,6 +43,7 @@ function presentation(meta) {
   return {
     grid: meta.frequency_source === "coi" ? "三机等值" : "IEEE9",
     controller: controllers.get(meta.arm),
+    order: ["fixed", "adaptive"].includes(meta.arm) ? "分配" : "请求",
     unit: "MW",
     power: (kw) => (Number.isFinite(kw) ? fmt(kw / 1000, 3) : "缺测"),
     shortfall: gap,
@@ -177,6 +181,54 @@ function updateCells(site, actual) {
   });
 }
 
+function stationContext(i) {
+  if (!frames.meta) return "";
+  const copies = frames.meta.feeder_copies?.[stations[i]];
+  const rate = batteryRamp(frames[index - 1], frames[index], i);
+  return (
+    (copies ? "代表 " + copies + " 份馈线 · " : "") +
+    "储能爬坡（差分）" +
+    (rate == null ? "缺测" : display.power(rate) + " MW/s")
+  );
+}
+
+function timeline(meta) {
+  const root = $("phases");
+  root.replaceChildren();
+  root.hidden = $("origin").hidden = !meta;
+  if (!meta) return;
+  const { start_s, stop_s } = meta.event;
+  const times = [0, start_s, stop_s, meta.duration_s];
+  ["稳态", "扰动", "恢复"].forEach((name, i) => {
+    const duration = times[i + 1] - times[i];
+    if (!duration) return;
+    const button = document.createElement("button");
+    button.textContent = name + " " + times[i] + "–" + times[i + 1] + " s";
+    button.style.flex = String(duration);
+    button.dataset.start = times[i];
+    button.dataset.stop = times[i + 1];
+    button.onclick = () =>
+      seekSample(Math.round(times[i] / meta.measurement_s));
+    root.append(button);
+  });
+  const labels = [
+    meta.frequency_source === "bus8" ? "原生 Bus8" : "三机等值 COI",
+    display.controller,
+  ];
+  if (Number.isInteger(meta.case)) labels.push("工况 " + meta.case);
+  if (meta.electrical_step_s)
+    labels.push("电气步长 " + meta.electrical_step_s + " s");
+  if (meta.fixed_input_gate != null)
+    labels.push(
+      "固定输入时钟核验" +
+        (meta.fixed_input_gate ? "通过" : "未通过") +
+        "，不代表策略改善",
+    );
+  if (typeof meta.study_commit === "string")
+    labels.push("研究版本 " + meta.study_commit.slice(0, 8));
+  $("origin").textContent = labels.join(" · ");
+}
+
 function stationOverlay(f, site) {
   const actual = f.actual?.[stations[selected]];
   const { power, unit } = display;
@@ -188,7 +240,8 @@ function stationOverlay(f, site) {
     " " +
     value(site.battery) +
     " · 光伏实发 " +
-    value(site.pv);
+    value(site.pv) +
+    (frames.meta ? " · " + stationContext(selected) : "");
   updateCells(site, actual);
   $("scaleCaption").textContent =
     " 0.95 · 1.00 · 1.05 pu　" +
@@ -221,7 +274,7 @@ function sitePlots() {
     const card = document.createElement("div");
     card.className = "site-card";
     card.innerHTML = `<div class="site-head"><strong>${name} · Bus ${[8, 6, 5][i]}</strong><span></span></div>
-      <div class="site-flow"></div>
+      <div class="site-flow"></div><div class="site-ramp"></div>
       ${metrics
         .map(
           ([
@@ -251,6 +304,7 @@ function sitePlots() {
     });
     const soc = card.querySelector("span"),
       flow = card.querySelector(".site-flow"),
+      ramp = card.querySelector(".site-ramp"),
       delta = card.querySelector(".site-delta");
     return (f) => {
       const site = f.sites[i];
@@ -259,8 +313,11 @@ function sitePlots() {
         (Number.isFinite(site.soc)
           ? " · SOC " + fmt(site.soc * 100) + "%"
           : "");
+      ramp.textContent = stationContext(i);
       flow.textContent =
-        "请求 " +
+        (display.order === "分配" ? "上报缺测 · " : "") +
+        display.order +
+        " " +
         power(site.request) +
         " · PCC 实交 " +
         power(site.delivered) +
@@ -334,6 +391,7 @@ function update() {
     meta = frames.meta;
   const { grid: model, controller, power, unit, shortfall } = display;
   const [time, reading] = frames.trace?.[sample] ?? [f.sampleTime, f.hz];
+  display.weather = zones.render((meta ? time : f.t) - frames[0].t, selected);
   $("stamp").textContent = fmt(meta ? time : f.t, 3) + " s";
   $("scrub").value = sample;
   $("prev").disabled = sample === 0;
@@ -396,14 +454,14 @@ function update() {
   document.querySelector("tbody").innerHTML = f.sites
     .map(
       (r, i) =>
-        `<tr class="${String(i) === selected ? "active" : ""}"><td>${stations[i]}</td><td>${power(r.request)}</td><td>${power(r.delivered)}</td><td>${power(shortfall(r))}</td></tr>`,
+        `<tr class="${String(i) === selected ? "active" : ""}"><td>${stations[i]}</td>${display.order === "分配" ? "<td>缺测</td>" : ""}<td>${power(r.request)}</td><td>${power(r.delivered)}</td><td>${power(shortfall(r))}</td></tr>`,
     )
     .join("");
   $("operations").hidden = inside;
   plots ??= makePlots();
   const { request, delivered } = plots;
   $("power").innerHTML =
-    `${grid ? "三站合计" : stations[selected]}　<i>请求 ${power(request[index])}</i>　<em>PCC 实交 ${power(delivered[index])}</em>${meta && !grid ? "　缺口 " + power(shortfall(s)) : ""} ${unit}`;
+    `${grid ? "三站合计" : stations[selected]}　<i>${display.order} ${power(request[index])}</i>　<em>PCC 实交 ${power(delivered[index])}</em>${meta && !grid ? "　缺口 " + power(shortfall(s)) : ""} ${unit}`;
   const location = meta
     ? meta.frequency_source === "bus8"
       ? "原生 Bus8"
@@ -413,6 +471,14 @@ function update() {
     location + " " + fmt(reading, 6) + " Hz · " + fmt(time, 3) + " s";
   $("clock").hidden = !meta;
   if (meta) {
+    for (const button of $("phases").children) {
+      const active =
+        time >= +button.dataset.start &&
+        (time < +button.dataset.stop ||
+          (time === meta.duration_s &&
+            button === $("phases").lastElementChild));
+      button.setAttribute("aria-current", active ? "step" : "false");
+    }
     const stamp = (v) => (v == null ? "无" : fmt(v, 3) + " s");
     const label = meta.arm === "droop" ? "本地测频" : "派单";
     const endNote =
@@ -436,7 +502,12 @@ function update() {
   }
   if (inside) {
     stationOverlay(f, s);
-    panel.update(f, power);
+    panel.update(
+      f,
+      power,
+      display.weather?.[selected],
+      reduced.matches ? 0 : zones.time(),
+    );
   } else {
     const delta = flowReading(f, 0).kind === "delta";
     $("flowNote").textContent = delta
@@ -563,11 +634,15 @@ $("scrub").oninput = (e) => seekSample(+e.target.value);
 function install(data, label, start) {
   pause();
   frames = data;
+  zones.reset(!!data[0].synthetic);
   source = label;
   index = start;
   sample = start;
   display = presentation(data.meta);
   display.particles = $("particles").getAttribute("aria-pressed") === "true";
+  timeline(data.meta);
+  $("reportHead").hidden = display.order !== "分配";
+  $("allocation").textContent = display.order;
   $("powerUnit").textContent = display.unit;
   $("gapLabel").textContent = data.meta ? "方向缺口" : "正欠交";
   $("gapNote").textContent = data.meta
@@ -642,6 +717,7 @@ $("csv").onclick = () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
+const zones = zonePanel(update);
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 $("particles").onclick = () => {
   display.particles = !display.particles;

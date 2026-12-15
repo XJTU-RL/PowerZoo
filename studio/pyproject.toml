@@ -22,4 +22,4 @@ package-dir = {studio = "."}
 include-package-data = false
 
 [tool.setuptools.package-data]
-studio = ["web/*.js", "web/*.css", "web/*.svg", "web/*.html", "web/*.json.gz"]
+studio = ["web/*.js", "web/*.css", "web/*.svg", "web/*.html", "web/*.json.gz", "examples/zone-weather.json"]

@@ -54,6 +54,7 @@ function measurements(id, d, network, actual) {
 export function feederPanel() {
   let network, devices, chosen, actual, aggregate, power;
   const view = createView($("feeder"), (id) => pick(id, false));
+  let weather, weatherTime;
   let heatEnabled = true;
   const heat = $("heat");
   heat.onclick = () => {
@@ -89,6 +90,8 @@ export function feederPanel() {
         !!aggregate || !actual,
       ),
       voltages: visible ? levels : null,
+      weather,
+      weatherTime,
     });
   }
   function demoReading(id) {
@@ -246,8 +249,14 @@ export function feederPanel() {
   return {
     open,
     close: () => view.close(),
-    update: (f, formatPower) => {
-      if (f === lastFrame) return;
+    update: (f, formatPower, sample = null, time = 0) => {
+      if (
+        f === lastFrame &&
+        ((!weather && !sample) || (weather === sample && weatherTime === time))
+      )
+        return;
+      weather = sample;
+      weatherTime = time;
       lastFrame = f;
       power = formatPower;
       $("network").textContent =

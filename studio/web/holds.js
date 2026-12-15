@@ -72,6 +72,20 @@ function metadata(row) {
     if (Object.hasOwn(row, key))
       check(number(row[key]) >= 0, "容量、下垂参数或延时无效");
   }
+  if (Object.hasOwn(row, "feeder_copies")) {
+    check(
+      stations.every(
+        (name) =>
+          Number.isSafeInteger(row.feeder_copies?.[name]) &&
+          row.feeder_copies[name] > 0,
+      ) && Object.keys(row.feeder_copies).length === 3,
+      "代表馈线份数无效",
+    );
+  }
+  if (Object.hasOwn(row, "fixed_input_gate"))
+    check(typeof row.fixed_input_gate === "boolean", "固定输入核验标记无效");
+  if (Object.hasOwn(row, "electrical_step_s"))
+    check(number(row.electrical_step_s) > 0, "电气步长无效");
   return row;
 }
 
@@ -339,4 +353,16 @@ export function demo() {
       sites,
     };
   });
+}
+
+// 站级实发差分，不能用于推断设备限值或未记录的能力上报。
+export function batteryRamp(previous, current, i) {
+  const a = previous?.sites[i].battery,
+    b = current.sites[i].battery;
+  if (
+    ![a, b, previous?.device, current.device].every(Number.isFinite) ||
+    current.device <= previous.device
+  )
+    return null;
+  return (b - a) / (current.device - previous.device);
 }

@@ -1,4 +1,5 @@
 // 分站静态接线图。线路颜色表示负载率，选中时以蓝色突出。
+import { stationSky } from "./zone-art.js";
 import { layout } from "./scene.js";
 import { landscape, painter } from "./art.js";
 import { robot } from "./archipelago.js";
@@ -101,6 +102,12 @@ export function createView(canvas, onPick) {
       1600 * extent,
       1000 * extent,
     );
+    if (telemetry?.weather) {
+      c.save();
+      c.setTransform(ratio, 0, 0, ratio, 0, 0);
+      stationSky(c, w, h, telemetry.weather, telemetry.weatherTime);
+      c.restore();
+    }
     c.lineJoin = "round";
     for (const { id, path } of [...leads, ...wires]) {
       const active = id === selected || devices[id].parents.includes(selected);

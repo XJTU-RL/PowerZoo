@@ -1,5 +1,6 @@
 // 站级控制关系示意。角色浮动是装饰，不编码功率或动作。
 import { storageState, flowReading } from "./holds.js";
+import { drawZone } from "./zone-art.js";
 import { painter } from "./art.js";
 
 const islands = [
@@ -225,7 +226,7 @@ function agentBadge(c, x, y, title, kw, color, { power, unit }) {
   );
 }
 
-function readings(c, x, y, site, { power, unit }) {
+function readings(c, x, y, site, { power, unit, order }) {
   c.beginPath();
   c.roundRect(x - 165, y - 18, 330, 36, 18);
   c.fillStyle = "#ffffffec";
@@ -234,7 +235,7 @@ function readings(c, x, y, site, { power, unit }) {
   c.textAlign = "center";
   c.textBaseline = "middle";
   c.fillStyle = ink;
-  c.fillText("请求 " + power(site.request), x - 95, y, 130);
+  c.fillText(order + " " + power(site.request), x - 95, y, 130);
   c.fillStyle = "#006859";
   c.fillText("实交 " + power(site.delivered) + " " + unit, x + 65, y, 181);
 }
@@ -352,6 +353,7 @@ export function draw(canvas, selected, select, time, frame, display) {
   for (const { id, x, y, bus } of islands) {
     if (bus) {
       const site = frame.sites[id];
+      if (display.weather?.[id]) drawZone(c, x, y, display.weather[id], time);
       if (display.particles) particles(c, x, y, flowReading(frame, id), time);
       battery(c, x, y + 132, site.soc, site.battery, time);
       readings(c, x, y + 170, site, display);

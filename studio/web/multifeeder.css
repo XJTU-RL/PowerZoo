@@ -481,3 +481,67 @@ i {
     transition: none;
   }
 }
+#phases {
+  display: flex;
+  gap: 4px;
+  margin: 14px 0 6px;
+}
+#phases button {
+  background: #e6eff5;
+  color: #365776;
+  font-size: 13px;
+  min-width: 0;
+  padding: 7px 2px;
+  overflow-wrap: anywhere;
+}
+#phases button[aria-current="step"] {
+  background: #087970;
+  color: white;
+}
+#origin,
+.site-ramp {
+  font-size: 12px;
+  color: #4b6378;
+  margin: 6px 0;
+}
+#zoneCards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+#zoneCards p {
+  white-space: pre-line;
+  line-height: 1.7;
+}
+#zoneCards svg {
+  margin: 10px 0;
+  height: 85px;
+}
+#zoneCards b,
+.zone-power {
+  color: #007568;
+  font-weight: 650;
+}
+.zone-forecast {
+  color: #995115;
+}
+#zoneCards .zone-active {
+  border-color: #087970;
+}
+#zones h2 {
+  margin: 0 auto 0 0;
+}
+#zoneError {
+  color: #af3230;
+}
+#zoneError:empty {
+  display: none;
+}
+#zoneSource {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1050px) {
+  #zoneCards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

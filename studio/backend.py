@@ -29,6 +29,10 @@ ASSETS = {
     "/schematic.js": "schematic.js",
     "/diagnosis.js": "diagnosis.js",
     "/analysis.js": "analysis.js",
+    "/zone-art.js": "zone-art.js",
+    "/zone-panel.js": "zone-panel.js",
+    "/zone-weather.js": "zone-weather.js",
+    "/zone-weather.json": "../examples/zone-weather.json",
     "/weather.js": "weather.js",
     "/equipment.js": "equipment.js",
     "/line_editor.js": "line_editor.js",
@@ -42,6 +46,7 @@ TYPES = {
     "svg": "image/svg+xml",
     "html": "text/html",
     "js": "text/javascript",
+    "json": "application/json",
     "css": "text/css",
 }
 

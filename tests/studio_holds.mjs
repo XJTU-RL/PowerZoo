@@ -5,6 +5,7 @@ import { File } from "node:buffer";
 import { gzipSync } from "node:zlib";
 import {
   storageState,
+  batteryRamp,
   flowReading,
   readHolds,
   demo,
@@ -307,4 +308,36 @@ test("合成电量随放电下降，示意电压按帧变化", () => {
     rows[0].demoVoltage("IEEE34", "800"),
     rows[8].demoVoltage("IEEE34", "800"),
   );
+});
+
+test("原生参考轨迹保留副本数与时钟核验状态，拒绝无效份数", async () => {
+  const rows = r52();
+  const copies = { IEEE34: 16, IEEE13: 48, IEEE37: 32 };
+  Object.assign(rows[0], {
+    feeder_copies: copies,
+    fixed_input_gate: false,
+    electrical_step_s: 0.02,
+    arm: "fixed",
+    frequency_source: "bus8",
+  });
+  const data = await readHolds(file(rows));
+  assert.deepEqual(data.meta.feeder_copies, copies);
+  assert.equal(data.meta.fixed_input_gate, false);
+  for (const bad of [
+    null,
+    {},
+    { ...copies, IEEE34: 0 },
+    { ...copies, IEEE37: 1.5 },
+  ]) {
+    rows[0].feeder_copies = bad;
+    await assert.rejects(readHolds(file(rows)), /份数/);
+  }
+});
+
+test("爬坡率按相邻执行时刻的储能实发差分，不把缺测当零", () => {
+  const f = (device, battery) => ({ device, sites: [{ battery }] });
+  assert.equal(batteryRamp(f(1, 40), f(1.5, 10), 0), -60);
+  assert.equal(batteryRamp(f(1, 40), f(1.5, 40), 0), 0);
+  for (const prev of [undefined, f(null, 0), f(1, null), f(2, 20)])
+    assert.equal(batteryRamp(prev, f(2, 20), 0), null);
 });

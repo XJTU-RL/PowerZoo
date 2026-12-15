@@ -1,0 +1,1349 @@
+{
+  "schema": "powerzoo.zone-weather.v1",
+  "source": "synthetic",
+  "start": "2026-06-15T12:30:00+08:00",
+  "seed": 5401,
+  "stations": {
+    "IEEE34": {
+      "pv_capacity_kw": 3000,
+      "wind_capacity_kw": 1500,
+      "samples": [
+        {
+          "t_s": 0,
+          "cloud_pct": 26.41,
+          "wind_mps": 7.186,
+          "wind_deg": 352.11,
+          "gust_mps": 8.96,
+          "poa_wm2": 862.39,
+          "temp_c": 26.768,
+          "pv_kw": 2209.078,
+          "wind_kw": 303.478,
+          "forecast": {
+            "cloud_pct": 19.78,
+            "wind_mps": 6.404,
+            "wind_deg": 353.74,
+            "gust_mps": 8.004,
+            "poa_wm2": 883.29,
+            "temp_c": 26.98,
+            "pv_kw": 2254.099,
+            "wind_kw": 207.799
+          }
+        },
+        {
+          "t_s": 5,
+          "cloud_pct": 31.85,
+          "wind_mps": 6.873,
+          "wind_deg": 352.23,
+          "gust_mps": 8.241,
+          "poa_wm2": 840.75,
+          "temp_c": 26.717,
+          "pv_kw": 2160.435,
+          "wind_kw": 262.532,
+          "forecast": {
+            "cloud_pct": 23.63,
+            "wind_mps": 6.54,
+            "wind_deg": 356.23,
+            "gust_mps": 8.14,
+            "poa_wm2": 871.88,
+            "temp_c": 26.966,
+            "pv_kw": 2228.559,
+            "wind_kw": 222.858
+          }
+        },
+        {
+          "t_s": 10,
+          "cloud_pct": 38.25,
+          "wind_mps": 6.864,
+          "wind_deg": 1.36,
+          "gust_mps": 8.952,
+          "poa_wm2": 810.14,
+          "temp_c": 26.658,
+          "pv_kw": 2090.893,
+          "wind_kw": 261.355,
+          "forecast": {
+            "cloud_pct": 28.72,
+            "wind_mps": 6.719,
+            "wind_deg": 359.52,
+            "gust_mps": 8.319,
+            "poa_wm2": 853.72,
+            "temp_c": 26.948,
+            "pv_kw": 2187.662,
+            "wind_kw": 243.726
+          }
+        },
+        {
+          "t_s": 15,
+          "cloud_pct": 42.95,
+          "wind_mps": 6.163,
+          "wind_deg": 3.79,
+          "gust_mps": 7.589,
+          "poa_wm2": 784.11,
+          "temp_c": 26.671,
+          "pv_kw": 2030.66,
+          "wind_kw": 182.595,
+          "forecast": {
+            "cloud_pct": 34.62,
+            "wind_mps": 6.928,
+            "wind_deg": 3.34,
+            "gust_mps": 8.528,
+            "poa_wm2": 828.19,
+            "temp_c": 26.927,
+            "pv_kw": 2129.753,
+            "wind_kw": 269.401
+          }
+        },
+        {
+          "t_s": 20,
+          "cloud_pct": 45.95,
+          "wind_mps": 5.937,
+          "wind_deg": 12.3,
+          "gust_mps": 7.354,
+          "poa_wm2": 765.92,
+          "temp_c": 26.697,
+          "pv_kw": 1988.147,
+          "wind_kw": 160.765,
+          "forecast": {
+            "cloud_pct": 40.5,
+            "wind_mps": 7.135,
+            "wind_deg": 7.15,
+            "gust_mps": 8.735,
+            "poa_wm2": 798.04,
+            "temp_c": 26.906,
+            "pv_kw": 2060.729,
+            "wind_kw": 296.549
+          }
+        },
+        {
+          "t_s": 25,
+          "cloud_pct": 48.34,
+          "wind_mps": 6.753,
+          "wind_deg": 15.98,
+          "gust_mps": 8.302,
+          "poa_wm2": 750.48,
+          "temp_c": 26.7,
+          "pv_kw": 1952.043,
+          "wind_kw": 247.746,
+          "forecast": {
+            "cloud_pct": 45.24,
+            "wind_mps": 7.302,
+            "wind_deg": 10.21,
+            "gust_mps": 8.902,
+            "poa_wm2": 770.34,
+            "temp_c": 26.89,
+            "pv_kw": 1996.716,
+            "wind_kw": 319.586
+          }
+        },
+        {
+          "t_s": 30,
+          "cloud_pct": 49.4,
+          "wind_mps": 7.376,
+          "wind_deg": 17.66,
+          "gust_mps": 9.571,
+          "poa_wm2": 743.45,
+          "temp_c": 26.788,
+          "pv_kw": 1934.81,
+          "wind_kw": 330.132,
+          "forecast": {
+            "cloud_pct": 47.77,
+            "wind_mps": 7.392,
+            "wind_deg": 11.85,
+            "gust_mps": 8.992,
+            "poa_wm2": 754.28,
+            "temp_c": 26.881,
+            "pv_kw": 1959.369,
+            "wind_kw": 332.333
+          }
+        },
+        {
+          "t_s": 35,
+          "cloud_pct": 43.46,
+          "wind_mps": 7.103,
+          "wind_deg": 16.38,
+          "gust_mps": 8.595,
+          "poa_wm2": 781.1,
+          "temp_c": 26.871,
+          "pv_kw": 2021.877,
+          "wind_kw": 292.26,
+          "forecast": {
+            "cloud_pct": 47.47,
+            "wind_mps": 7.381,
+            "wind_deg": 11.66,
+            "gust_mps": 8.981,
+            "poa_wm2": 756.18,
+            "temp_c": 26.882,
+            "pv_kw": 1963.777,
+            "wind_kw": 330.852
+          }
+        },
+        {
+          "t_s": 40,
+          "cloud_pct": 45.4,
+          "wind_mps": 6.097,
+          "wind_deg": 12.09,
+          "gust_mps": 7.431,
+          "poa_wm2": 769.34,
+          "temp_c": 26.893,
+          "pv_kw": 1994.357,
+          "wind_kw": 176.01,
+          "forecast": {
+            "cloud_pct": 44.44,
+            "wind_mps": 7.274,
+            "wind_deg": 9.69,
+            "gust_mps": 8.874,
+            "poa_wm2": 775.23,
+            "temp_c": 26.893,
+            "pv_kw": 2008.073,
+            "wind_kw": 315.617
+          }
+        },
+        {
+          "t_s": 45,
+          "cloud_pct": 37.96,
+          "wind_mps": 6.791,
+          "wind_deg": 7.03,
+          "gust_mps": 7.91,
+          "poa_wm2": 811.65,
+          "temp_c": 26.911,
+          "pv_kw": 2092.013,
+          "wind_kw": 252.396,
+          "forecast": {
+            "cloud_pct": 39.38,
+            "wind_mps": 7.096,
+            "wind_deg": 6.42,
+            "gust_mps": 8.696,
+            "poa_wm2": 804.16,
+            "temp_c": 26.91,
+            "pv_kw": 2074.786,
+            "wind_kw": 291.246
+          }
+        },
+        {
+          "t_s": 50,
+          "cloud_pct": 30.55,
+          "wind_mps": 6.593,
+          "wind_deg": 1.35,
+          "gust_mps": 7.741,
+          "poa_wm2": 846.29,
+          "temp_c": 26.964,
+          "pv_kw": 2170.648,
+          "wind_kw": 228.946,
+          "forecast": {
+            "cloud_pct": 33.41,
+            "wind_mps": 6.885,
+            "wind_deg": 2.56,
+            "gust_mps": 8.485,
+            "poa_wm2": 833.82,
+            "temp_c": 26.931,
+            "pv_kw": 2142.558,
+            "wind_kw": 264.005
+          }
+        },
+        {
+          "t_s": 55,
+          "cloud_pct": 23.86,
+          "wind_mps": 6.298,
+          "wind_deg": 355.97,
+          "gust_mps": 7.74,
+          "poa_wm2": 871.14,
+          "temp_c": 27.006,
+          "pv_kw": 2226.485,
+          "wind_kw": 196.523,
+          "forecast": {
+            "cloud_pct": 27.61,
+            "wind_mps": 6.681,
+            "wind_deg": 358.81,
+            "gust_mps": 8.281,
+            "poa_wm2": 857.96,
+            "temp_c": 26.952,
+            "pv_kw": 2197.227,
+            "wind_kw": 239.106
+          }
+        },
+        {
+          "t_s": 60,
+          "cloud_pct": 20.97,
+          "wind_mps": 6.347,
+          "wind_deg": 350.73,
+          "gust_mps": 7.931,
+          "poa_wm2": 879.98,
+          "temp_c": 27.0,
+          "pv_kw": 2246.458,
+          "wind_kw": 201.612,
+          "forecast": {
+            "cloud_pct": 22.76,
+            "wind_mps": 6.509,
+            "wind_deg": 355.67,
+            "gust_mps": 8.109,
+            "poa_wm2": 874.65,
+            "temp_c": 26.969,
+            "pv_kw": 2234.767,
+            "wind_kw": 219.383
+          }
+        },
+        {
+          "t_s": 65,
+          "cloud_pct": 15.42,
+          "wind_mps": 5.928,
+          "wind_deg": 350.74,
+          "gust_mps": 7.173,
+          "poa_wm2": 893.76,
+          "temp_c": 27.045,
+          "pv_kw": 2276.915,
+          "wind_kw": 159.896,
+          "forecast": {
+            "cloud_pct": 19.17,
+            "wind_mps": 6.382,
+            "wind_deg": 353.34,
+            "gust_mps": 7.982,
+            "poa_wm2": 884.93,
+            "temp_c": 26.982,
+            "pv_kw": 2257.749,
+            "wind_kw": 205.452
+          }
+        },
+        {
+          "t_s": 70,
+          "cloud_pct": 17.67,
+          "wind_mps": 5.468,
+          "wind_deg": 351.05,
+          "gust_mps": 7.962,
+          "poa_wm2": 888.7,
+          "temp_c": 27.056,
+          "pv_kw": 2265.453,
+          "wind_kw": 120.388,
+          "forecast": {
+            "cloud_pct": 16.8,
+            "wind_mps": 6.299,
+            "wind_deg": 351.81,
+            "gust_mps": 7.899,
+            "poa_wm2": 890.75,
+            "temp_c": 26.99,
+            "pv_kw": 2270.72,
+            "wind_kw": 196.551
+          }
+        },
+        {
+          "t_s": 75,
+          "cloud_pct": 16.68,
+          "wind_mps": 6.063,
+          "wind_deg": 353.84,
+          "gust_mps": 8.188,
+          "poa_wm2": 891.02,
+          "temp_c": 27.047,
+          "pv_kw": 2270.745,
+          "wind_kw": 172.749,
+          "forecast": {
+            "cloud_pct": 15.39,
+            "wind_mps": 6.249,
+            "wind_deg": 350.9,
+            "gust_mps": 7.849,
+            "poa_wm2": 893.84,
+            "temp_c": 26.995,
+            "pv_kw": 2277.599,
+            "wind_kw": 191.375
+          }
+        },
+        {
+          "t_s": 80,
+          "cloud_pct": 16.14,
+          "wind_mps": 6.579,
+          "wind_deg": 353.81,
+          "gust_mps": 8.081,
+          "poa_wm2": 892.22,
+          "temp_c": 27.053,
+          "pv_kw": 2273.375,
+          "wind_kw": 227.28,
+          "forecast": {
+            "cloud_pct": 14.63,
+            "wind_mps": 6.222,
+            "wind_deg": 350.41,
+            "gust_mps": 7.822,
+            "poa_wm2": 895.39,
+            "temp_c": 26.998,
+            "pv_kw": 2281.039,
+            "wind_kw": 188.631
+          }
+        },
+        {
+          "t_s": 85,
+          "cloud_pct": 17.82,
+          "wind_mps": 6.404,
+          "wind_deg": 350.1,
+          "gust_mps": 7.502,
+          "poa_wm2": 888.32,
+          "temp_c": 27.087,
+          "pv_kw": 2264.275,
+          "wind_kw": 207.781,
+          "forecast": {
+            "cloud_pct": 14.26,
+            "wind_mps": 6.209,
+            "wind_deg": 350.17,
+            "gust_mps": 7.809,
+            "poa_wm2": 896.11,
+            "temp_c": 26.999,
+            "pv_kw": 2282.649,
+            "wind_kw": 187.304
+          }
+        },
+        {
+          "t_s": 90,
+          "cloud_pct": 16.09,
+          "wind_mps": 6.698,
+          "wind_deg": 350.94,
+          "gust_mps": 8.707,
+          "poa_wm2": 892.32,
+          "temp_c": 27.046,
+          "pv_kw": 2273.682,
+          "wind_kw": 241.125,
+          "forecast": {
+            "cloud_pct": 14.1,
+            "wind_mps": 6.204,
+            "wind_deg": 350.07,
+            "gust_mps": 7.804,
+            "poa_wm2": 896.43,
+            "temp_c": 27.0,
+            "pv_kw": 2283.348,
+            "wind_kw": 186.719
+          }
+        },
+        {
+          "t_s": 95,
+          "cloud_pct": 13.59,
+          "wind_mps": 6.612,
+          "wind_deg": 348.76,
+          "gust_mps": 9.07,
+          "poa_wm2": 897.39,
+          "temp_c": 27.073,
+          "pv_kw": 2284.735,
+          "wind_kw": 231.126,
+          "forecast": {
+            "cloud_pct": 14.04,
+            "wind_mps": 6.201,
+            "wind_deg": 350.02,
+            "gust_mps": 7.801,
+            "poa_wm2": 896.56,
+            "temp_c": 27.0,
+            "pv_kw": 2283.627,
+            "wind_kw": 186.483
+          }
+        },
+        {
+          "t_s": 100,
+          "cloud_pct": 20.01,
+          "wind_mps": 6.835,
+          "wind_deg": 349.34,
+          "gust_mps": 9.583,
+          "poa_wm2": 882.66,
+          "temp_c": 27.075,
+          "pv_kw": 2251.708,
+          "wind_kw": 257.818,
+          "forecast": {
+            "cloud_pct": 14.01,
+            "wind_mps": 6.2,
+            "wind_deg": 350.01,
+            "gust_mps": 7.8,
+            "poa_wm2": 896.6,
+            "temp_c": 27.0,
+            "pv_kw": 2283.729,
+            "wind_kw": 186.397
+          }
+        }
+      ]
+    },
+    "IEEE13": {
+      "pv_capacity_kw": 18000,
+      "wind_capacity_kw": 4000,
+      "samples": [
+        {
+          "t_s": 0,
+          "cloud_pct": 33.79,
+          "wind_mps": 8.124,
+          "wind_deg": 307.78,
+          "gust_mps": 9.592,
+          "poa_wm2": 832.09,
+          "temp_c": 24.852,
+          "pv_kw": 12951.347,
+          "wind_kw": 1197.431,
+          "forecast": {
+            "cloud_pct": 35.63,
+            "wind_mps": 8.122,
+            "wind_deg": 305.41,
+            "gust_mps": 9.722,
+            "poa_wm2": 823.35,
+            "temp_c": 24.998,
+            "pv_kw": 12821.91,
+            "wind_kw": 1196.565
+          }
+        },
+        {
+          "t_s": 5,
+          "cloud_pct": 42.15,
+          "wind_mps": 7.782,
+          "wind_deg": 308.88,
+          "gust_mps": 9.115,
+          "poa_wm2": 788.77,
+          "temp_c": 24.859,
+          "pv_kw": 12347.6,
+          "wind_kw": 1044.829,
+          "forecast": {
+            "cloud_pct": 36.39,
+            "wind_mps": 8.149,
+            "wind_deg": 305.9,
+            "gust_mps": 9.749,
+            "poa_wm2": 819.63,
+            "temp_c": 24.995,
+            "pv_kw": 12770.513,
+            "wind_kw": 1209.024
+          }
+        },
+        {
+          "t_s": 10,
+          "cloud_pct": 41.51,
+          "wind_mps": 8.401,
+          "wind_deg": 310.72,
+          "gust_mps": 10.17,
+          "poa_wm2": 792.42,
+          "temp_c": 24.824,
+          "pv_kw": 12400.633,
+          "wind_kw": 1330.665,
+          "forecast": {
+            "cloud_pct": 37.8,
+            "wind_mps": 8.199,
+            "wind_deg": 306.81,
+            "gust_mps": 9.799,
+            "poa_wm2": 812.5,
+            "temp_c": 24.99,
+            "pv_kw": 12671.706,
+            "wind_kw": 1232.452
+          }
+        },
+        {
+          "t_s": 15,
+          "cloud_pct": 41.66,
+          "wind_mps": 8.573,
+          "wind_deg": 310.44,
+          "gust_mps": 10.08,
+          "poa_wm2": 791.56,
+          "temp_c": 24.785,
+          "pv_kw": 12390.62,
+          "wind_kw": 1418.381,
+          "forecast": {
+            "cloud_pct": 40.17,
+            "wind_mps": 8.282,
+            "wind_deg": 308.34,
+            "gust_mps": 9.882,
+            "poa_wm2": 799.89,
+            "temp_c": 24.982,
+            "pv_kw": 12496.322,
+            "wind_kw": 1272.544
+          }
+        },
+        {
+          "t_s": 20,
+          "cloud_pct": 45.87,
+          "wind_mps": 8.58,
+          "wind_deg": 315.88,
+          "gust_mps": 10.219,
+          "poa_wm2": 766.42,
+          "temp_c": 24.72,
+          "pv_kw": 12040.466,
+          "wind_kw": 1421.695,
+          "forecast": {
+            "cloud_pct": 43.76,
+            "wind_mps": 8.409,
+            "wind_deg": 310.67,
+            "gust_mps": 10.009,
+            "poa_wm2": 779.32,
+            "temp_c": 24.969,
+            "pv_kw": 12208.906,
+            "wind_kw": 1334.822
+          }
+        },
+        {
+          "t_s": 25,
+          "cloud_pct": 50.75,
+          "wind_mps": 8.215,
+          "wind_deg": 317.32,
+          "gust_mps": 10.199,
+          "poa_wm2": 734.21,
+          "temp_c": 24.725,
+          "pv_kw": 11583.334,
+          "wind_kw": 1240.329,
+          "forecast": {
+            "cloud_pct": 48.61,
+            "wind_mps": 8.581,
+            "wind_deg": 313.81,
+            "gust_mps": 10.181,
+            "poa_wm2": 748.7,
+            "temp_c": 24.952,
+            "pv_kw": 11777.663,
+            "wind_kw": 1422.085
+          }
+        },
+        {
+          "t_s": 30,
+          "cloud_pct": 59.76,
+          "wind_mps": 8.868,
+          "wind_deg": 329.26,
+          "gust_mps": 10.705,
+          "poa_wm2": 666.24,
+          "temp_c": 24.693,
+          "pv_kw": 10606.317,
+          "wind_kw": 1576.483,
+          "forecast": {
+            "cloud_pct": 54.41,
+            "wind_mps": 8.785,
+            "wind_deg": 317.56,
+            "gust_mps": 10.385,
+            "poa_wm2": 707.95,
+            "temp_c": 24.931,
+            "pv_kw": 11197.407,
+            "wind_kw": 1530.887
+          }
+        },
+        {
+          "t_s": 35,
+          "cloud_pct": 62.53,
+          "wind_mps": 9.214,
+          "wind_deg": 331.74,
+          "gust_mps": 10.982,
+          "poa_wm2": 643.16,
+          "temp_c": 24.644,
+          "pv_kw": 10271.926,
+          "wind_kw": 1776.084,
+          "forecast": {
+            "cloud_pct": 60.38,
+            "wind_mps": 8.996,
+            "wind_deg": 321.42,
+            "gust_mps": 10.596,
+            "poa_wm2": 661.18,
+            "temp_c": 24.91,
+            "pv_kw": 10522.726,
+            "wind_kw": 1648.381
+          }
+        },
+        {
+          "t_s": 40,
+          "cloud_pct": 68.38,
+          "wind_mps": 9.434,
+          "wind_deg": 332.64,
+          "gust_mps": 10.983,
+          "poa_wm2": 590.87,
+          "temp_c": 24.678,
+          "pv_kw": 9499.348,
+          "wind_kw": 1910.668,
+          "forecast": {
+            "cloud_pct": 65.44,
+            "wind_mps": 9.174,
+            "wind_deg": 324.69,
+            "gust_mps": 10.774,
+            "poa_wm2": 617.76,
+            "temp_c": 24.893,
+            "pv_kw": 9888.141,
+            "wind_kw": 1752.288
+          }
+        },
+        {
+          "t_s": 45,
+          "cloud_pct": 68.3,
+          "wind_mps": 9.408,
+          "wind_deg": 333.97,
+          "gust_mps": 10.947,
+          "poa_wm2": 591.64,
+          "temp_c": 24.745,
+          "pv_kw": 9508.057,
+          "wind_kw": 1894.974,
+          "forecast": {
+            "cloud_pct": 68.47,
+            "wind_mps": 9.281,
+            "wind_deg": 326.66,
+            "gust_mps": 10.881,
+            "poa_wm2": 589.99,
+            "temp_c": 24.882,
+            "pv_kw": 9478.058,
+            "wind_kw": 1816.71
+          }
+        },
+        {
+          "t_s": 50,
+          "cloud_pct": 68.45,
+          "wind_mps": 9.638,
+          "wind_deg": 333.77,
+          "gust_mps": 11.975,
+          "poa_wm2": 590.23,
+          "temp_c": 24.758,
+          "pv_kw": 9486.623,
+          "wind_kw": 2041.74,
+          "forecast": {
+            "cloud_pct": 68.77,
+            "wind_mps": 9.292,
+            "wind_deg": 326.85,
+            "gust_mps": 10.892,
+            "poa_wm2": 587.27,
+            "temp_c": 24.881,
+            "pv_kw": 9437.655,
+            "wind_kw": 1822.955
+          }
+        },
+        {
+          "t_s": 55,
+          "cloud_pct": 65.08,
+          "wind_mps": 9.501,
+          "wind_deg": 327.54,
+          "gust_mps": 11.564,
+          "poa_wm2": 620.95,
+          "temp_c": 24.789,
+          "pv_kw": 9939.505,
+          "wind_kw": 1953.311,
+          "forecast": {
+            "cloud_pct": 66.24,
+            "wind_mps": 9.202,
+            "wind_deg": 325.21,
+            "gust_mps": 10.802,
+            "poa_wm2": 610.57,
+            "temp_c": 24.89,
+            "pv_kw": 9782.259,
+            "wind_kw": 1769.109
+          }
+        },
+        {
+          "t_s": 60,
+          "cloud_pct": 60.33,
+          "wind_mps": 8.932,
+          "wind_deg": 324.18,
+          "gust_mps": 10.573,
+          "poa_wm2": 661.6,
+          "temp_c": 24.839,
+          "pv_kw": 10532.185,
+          "wind_kw": 1612.161,
+          "forecast": {
+            "cloud_pct": 61.5,
+            "wind_mps": 9.035,
+            "wind_deg": 322.15,
+            "gust_mps": 10.635,
+            "poa_wm2": 651.84,
+            "temp_c": 24.906,
+            "pv_kw": 10386.997,
+            "wind_kw": 1671.084
+          }
+        },
+        {
+          "t_s": 65,
+          "cloud_pct": 51.27,
+          "wind_mps": 8.222,
+          "wind_deg": 318.38,
+          "gust_mps": 9.426,
+          "poa_wm2": 730.62,
+          "temp_c": 24.892,
+          "pv_kw": 11523.604,
+          "wind_kw": 1243.665,
+          "forecast": {
+            "cloud_pct": 55.62,
+            "wind_mps": 8.828,
+            "wind_deg": 318.34,
+            "gust_mps": 10.428,
+            "poa_wm2": 698.85,
+            "temp_c": 24.927,
+            "pv_kw": 11066.878,
+            "wind_kw": 1554.285
+          }
+        },
+        {
+          "t_s": 70,
+          "cloud_pct": 43.7,
+          "wind_mps": 7.328,
+          "wind_deg": 313.05,
+          "gust_mps": 8.978,
+          "poa_wm2": 779.66,
+          "temp_c": 24.942,
+          "pv_kw": 12215.177,
+          "wind_kw": 861.84,
+          "forecast": {
+            "cloud_pct": 49.72,
+            "wind_mps": 8.619,
+            "wind_deg": 314.52,
+            "gust_mps": 10.219,
+            "poa_wm2": 741.3,
+            "temp_c": 24.948,
+            "pv_kw": 11672.862,
+            "wind_kw": 1442.384
+          }
+        },
+        {
+          "t_s": 75,
+          "cloud_pct": 39.76,
+          "wind_mps": 7.832,
+          "wind_deg": 314.55,
+          "gust_mps": 9.017,
+          "poa_wm2": 802.1,
+          "temp_c": 24.935,
+          "pv_kw": 12529.783,
+          "wind_kw": 1066.023,
+          "forecast": {
+            "cloud_pct": 44.63,
+            "wind_mps": 8.44,
+            "wind_deg": 311.23,
+            "gust_mps": 10.04,
+            "poa_wm2": 774.04,
+            "temp_c": 24.966,
+            "pv_kw": 12134.907,
+            "wind_kw": 1350.272
+          }
+        },
+        {
+          "t_s": 80,
+          "cloud_pct": 33.99,
+          "wind_mps": 7.041,
+          "wind_deg": 308.65,
+          "gust_mps": 9.195,
+          "poa_wm2": 831.13,
+          "temp_c": 24.99,
+          "pv_kw": 12930.093,
+          "wind_kw": 757.423,
+          "forecast": {
+            "cloud_pct": 40.78,
+            "wind_mps": 8.304,
+            "wind_deg": 308.74,
+            "gust_mps": 9.904,
+            "poa_wm2": 796.49,
+            "temp_c": 24.98,
+            "pv_kw": 12448.973,
+            "wind_kw": 1283.076
+          }
+        },
+        {
+          "t_s": 85,
+          "cloud_pct": 33.09,
+          "wind_mps": 7.001,
+          "wind_deg": 311.66,
+          "gust_mps": 8.471,
+          "poa_wm2": 835.25,
+          "temp_c": 24.983,
+          "pv_kw": 12987.487,
+          "wind_kw": 743.276,
+          "forecast": {
+            "cloud_pct": 38.18,
+            "wind_mps": 8.212,
+            "wind_deg": 307.06,
+            "gust_mps": 9.812,
+            "poa_wm2": 810.5,
+            "temp_c": 24.989,
+            "pv_kw": 12643.832,
+            "wind_kw": 1238.946
+          }
+        },
+        {
+          "t_s": 90,
+          "cloud_pct": 28.41,
+          "wind_mps": 7.557,
+          "wind_deg": 309.49,
+          "gust_mps": 9.914,
+          "poa_wm2": 854.91,
+          "temp_c": 25.014,
+          "pv_kw": 13256.455,
+          "wind_kw": 951.261,
+          "forecast": {
+            "cloud_pct": 36.61,
+            "wind_mps": 8.157,
+            "wind_deg": 306.04,
+            "gust_mps": 9.757,
+            "poa_wm2": 818.54,
+            "temp_c": 24.994,
+            "pv_kw": 12755.355,
+            "wind_kw": 1212.661
+          }
+        },
+        {
+          "t_s": 95,
+          "cloud_pct": 27.2,
+          "wind_mps": 6.69,
+          "wind_deg": 308.24,
+          "gust_mps": 8.882,
+          "poa_wm2": 859.51,
+          "temp_c": 25.034,
+          "pv_kw": 13318.427,
+          "wind_kw": 640.631,
+          "forecast": {
+            "cloud_pct": 35.74,
+            "wind_mps": 8.126,
+            "wind_deg": 305.48,
+            "gust_mps": 9.726,
+            "poa_wm2": 822.8,
+            "temp_c": 24.997,
+            "pv_kw": 12814.314,
+            "wind_kw": 1198.419
+          }
+        },
+        {
+          "t_s": 100,
+          "cloud_pct": 29.81,
+          "wind_mps": 7.425,
+          "wind_deg": 312.26,
+          "gust_mps": 8.917,
+          "poa_wm2": 849.36,
+          "temp_c": 25.027,
+          "pv_kw": 13179.402,
+          "wind_kw": 898.932,
+          "forecast": {
+            "cloud_pct": 35.32,
+            "wind_mps": 8.111,
+            "wind_deg": 305.2,
+            "gust_mps": 9.711,
+            "poa_wm2": 824.88,
+            "temp_c": 24.999,
+            "pv_kw": 12843.015,
+            "wind_kw": 1191.392
+          }
+        }
+      ]
+    },
+    "IEEE37": {
+      "pv_capacity_kw": 15000,
+      "wind_capacity_kw": 3000,
+      "samples": [
+        {
+          "t_s": 0,
+          "cloud_pct": 54.59,
+          "wind_mps": 9.469,
+          "wind_deg": 280.62,
+          "gust_mps": 10.62,
+          "poa_wm2": 706.58,
+          "temp_c": 24.001,
+          "pv_kw": 9352.74,
+          "wind_kw": 1449.768,
+          "forecast": {
+            "cloud_pct": 51.03,
+            "wind_mps": 9.601,
+            "wind_deg": 275.02,
+            "gust_mps": 11.201,
+            "poa_wm2": 732.28,
+            "temp_c": 24.0,
+            "pv_kw": 9660.448,
+            "wind_kw": 1513.251
+          }
+        },
+        {
+          "t_s": 5,
+          "cloud_pct": 59.89,
+          "wind_mps": 9.739,
+          "wind_deg": 280.13,
+          "gust_mps": 10.771,
+          "poa_wm2": 665.16,
+          "temp_c": 24.004,
+          "pv_kw": 8851.967,
+          "wind_kw": 1581.65,
+          "forecast": {
+            "cloud_pct": 51.08,
+            "wind_mps": 9.603,
+            "wind_deg": 275.05,
+            "gust_mps": 11.203,
+            "poa_wm2": 731.91,
+            "temp_c": 24.0,
+            "pv_kw": 9655.97,
+            "wind_kw": 1514.181
+          }
+        },
+        {
+          "t_s": 10,
+          "cloud_pct": 59.56,
+          "wind_mps": 9.041,
+          "wind_deg": 280.21,
+          "gust_mps": 11.127,
+          "poa_wm2": 667.89,
+          "temp_c": 24.064,
+          "pv_kw": 8882.803,
+          "wind_kw": 1255.912,
+          "forecast": {
+            "cloud_pct": 51.22,
+            "wind_mps": 9.608,
+            "wind_deg": 275.14,
+            "gust_mps": 11.208,
+            "poa_wm2": 730.95,
+            "temp_c": 23.999,
+            "pv_kw": 9644.611,
+            "wind_kw": 1516.534
+          }
+        },
+        {
+          "t_s": 15,
+          "cloud_pct": 56.32,
+          "wind_mps": 8.577,
+          "wind_deg": 274.88,
+          "gust_mps": 9.832,
+          "poa_wm2": 693.52,
+          "temp_c": 24.029,
+          "pv_kw": 9194.343,
+          "wind_kw": 1065.24,
+          "forecast": {
+            "cloud_pct": 51.53,
+            "wind_mps": 9.619,
+            "wind_deg": 275.35,
+            "gust_mps": 11.219,
+            "poa_wm2": 728.75,
+            "temp_c": 23.998,
+            "pv_kw": 9618.305,
+            "wind_kw": 1521.968
+          }
+        },
+        {
+          "t_s": 20,
+          "cloud_pct": 59.08,
+          "wind_mps": 8.707,
+          "wind_deg": 272.67,
+          "gust_mps": 9.879,
+          "poa_wm2": 671.74,
+          "temp_c": 24.045,
+          "pv_kw": 8930.294,
+          "wind_kw": 1116.671,
+          "forecast": {
+            "cloud_pct": 52.19,
+            "wind_mps": 9.642,
+            "wind_deg": 275.77,
+            "gust_mps": 11.242,
+            "poa_wm2": 724.08,
+            "temp_c": 23.996,
+            "pv_kw": 9562.611,
+            "wind_kw": 1533.392
+          }
+        },
+        {
+          "t_s": 25,
+          "cloud_pct": 56.1,
+          "wind_mps": 9.062,
+          "wind_deg": 276.55,
+          "gust_mps": 11.273,
+          "poa_wm2": 695.24,
+          "temp_c": 24.084,
+          "pv_kw": 9212.837,
+          "wind_kw": 1264.744,
+          "forecast": {
+            "cloud_pct": 53.45,
+            "wind_mps": 9.686,
+            "wind_deg": 276.58,
+            "gust_mps": 11.286,
+            "poa_wm2": 715.04,
+            "temp_c": 23.991,
+            "pv_kw": 9454.6,
+            "wind_kw": 1555.255
+          }
+        },
+        {
+          "t_s": 30,
+          "cloud_pct": 56.18,
+          "wind_mps": 9.827,
+          "wind_deg": 281.17,
+          "gust_mps": 11.704,
+          "poa_wm2": 694.56,
+          "temp_c": 24.089,
+          "pv_kw": 9204.484,
+          "wind_kw": 1626.167,
+          "forecast": {
+            "cloud_pct": 55.6,
+            "wind_mps": 9.762,
+            "wind_deg": 277.98,
+            "gust_mps": 11.362,
+            "poa_wm2": 699.0,
+            "temp_c": 23.984,
+            "pv_kw": 9262.263,
+            "wind_kw": 1593.3
+          }
+        },
+        {
+          "t_s": 35,
+          "cloud_pct": 60.16,
+          "wind_mps": 10.412,
+          "wind_deg": 285.3,
+          "gust_mps": 11.824,
+          "poa_wm2": 662.97,
+          "temp_c": 24.051,
+          "pv_kw": 8823.471,
+          "wind_kw": 1943.159,
+          "forecast": {
+            "cloud_pct": 58.94,
+            "wind_mps": 9.88,
+            "wind_deg": 280.13,
+            "gust_mps": 11.48,
+            "poa_wm2": 672.94,
+            "temp_c": 23.972,
+            "pv_kw": 8947.675,
+            "wind_kw": 1653.355
+          }
+        },
+        {
+          "t_s": 40,
+          "cloud_pct": 66.88,
+          "wind_mps": 10.5,
+          "wind_deg": 290.04,
+          "gust_mps": 11.874,
+          "poa_wm2": 604.74,
+          "temp_c": 23.969,
+          "pv_kw": 8112.227,
+          "wind_kw": 1994.043,
+          "forecast": {
+            "cloud_pct": 63.55,
+            "wind_mps": 10.043,
+            "wind_deg": 283.12,
+            "gust_mps": 11.643,
+            "poa_wm2": 634.35,
+            "temp_c": 23.956,
+            "pv_kw": 8477.505,
+            "wind_kw": 1738.891
+          }
+        },
+        {
+          "t_s": 45,
+          "cloud_pct": 73.34,
+          "wind_mps": 10.23,
+          "wind_deg": 289.56,
+          "gust_mps": 11.775,
+          "poa_wm2": 542.94,
+          "temp_c": 23.931,
+          "pv_kw": 7342.379,
+          "wind_kw": 1840.836,
+          "forecast": {
+            "cloud_pct": 69.21,
+            "wind_mps": 10.243,
+            "wind_deg": 286.78,
+            "gust_mps": 11.843,
+            "poa_wm2": 583.11,
+            "temp_c": 23.936,
+            "pv_kw": 7844.998,
+            "wind_kw": 1847.544
+          }
+        },
+        {
+          "t_s": 50,
+          "cloud_pct": 80.29,
+          "wind_mps": 10.147,
+          "wind_deg": 299.46,
+          "gust_mps": 12.153,
+          "poa_wm2": 470.07,
+          "temp_c": 23.903,
+          "pv_kw": 6416.939,
+          "wind_kw": 1795.201,
+          "forecast": {
+            "cloud_pct": 75.22,
+            "wind_mps": 10.455,
+            "wind_deg": 290.67,
+            "gust_mps": 12.055,
+            "poa_wm2": 523.82,
+            "temp_c": 23.915,
+            "pv_kw": 7101.592,
+            "wind_kw": 1967.848
+          }
+        },
+        {
+          "t_s": 55,
+          "cloud_pct": 84.57,
+          "wind_mps": 9.853,
+          "wind_deg": 296.44,
+          "gust_mps": 11.522,
+          "poa_wm2": 421.85,
+          "temp_c": 23.897,
+          "pv_kw": 5793.891,
+          "wind_kw": 1639.301,
+          "forecast": {
+            "cloud_pct": 80.55,
+            "wind_mps": 10.643,
+            "wind_deg": 294.12,
+            "gust_mps": 12.243,
+            "poa_wm2": 467.13,
+            "temp_c": 23.896,
+            "pv_kw": 6379.297,
+            "wind_kw": 2078.657
+          }
+        },
+        {
+          "t_s": 60,
+          "cloud_pct": 91.16,
+          "wind_mps": 10.098,
+          "wind_deg": 295.27,
+          "gust_mps": 11.787,
+          "poa_wm2": 342.84,
+          "temp_c": 23.904,
+          "pv_kw": 4755.378,
+          "wind_kw": 1768.562,
+          "forecast": {
+            "cloud_pct": 84.07,
+            "wind_mps": 10.767,
+            "wind_deg": 296.4,
+            "gust_mps": 12.367,
+            "poa_wm2": 427.61,
+            "temp_c": 23.883,
+            "pv_kw": 5869.061,
+            "wind_kw": 2153.937
+          }
+        },
+        {
+          "t_s": 65,
+          "cloud_pct": 83.54,
+          "wind_mps": 10.191,
+          "wind_deg": 290.73,
+          "gust_mps": 12.203,
+          "poa_wm2": 433.7,
+          "temp_c": 23.927,
+          "pv_kw": 5947.015,
+          "wind_kw": 1818.877,
+          "forecast": {
+            "cloud_pct": 84.94,
+            "wind_mps": 10.798,
+            "wind_deg": 296.96,
+            "gust_mps": 12.398,
+            "poa_wm2": 417.58,
+            "temp_c": 23.88,
+            "pv_kw": 5738.71,
+            "wind_kw": 2172.815
+          }
+        },
+        {
+          "t_s": 70,
+          "cloud_pct": 79.67,
+          "wind_mps": 9.979,
+          "wind_deg": 292.9,
+          "gust_mps": 11.88,
+          "poa_wm2": 476.77,
+          "temp_c": 23.969,
+          "pv_kw": 6500.961,
+          "wind_kw": 1704.891,
+          "forecast": {
+            "cloud_pct": 82.95,
+            "wind_mps": 10.728,
+            "wind_deg": 295.67,
+            "gust_mps": 12.328,
+            "poa_wm2": 440.43,
+            "temp_c": 23.887,
+            "pv_kw": 6035.182,
+            "wind_kw": 2129.676
+          }
+        },
+        {
+          "t_s": 75,
+          "cloud_pct": 69.85,
+          "wind_mps": 9.509,
+          "wind_deg": 288.65,
+          "gust_mps": 11.247,
+          "poa_wm2": 577.01,
+          "temp_c": 23.993,
+          "pv_kw": 7767.059,
+          "wind_kw": 1468.957,
+          "forecast": {
+            "cloud_pct": 78.58,
+            "wind_mps": 10.573,
+            "wind_deg": 292.84,
+            "gust_mps": 12.173,
+            "poa_wm2": 488.59,
+            "temp_c": 23.903,
+            "pv_kw": 6654.074,
+            "wind_kw": 2037.129
+          }
+        },
+        {
+          "t_s": 80,
+          "cloud_pct": 62.87,
+          "wind_mps": 9.688,
+          "wind_deg": 282.37,
+          "gust_mps": 11.353,
+          "poa_wm2": 640.27,
+          "temp_c": 23.998,
+          "pv_kw": 8548.517,
+          "wind_kw": 1555.887,
+          "forecast": {
+            "cloud_pct": 72.83,
+            "wind_mps": 10.371,
+            "wind_deg": 289.13,
+            "gust_mps": 11.971,
+            "poa_wm2": 547.95,
+            "temp_c": 23.923,
+            "pv_kw": 7405.657,
+            "wind_kw": 1919.491
+          }
+        },
+        {
+          "t_s": 85,
+          "cloud_pct": 56.84,
+          "wind_mps": 8.682,
+          "wind_deg": 277.89,
+          "gust_mps": 10.193,
+          "poa_wm2": 689.5,
+          "temp_c": 23.994,
+          "pv_kw": 9147.246,
+          "wind_kw": 1106.46,
+          "forecast": {
+            "cloud_pct": 66.85,
+            "wind_mps": 10.16,
+            "wind_deg": 285.26,
+            "gust_mps": 11.76,
+            "poa_wm2": 604.96,
+            "temp_c": 23.944,
+            "pv_kw": 8115.873,
+            "wind_kw": 1801.812
+          }
+        },
+        {
+          "t_s": 90,
+          "cloud_pct": 51.86,
+          "wind_mps": 8.995,
+          "wind_deg": 280.49,
+          "gust_mps": 9.845,
+          "poa_wm2": 726.46,
+          "temp_c": 23.994,
+          "pv_kw": 9591.181,
+          "wind_kw": 1235.763,
+          "forecast": {
+            "cloud_pct": 61.56,
+            "wind_mps": 9.973,
+            "wind_deg": 281.83,
+            "gust_mps": 11.573,
+            "poa_wm2": 651.38,
+            "temp_c": 23.963,
+            "pv_kw": 8685.616,
+            "wind_kw": 1701.596
+          }
+        },
+        {
+          "t_s": 95,
+          "cloud_pct": 50.94,
+          "wind_mps": 9.073,
+          "wind_deg": 278.95,
+          "gust_mps": 10.688,
+          "poa_wm2": 732.88,
+          "temp_c": 24.047,
+          "pv_kw": 9665.505,
+          "wind_kw": 1269.689,
+          "forecast": {
+            "cloud_pct": 57.45,
+            "wind_mps": 9.828,
+            "wind_deg": 279.17,
+            "gust_mps": 11.428,
+            "poa_wm2": 684.76,
+            "temp_c": 23.977,
+            "pv_kw": 9090.611,
+            "wind_kw": 1626.379
+          }
+        },
+        {
+          "t_s": 100,
+          "cloud_pct": 53.27,
+          "wind_mps": 9.585,
+          "wind_deg": 273.27,
+          "gust_mps": 11.506,
+          "poa_wm2": 716.35,
+          "temp_c": 24.032,
+          "pv_kw": 9468.635,
+          "wind_kw": 1505.56,
+          "forecast": {
+            "cloud_pct": 54.61,
+            "wind_mps": 9.727,
+            "wind_deg": 277.34,
+            "gust_mps": 11.327,
+            "poa_wm2": 706.45,
+            "temp_c": 23.987,
+            "pv_kw": 9351.688,
+            "wind_kw": 1575.746
+          }
+        }
+      ]
+    }
+  }
+}

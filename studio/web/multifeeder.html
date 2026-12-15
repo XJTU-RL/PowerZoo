@@ -11,8 +11,8 @@
     <header>
       <img src="/logo.svg" width="32" alt="" /><strong>PowerZoo Studio</strong>
       <h1>多配网协同调频</h1>
-      <a href="/">单网分析 ↗</a><button id="reset">合成演示</button
-      ><button id="load">导入轨迹</button
+      <a href="/">单网分析 ↗</a><button id="weatherJump">分区天气 ↓</button
+      ><button id="reset">合成演示</button><button id="load">导入轨迹</button
       ><input type="file" hidden id="file" accept=".gz,.jsonl" />
     </header>
     <main>
@@ -78,7 +78,8 @@
               <thead>
                 <tr>
                   <th>配网</th>
-                  <th>请求</th>
+                  <th id="reportHead" hidden>上报</th>
+                  <th id="allocation">请求</th>
                   <th>PCC 实交</th>
                   <th id="gapLabel">正欠交</th>
                 </tr>
@@ -110,6 +111,8 @@
             导出 CSV
           </button>
         </div>
+        <div id="phases" hidden></div>
+        <p id="origin" hidden></p>
         <p id="statistics" hidden></p>
         <p id="clock" hidden></p>
         <div class="plots">
@@ -132,6 +135,36 @@
             实交为相对基线的变化。
           </p>
           <div id="sitePlots"></div>
+        </div>
+      </article>
+      <article id="zones">
+        <div class="tools">
+          <h2>分区天气与风光不确定性</h2>
+          <button id="zoneExample">合成样本</button>
+          <button id="zoneImport">导入天气</button>
+          <input type="file" hidden id="zoneFile" accept=".json" />
+          <a href="/zone-weather.json" download>下载样本</a>
+          <button id="zoneOff">关闭天气</button>
+        </div>
+        <p id="zoneError" role="alert"></p>
+        <p id="zoneSource"></p>
+        <div id="zoneBody" hidden>
+          <div class="tools">
+            <select id="zoneMetric" aria-label="天气指标"></select>
+            <b id="zoneStamp"></b>
+            <input
+              type="range"
+              min="0"
+              step="any"
+              id="zoneRange"
+              aria-label="独立预览天气时间"
+            />
+            <button id="zoneSync">跟随回放</button>
+          </div>
+          <p>
+            各图独立缩放，实线为样本值，虚线为预测值。偏差按样本减预测计算，风向取最短角差。拖动气象时间条仅预览天气。
+          </p>
+          <div id="zoneCards"></div>
         </div>
       </article>
     </main>
