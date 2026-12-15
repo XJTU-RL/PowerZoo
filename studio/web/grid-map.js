@@ -325,6 +325,7 @@ export function gridMap(enter, update) {
       targets.push([x, y, 36, 17, "Bus " + n]);
     });
     robot(c, 540, 299, "#196dc3", 1.1, time);
+    if (display.shiftLabel) tag(c, 540, 386, display.shiftLabel(f), "#405785");
     tag(c, 540, 345, display.controller || "调度智能体", navy, 16);
     c.restore();
   }

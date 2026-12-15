@@ -45,7 +45,22 @@ export async function readInput(file, frames) {
   return trace;
 }
 
-export function policyName(policy) {
+export function policyName(policy, source) {
+  if (source === "external-bus8") {
+    const name = policy.split("-")[0];
+    return (
+      {
+        original: "原比例",
+        legacy: "旧报量规则",
+        fixed: "固定上层 + 学习站内",
+        reported: "守恒报量权重",
+        greedy: "按上报短视选择",
+        ppo: "普通 PPO",
+        credit: "跨层信用校正 PPO",
+        response: "转移净收益校正",
+      }[name] ?? "控制来源未识别"
+    );
+  }
   const labels = {
     capacity: "按能力分配",
     fixed: "固定分配",
@@ -78,9 +93,122 @@ export function dispatchText(frame, time) {
     active +
     " ｜ " +
     (d.index / 10).toFixed(1) +
-    " s 新派单 · 请求 " +
+    " s 新派单" +
+    ("action" in d
+      ? d.action === null
+        ? " · 规则"
+        : " · 动作 " + d.action
+      : "") +
+    " · 请求 " +
     value(d.request) +
     " MW · 上报 / 分配（MW） " +
     orders.join("　")
   );
+}
+
+export const modeName = (mode) =>
+  ["原比例", "光伏优先", "储能优先"][mode] ?? "缺测";
+
+export function transferLabel(frame) {
+  const move = frame.transfer;
+  if (!move) return "尚无生效派单";
+  if (move.action === null) {
+    const delta = frame.sites.reduce((sum, s) => sum + s.shiftMW, 0);
+    return Math.abs(delta) < 1e-9
+      ? "规则分配 · 总量守恒"
+      : "规则分配 · 总差额 " + delta.toFixed(4) + " MW";
+  }
+  if (move.action === 0) return "保留合同分配";
+  const amount = frame.sites[stations.indexOf(move.to)].shiftMW;
+  if (Math.abs(amount) < 1e-9) return "动作 " + move.action + " · 无实际转移";
+  return (
+    move.from +
+    " → " +
+    move.to +
+    " · " +
+    (move.fraction === 1 ? "全部" : "一半") +
+    " · " +
+    amount.toFixed(4) +
+    " MW"
+  );
+}
+
+const mw = (v) => (Number.isFinite(v) ? Number(v.toFixed(4)).toFixed(4) : "—");
+
+export function transferPanel(root, frames, seek) {
+  root.hidden = frames.meta?.source !== "external-bus8";
+  root.replaceChildren();
+  if (root.hidden) return null;
+  const title = document.createElement("div");
+  title.className = "tools";
+  const heading = document.createElement("strong");
+  const jump = document.createElement("button");
+  const caption = document.createElement("small");
+  caption.textContent =
+    "订单差额 = 分配 − 合同基准 · 半量和全量均以可转量为准 · 单位 MW";
+  title.append(heading, jump, caption);
+  const cards = document.createElement("div");
+  cards.className = "shift-cards";
+  root.append(title, cards);
+  let max = 0,
+    peak = -1;
+  frames.forEach((f, k) => {
+    for (const site of f.sites) {
+      const value = Math.abs(site.shiftMW);
+      if (value > max + 1e-9) {
+        max = value;
+        peak = k;
+      }
+    }
+  });
+  jump.textContent =
+    peak < 0
+      ? "无订单偏移"
+      : "定位最大差额 · " + frames[peak].t.toFixed(1) + " s";
+  jump.disabled = peak < 0;
+  jump.onclick = () => seek(peak);
+  const renderers = stations.map((name, i) => {
+    const card = document.createElement("div");
+    card.innerHTML =
+      '<div class="shift-title"><b>' +
+      name +
+      '</b><strong></strong><em></em></div><div class="shift-bar"><i></i></div><div class="shift-values"></div>';
+    cards.append(card);
+    const bar = card.querySelector("i"),
+      label = card.querySelector("strong"),
+      mode = card.querySelector("em"),
+      values = card.querySelector(".shift-values");
+    return (site, selected) => {
+      card.classList.toggle("focus", selected === String(i));
+      const v = site.shiftMW;
+      const size =
+        max && v != null ? Math.min(50, (50 * Math.abs(v)) / max) : 0;
+      bar.style.width = size + "%";
+      bar.style.left = (v < 0 ? 50 - size : 50) + "%";
+      label.style.color = bar.style.backgroundColor =
+        v < -1e-9 ? "#ac5317" : "#067568";
+      label.textContent =
+        v == null ? "未派单" : (v >= 0.00005 ? "+" : "") + mw(v);
+      mode.textContent = modeName(site.raw.mode);
+      values.textContent =
+        "合同 " +
+        mw(site.baseMW) +
+        " → 分配 " +
+        mw(site.request / 1000) +
+        " · 实交 " +
+        mw(site.delivered / 1000) +
+        "\n储能目标 " +
+        mw(site.raw.battery_target_mw) +
+        " · 实发 " +
+        mw(site.raw.battery_mw) +
+        "\n光伏增量目标 " +
+        mw(site.raw.pv_target_mw) +
+        " · 实际增量 " +
+        mw(site.raw.pv_delta_mw);
+    };
+  });
+  return (frame, selected) => {
+    heading.textContent = "执行中 · " + transferLabel(frame);
+    renderers.forEach((render, i) => render(frame.sites[i], selected));
+  };
 }

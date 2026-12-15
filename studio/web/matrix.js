@@ -1,10 +1,25 @@
-// R5.5 的外部输入诊断。文件只有派单与执行，不含闭环频率。
+// R5.5 / R5.6 的外部输入诊断。文件只有派单与执行，不含闭环频率。
 import { stations } from "./holds.js";
 
 export const matrixOrder = ["IEEE13", "IEEE37", "IEEE34"];
+const weights = [7, 6, 2];
+const pairs = matrixOrder.flatMap((from) =>
+  matrixOrder.filter((to) => to !== from).map((to) => [from, to]),
+);
+export function transferAction(action) {
+  const [from, to] =
+    action > 0 ? pairs[Math.floor((action - 1) / 2)] : [null, null];
+  return {
+    action,
+    from,
+    to,
+    fraction: action > 0 ? (action % 2 ? 0.5 : 1) : null,
+  };
+}
+
 const limit = 64 * 1024 * 1024;
 function check(ok, what) {
-  if (!ok) throw new Error("R5.5 " + what);
+  if (!ok) throw new Error("固定输入轨迹：" + what);
 }
 function kw(v) {
   check(Number.isFinite(v * 1000) && Number.isFinite(v), "功率无效");
@@ -15,10 +30,15 @@ function ratio(v) {
 }
 
 function metadata(data) {
-  const { policy, step_mw, reserve_mw, ledger } = data;
+  const { policy, step_mw, reserve_mw, ledger, source } = data;
+  const external = source === "external-bus8";
+  check(source === undefined || external, "不支持的输入来源");
+  if (external) check(reserve_mw === 10, "合同总量应为 10 MW");
+  const policies = external
+    ? /^(original|legacy|fixed|reported|greedy|(credit|ppo|response)-[0-9]+)$/
+    : /^(fixed|capacity|old_ports|no_q|(credit|ppo)-[0-9]+)$/;
   check(
-    typeof policy === "string" &&
-      /^(fixed|capacity|old_ports|no_q|(credit|ppo)-[0-9]+)$/.test(policy),
+    typeof policy === "string" && policies.test(policy),
     "不支持的控制策略",
   );
   check(
@@ -43,6 +63,7 @@ function metadata(data) {
   }
   return {
     matrix: true,
+    source,
     arm: policy,
     case: data.case,
     contract_mw: reserve_mw,
@@ -60,29 +81,58 @@ function metadata(data) {
   };
 }
 
-function dispatch(rows) {
+function contract(request, cap, i) {
+  return (Math.max(-cap, Math.min(cap, request)) * weights[i]) / 15;
+}
+
+// 数字动作须与订单一致。规则可能未分完系统请求，单独按原订单展示。
+function checkTransfer(d, cap) {
+  if (d.action === null) return;
+  const expected = weights.map((_, i) => contract(d.request, cap, i));
+  if (d.action > 0 && d.request > 0 && d.request < cap) {
+    const { from, to, fraction } = transferAction(d.action);
+    const i = matrixOrder.indexOf(from),
+      j = matrixOrder.indexOf(to);
+    const moved =
+      fraction * Math.min(expected[i], contract(cap, cap, j) - expected[j]);
+    expected[i] -= moved;
+    expected[j] += moved;
+  }
+  check(
+    expected.every((v, i) => Math.abs(v - d.orders[i]) < 1e-8),
+    "站间转移动作与订单不匹配",
+  );
+}
+
+function dispatch(rows, external, cap) {
   check(Array.isArray(rows) && rows.length === 350, "派单不完整");
   const records = new Map();
   rows.forEach((d, j) => {
     check(
       d?.index === 300 + 2 * j &&
         Number.isFinite(d.request) &&
-        Number.isInteger(d.bid) &&
-        d.bid >= 0 &&
-        d.bid < 8,
-      "派单时刻或出价掩码无效",
+        (external
+          ? !Object.hasOwn(d, "bid") &&
+            (d.action === null ||
+              (Number.isInteger(d.action) && d.action >= 0 && d.action <= 12))
+          : !Object.hasOwn(d, "action") &&
+            Number.isInteger(d.bid) &&
+            d.bid >= 0 &&
+            d.bid < 8),
+      "派单时刻、转移动作或出价掩码无效",
     );
     for (const a of [d.orders, d.offers])
       check(
         Array.isArray(a) && a.length === 3 && a.every(Number.isFinite),
         "三站上报或分配无效",
       );
+    if (external) checkTransfer(d, cap);
     records.set(d.index, d);
   });
   return records;
 }
 
-function station(raw, i, issued) {
+function station(raw, i, issued, external) {
   check(
     Array.isArray(raw?.devices) && raw.devices.length && ratio(raw.soc),
     "站级量测无效",
@@ -92,6 +142,13 @@ function station(raw, i, issued) {
       (raw.q_used == null || typeof raw.q_used === "boolean"),
     "无功量测或校正标记无效",
   );
+  if (external)
+    check(
+      [0, 1, 2].includes(raw.mode) &&
+        Number.isFinite(raw.battery_target_mw) &&
+        Number.isFinite(raw.pv_target_mw),
+      "站内模式或目标功率无效",
+    );
   const ids = new Set();
   let total = 0,
     count = 0;
@@ -135,7 +192,7 @@ function station(raw, i, issued) {
     pvDelta: kw(raw.pv_delta_mw),
     soc: raw.soc,
     offer: issued ? kw(issued.offers[i]) : null,
-    bid: issued ? (issued.bid >> i) & 1 : null,
+    bid: !external && issued ? (issued.bid >> i) & 1 : null,
   };
 }
 
@@ -157,7 +214,8 @@ export async function readMatrix(file) {
   }
   const data = JSON.parse(text + decoder.decode());
   const meta = metadata(data);
-  const decisions = dispatch(data.decisions);
+  const external = meta.source === "external-bus8";
+  const decisions = dispatch(data.decisions, external, meta.contract_mw);
   check(Array.isArray(data.rows) && data.rows.length === 1000, "执行段不完整");
   let issued = null;
   const frames = data.rows.map((row, i) => {
@@ -174,7 +232,16 @@ export async function readMatrix(file) {
     const sites = stations.map((name) => {
       const j = matrixOrder.indexOf(name),
         raw = row.sites[j];
-      const site = station(raw, j, issued);
+      const site = station(raw, j, issued, external);
+      if (external) {
+        // 规则派单可少分配，不用理论可转量反推历史订单。
+        const cap = meta.contract_mw;
+        site.baseMW = issued ? contract(issued.request, cap, j) : null;
+        if (issued) {
+          const delta = issued.orders[j] - site.baseMW;
+          site.shiftMW = Math.abs(delta) < 1e-12 ? 0 : delta;
+        } else site.shiftMW = null;
+      }
       const meter = {};
       if (Number.isFinite(raw.p_mw) && Number.isFinite(raw.q_mvar))
         meter.pcc = [kw(raw.p_mw), kw(raw.q_mvar)];
@@ -188,6 +255,7 @@ export async function readMatrix(file) {
       end: (i + 1) / 10,
       receive: (i + 1) / 10,
       issued: issued ? issued.index / 10 : null,
+      transfer: external && issued ? transferAction(issued.action) : null,
       systemRequest: issued ? kw(issued.request) : null,
       decision: decisions.get(i) ?? null,
       aggregate: true,

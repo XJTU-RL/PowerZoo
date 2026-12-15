@@ -1,6 +1,13 @@
 import { gridMap } from "./grid-map.js";
 import { readMatrix } from "./matrix.js";
-import { readInput, policyName, dispatchText } from "./matrix-input.js";
+import {
+  readInput,
+  policyName,
+  dispatchText,
+  modeName,
+  transferPanel,
+  transferLabel,
+} from "./matrix-input.js";
 import { zonePanel } from "./zone-panel.js";
 import { feederPanel } from "./feeder-panel.js";
 import { draw } from "./archipelago.js";
@@ -52,7 +59,9 @@ function presentation(meta) {
     };
   return {
     grid: meta.frequency_source === "coi" ? "三机等值" : "IEEE9",
-    controller: meta.matrix ? policyName(meta.arm) : controllers.get(meta.arm),
+    controller: meta.matrix
+      ? policyName(meta.arm, meta.source)
+      : controllers.get(meta.arm),
     order:
       meta.matrix || ["fixed", "adaptive"].includes(meta.arm) ? "分配" : "请求",
     unit: "MW",
@@ -225,14 +234,17 @@ function timeline(meta) {
     root.append(button);
   });
   const labels = [
-    meta.matrix
-      ? "R5.5 · 固定输入诊断 · 无闭环频率"
-      : meta.frequency_source === "bus8"
-        ? "原生 Bus8"
-        : "三机等值 COI",
+    meta.source === "external-bus8"
+      ? "R5.6 · external-bus8 外部输入 · 无闭环频率"
+      : meta.matrix
+        ? "R5.5 · 固定输入诊断 · 无闭环频率"
+        : meta.frequency_source === "bus8"
+          ? "原生 Bus8"
+          : "三机等值 COI",
     display.controller,
   ];
-  if (meta.matrix) labels.push(meta.arm, "底层执行器固定");
+  if (meta.source === "external-bus8") labels.push(meta.arm);
+  else if (meta.matrix) labels.push(meta.arm, "底层执行器固定");
   if (Number.isInteger(meta.case)) labels.push("工况 " + meta.case);
   if (meta.electrical_step_s)
     labels.push("电气步长 " + meta.electrical_step_s + " s");
@@ -253,6 +265,9 @@ function stationOverlay(f, site) {
   const value = (kw) => (Number.isFinite(kw) ? power(kw) + " " + unit : "缺测");
 
   $("stationPower").textContent =
+    (frames.meta?.source === "external-bus8"
+      ? modeName(site.raw.mode) + " · "
+      : "") +
     "站级储能" +
     storageState(site.battery) +
     " " +
@@ -339,8 +354,9 @@ function sitePlots() {
         (frames.meta?.matrix
           ? "上报 " +
             power(site.offer) +
-            " · 出价位 " +
-            (site.bid ?? "缺测") +
+            (frames.meta.source === "external-bus8"
+              ? " · " + modeName(site.raw.mode)
+              : " · 出价位 " + (site.bid ?? "缺测")) +
             " · "
           : display.order === "分配"
             ? "上报缺测 · "
@@ -471,18 +487,24 @@ function update() {
   $("role").textContent = grid
     ? model + " · " + (controller || "慢层调度")
     : stations[selected] + " · Bus " + [8, 6, 5][selected];
-  $("description").textContent = meta?.matrix
-    ? `${meta.step_mw} MW 扰动 · ${meta.arm}。表中上报和分配按正在执行的派单对齐。学习策略仅调整站级出价。`
-    : meta
-      ? `${meta.nominal_hz} Hz · Bus ${meta.event.bus} 扰动 ${meta.step_mw} MW（${meta.event.start_s}–${meta.event.stop_s} s）。` +
-        (meta.arm === "droop"
-          ? "本地下垂按快层频率控制，无慢层派单。"
-          : meta.arm === "none"
-            ? "无支援对照，无慢层派单。"
-            : `${controller}每 ${meta.dispatch_s} 秒分配一次。`)
-      : grid
-        ? "PPO 每 2 秒选择三站优先次序。下垂规则给出需求，各站按可用能力接收分配。"
-        : "快层每秒依次选择储能和光伏动作。三站共享两套冻结策略参数。光伏实发含基态功率。";
+  $("description").textContent =
+    meta?.source === "external-bus8"
+      ? meta.step_mw +
+        " MW 扰动 · " +
+        meta.arm +
+        "。按生效订单展示站间转移和站内执行模式。"
+      : meta?.matrix
+        ? `${meta.step_mw} MW 扰动 · ${meta.arm}。表中上报和分配按正在执行的派单对齐。学习策略仅调整站级出价。`
+        : meta
+          ? `${meta.nominal_hz} Hz · Bus ${meta.event.bus} 扰动 ${meta.step_mw} MW（${meta.event.start_s}–${meta.event.stop_s} s）。` +
+            (meta.arm === "droop"
+              ? "本地下垂按快层频率控制，无慢层派单。"
+              : meta.arm === "none"
+                ? "无支援对照，无慢层派单。"
+                : `${controller}每 ${meta.dispatch_s} 秒分配一次。`)
+          : grid
+            ? "PPO 每 2 秒选择三站优先次序。下垂规则给出需求，各站按可用能力接收分配。"
+            : "快层每秒依次选择储能和光伏动作。三站共享两套冻结策略参数。光伏实发含基态功率。";
   const rows = meta?.matrix
     ? [
         ["备用容量", fmt(meta.contract_mw) + " MW"],
@@ -545,13 +567,16 @@ function update() {
   const { request, delivered } = plots;
   $("power").innerHTML =
     `${grid ? "三站合计" : stations[selected]}　<i>${display.order} ${power(request[index])}</i>　<em>PCC 实交 ${power(delivered[index])}</em>${meta && !grid ? "　缺口 " + power(shortfall(s)) : ""} ${unit}`;
-  const location = meta?.matrix
-    ? "无支援输入 · 非闭环"
-    : meta
-      ? meta.frequency_source === "bus8"
-        ? "原生 Bus8"
-        : "三机等值 · 惯量中心 COI"
-      : "主网采样频率";
+  const location =
+    meta?.source === "external-bus8"
+      ? "external-bus8 · 无支援外部输入 · 非闭环"
+      : meta?.matrix
+        ? "无支援输入 · 非闭环"
+        : meta
+          ? meta.frequency_source === "bus8"
+            ? "原生 Bus8"
+            : "三机等值 · 惯量中心 COI"
+          : "主网采样频率";
   $("frequency").textContent =
     location +
     " " +
@@ -569,6 +594,7 @@ function update() {
             button === $("phases").lastElementChild));
       button.setAttribute("aria-current", active ? "step" : "false");
     }
+    display.renderTransfer?.(f, selected);
     if (meta.matrix) $("dispatch").textContent = dispatchText(f, time);
     const stamp = (v) => (v == null ? "无" : fmt(v, 3) + " s");
     const label = meta.arm === "droop" ? "本地测频" : "派单";
@@ -756,7 +782,12 @@ function install(data, label, start) {
     : "正欠交按站取请求减实交的正部。PCC 实交包含网损等影响，与设备出力之和可能不同。";
   $("csv").textContent = data.meta ? "导出 CSV（kW）" : "导出 CSV";
   $("matrixTools").hidden = !data.meta?.matrix;
-  $("inputStatus").textContent = "无支援输入缺测 · 未产生策略闭环频率";
+  display.renderTransfer = transferPanel($("transfer"), data, seek);
+  display.mode = display.renderTransfer ? modeName : null;
+  display.shiftLabel = display.renderTransfer ? transferLabel : null;
+  $("inputStatus").textContent =
+    (display.renderTransfer ? "external-bus8 · " : "") +
+    "无支援输入缺测 · 未产生策略闭环频率";
   $("peak").hidden = $("statistics").hidden = !data.trace;
   setNadir(data);
   $("error").textContent = "";
@@ -790,7 +821,9 @@ $("inputFile").onchange = async (e) => {
     if (frames !== data) return;
     data.trace = trace;
     $("inputStatus").textContent =
-      file.name + " · 无支援输入，仅供对照，来源未核验";
+      (display.renderTransfer ? "external-bus8 · " : "") +
+      file.name +
+      " · 无支援输入，仅供对照，来源未核验";
     $("error").textContent = "";
     setNadir(data);
     plots = null;
@@ -823,6 +856,7 @@ $("file").onchange = async (e) => {
 };
 $("reset").onclick = () => install(demo(), "合成演示 · 未求解", 8);
 $("csv").onclick = () => {
+  const r56 = frames.meta?.source === "external-bus8";
   const rows = [
     (frames.meta?.matrix
       ? "source,execution_s,input_sample_s,no_support_input_hz,station,allocation_kw,pcc_delta_kw,"
@@ -830,9 +864,11 @@ $("csv").onclick = () => {
       (frames.meta
         ? "directional_gap_kw,battery_kw,pv_kw,pv_delta_kw,residual_kw,soc_after"
         : "positive_gap_kw,battery_kw,pv_kw") +
-      (frames.meta?.matrix
-        ? ",issued_s,receive_s,system_request_kw,offer_kw,bid_bit,pcc_delta_mvar,q_used"
-        : ""),
+      (r56
+        ? ",issued_s,receive_s,system_request_kw,offer_kw,pcc_delta_mvar,q_used,input_source,policy,transfer_action,contract_base_mw,order_delta_mw,mode,battery_target_mw,pv_target_mw"
+        : frames.meta?.matrix
+          ? ",issued_s,receive_s,system_request_kw,offer_kw,bid_bit,pcc_delta_mvar,q_used"
+          : ""),
   ];
   for (const [slot, f] of frames.entries())
     f.sites.forEach((s, i) =>
@@ -860,9 +896,21 @@ $("csv").onclick = () => {
                 f.receive,
                 f.systemRequest,
                 s.offer,
-                s.bid,
+                ...(r56 ? [] : [s.bid]),
                 s.raw.delivered_mvar,
                 s.raw.q_used,
+                ...(r56
+                  ? [
+                      frames.meta.source,
+                      frames.meta.arm,
+                      f.transfer?.action,
+                      s.baseMW,
+                      s.shiftMW,
+                      s.raw.mode,
+                      s.raw.battery_target_mw,
+                      s.raw.pv_target_mw,
+                    ]
+                  : []),
               ]
             : []),
         ].join(","),

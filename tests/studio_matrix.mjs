@@ -1,9 +1,13 @@
-import { readInput } from "../studio/web/matrix-input.js";
+import {
+  readInput,
+  transferLabel,
+  policyName,
+} from "../studio/web/matrix-input.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { File } from "node:buffer";
 import { gzipSync } from "node:zlib";
-import { readMatrix } from "../studio/web/matrix.js";
+import { readMatrix, transferAction } from "../studio/web/matrix.js";
 
 function fixture() {
   const ledger = {};
@@ -132,4 +136,132 @@ test("无支援输入必须匹配扰动、时间轴与上行延迟对应的请�
   await assert.rejects(readInput(input(), frames), /请求/);
   rows[1][0] = 0;
   await assert.rejects(readInput(input(), frames), /时间轴/);
+});
+
+function fixture56() {
+  const data = fixture();
+  Object.assign(data, {
+    source: "external-bus8",
+    reserve_mw: 10,
+    policy: "response-17011",
+  });
+  for (const d of data.decisions) {
+    delete d.bid;
+    d.action = 10;
+    d.request = 5;
+    d.orders = [3, 2, 0];
+  }
+  for (const r of data.rows)
+    r.sites.forEach((s, j) => {
+      s.pcc_order_mw = r.issued == null ? 0 : [3, 2, 0][j];
+      s.mode = j;
+      s.battery_target_mw = 0.35;
+      s.pv_target_mw = 0.12;
+    });
+  return data;
+}
+
+test("R5.6 转移动作按执行引用对齐，站内目标保持独立", async () => {
+  const data = fixture56();
+  data.decisions[1].action = null;
+  const rows = await readMatrix(file(data, true));
+  assert.equal(rows.meta.source, "external-bus8");
+  assert.equal(rows[300].transfer, null);
+  assert.equal(rows[300].sites[0].baseMW, null);
+  assert.equal(rows[300].sites[0].shiftMW, null);
+  assert.deepEqual(rows[302].transfer, {
+    from: "IEEE34",
+    to: "IEEE13",
+    fraction: 1,
+    action: 10,
+  });
+  assert.deepEqual(
+    rows[302].sites.map((s) => s.raw.mode),
+    [2, 0, 1],
+  );
+  assert.deepEqual(
+    rows[302].sites.map((s) => s.bid),
+    [null, null, null],
+  );
+  assert.deepEqual(
+    rows[302].sites.map((s) => s.baseMW),
+    [2 / 3, 7 / 3, 2],
+  );
+  assert.equal(rows[302].sites[0].shiftMW, -2 / 3);
+  assert.equal(rows[302].sites[0].raw.pv_target_mw, 0.12);
+  assert.equal(rows[302].sites[0].pvDelta, 750);
+  assert.equal(rows[303].transfer.action, null);
+});
+
+test("规则按订单对比带符号的限幅合同，不强行补足差额", async () => {
+  const data = fixture56();
+  data.policy = "legacy";
+  for (const d of data.decisions) d.action = null;
+  data.decisions[0].request = 12;
+  data.decisions[1].request = -12;
+  const rows = await readMatrix(file(data));
+  assert.deepEqual(
+    rows[301].sites.map((s) => s.baseMW),
+    [20 / 15, 70 / 15, 4],
+  );
+  assert.deepEqual(
+    rows[303].sites.map((s) => s.baseMW),
+    [-20 / 15, -70 / 15, -4],
+  );
+  assert.equal(rows[301].sites[2].shiftMW, -2);
+});
+
+test("R5.6 拒绝非法动作、混用旧掩码、站内模式和目标缺测", async () => {
+  for (const alter of [
+    (d) => (d.decisions[0].action = 13),
+    (d) => (d.decisions[0].action = 9),
+    (d) => (d.decisions[0].bid = 0),
+    (d) => (d.rows[0].sites[0].mode = 3),
+    (d) => (d.rows[0].sites[0].pv_target_mw = null),
+    (d) => (d.reserve_mw = 7.2),
+  ]) {
+    const data = fixture56();
+    alter(data);
+    await assert.rejects(readMatrix(file(data)), /固定输入轨迹/);
+  }
+});
+
+test("转移动作按有序站对依次编码一半和全部", () => {
+  for (const [i, [src, dest]] of [
+    [13, 37],
+    [13, 34],
+    [37, 13],
+    [37, 34],
+    [34, 13],
+    [34, 37],
+  ].entries()) {
+    for (const j of [0, 1]) {
+      const action = i * 2 + j + 1;
+      assert.deepEqual(transferAction(action), {
+        action,
+        from: "IEEE" + src,
+        to: "IEEE" + dest,
+        fraction: j === 0 ? 0.5 : 1,
+      });
+    }
+  }
+  for (const action of [0, null])
+    assert.deepEqual(transferAction(action), {
+      action,
+      from: null,
+      to: null,
+      fraction: null,
+    });
+});
+
+test("相同策略名按版本显示，无可转量时不画方向", () => {
+  assert.equal(policyName("fixed"), "固定分配");
+  assert.equal(policyName("fixed", "external-bus8"), "固定上层 + 学习站内");
+  assert.equal(
+    transferLabel({
+      transfer: transferAction(10),
+      sites: [{ shiftMW: 0 }, { shiftMW: 0 }, { shiftMW: 0 }],
+    }),
+    "动作 10 · 无实际转移",
+  );
 });

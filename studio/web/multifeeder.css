@@ -635,3 +635,64 @@ i {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+#transfer {
+  margin-top: 10px;
+}
+#transfer button {
+  font-size: 12px;
+  padding: 5px 9px;
+}
+.shift-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+.shift-cards > div {
+  background: white;
+  padding: 10px 12px;
+  border: 1px solid #dae7eb;
+  border-radius: 12px;
+}
+.shift-cards .focus {
+  border-color: #087970;
+}
+.shift-title {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.shift-title em {
+  margin-left: auto;
+}
+.shift-bar {
+  position: relative;
+  background: #e9f0f2;
+  height: 6px;
+  margin: 9px 0;
+}
+.shift-bar:after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  height: 10px;
+  top: -2px;
+  width: 1px;
+  background: #547081;
+}
+.shift-bar i {
+  position: absolute;
+  height: 100%;
+  border-radius: 4px;
+}
+.shift-values {
+  white-space: pre-line;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #37566b;
+}
+@media (max-width: 1100px) {
+  .shift-cards {
+    grid-template-columns: 1fr;
+  }
+}

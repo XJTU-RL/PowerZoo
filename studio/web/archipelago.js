@@ -171,13 +171,14 @@ function terrain(c, selected, display) {
       shadow(0, 10, 39, 10);
       chip(c, 0, 49, display.controller || "站间改派");
     }
-    chip(
-      c,
-      0,
-      bus ? 132 : -115,
-      !bus && display.controller ? display.grid + "  ·  主网" : title,
-      active ? "#1564c1" : ink,
-    );
+    if (!bus || !display.mode)
+      chip(
+        c,
+        0,
+        bus ? 132 : -115,
+        !bus && display.controller ? display.grid + "  ·  主网" : title,
+        active ? "#1564c1" : ink,
+      );
     c.restore();
   }
 }
@@ -355,6 +356,20 @@ export function draw(canvas, selected, select, time, frame, display) {
       const site = frame.sites[id];
       if (display.weather?.[id]) drawZone(c, x, y, display.weather[id], time);
       if (display.particles) particles(c, x, y, flowReading(frame, id), time);
+      if (display.mode) {
+        c.save();
+        c.translate(x, y + 132);
+        c.scale(0.73, 0.83);
+        chip(
+          c,
+          0,
+          0,
+          ["IEEE34", "IEEE13", "IEEE37"][id] +
+            " · " +
+            display.mode(site.raw.mode),
+        );
+        c.restore();
+      }
       battery(c, x, y + 132, site.soc, site.battery, time);
       readings(c, x, y + 170, site, display);
       const state = storageState(site.battery);
@@ -372,7 +387,11 @@ export function draw(canvas, selected, select, time, frame, display) {
       agentBadge(c, x + 81, y + 65, "光伏实发", site.pv, amber, display);
       robot(c, x - 82, y - 64, color, 0.92, time);
       robot(c, x + 82, y - 64, amber, 0.92, time);
-    } else robot(c, x, y - 42, "#2467cb", 1.38, time);
+    } else {
+      robot(c, x, y - 42, "#2467cb", 1.38, time);
+      if (display.shiftLabel)
+        chip(c, x, y + 5, display.shiftLabel(frame), "#405785");
+    }
   }
   c.restore();
 }
