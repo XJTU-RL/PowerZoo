@@ -18,9 +18,119 @@ function power(value) {
   return number(value.map(number).reduce((a, b) => a + b));
 }
 
-function frame(row) {
+const v1 = "powerzoo.lfc.display.v1";
+export const controllers = new Map([
+  ["none", "无支援"],
+  ["fixed", "固定比例"],
+  ["droop", "本地下垂"],
+  ["adaptive", "按能力重新分配"],
+]);
+const near = (a, b) => Math.abs(a - b) < 1e-7;
+function metadata(row) {
+  if (!Object.hasOwn(row, "schema")) return null;
+  check(row.schema === v1, "不兼容的轨迹版本");
+  check(
+    row.nominal_hz === 50 &&
+      row.duration_s === 100 &&
+      row.measurement_s === 0.02 &&
+      row.hold_s === 0.1 &&
+      row.dispatch_s === 0.2,
+    "版本与时钟不一致",
+  );
+  check(
+    row.units?.time === "s" &&
+      row.units?.frequency === "Hz" &&
+      row.units?.request === "kW" &&
+      row.units?.delivered === "kW" &&
+      row.units?.soc === "fraction",
+    "版本与单位不一致",
+  );
+  check(
+    stations.every((s, i) => row.ports?.[s] === [8, 6, 5][i]) &&
+      Object.keys(row.ports).length === stations.length,
+    "站点与接入母线不匹配",
+  );
+  check(
+    controllers.has(row.arm) && ["bus8", "coi"].includes(row.frequency_source),
+    "控制方法或测频来源无效",
+  );
+  check(
+    Number.isFinite(row.step_mw) &&
+      row.event?.bus === 6 &&
+      number(row.event.start_s) >= 0 &&
+      number(row.event.stop_s) > row.event.start_s &&
+      row.event.stop_s <= row.duration_s,
+    "扰动记录无效",
+  );
+  for (const key of [
+    "contract_mw",
+    "gain_mw_per_hz",
+    "deadband_hz",
+    "uplink_s",
+    "downlink_s",
+  ]) {
+    if (Object.hasOwn(row, key))
+      check(number(row[key]) >= 0, "容量、下垂参数或延时无效");
+  }
+  return row;
+}
+
+function samples(rows, meta) {
+  check(
+    Array.isArray(rows) &&
+      rows.length === 1 + Math.round(meta.duration_s / meta.measurement_s),
+    "测频采样点数不符",
+  );
+  rows.forEach((row, i) =>
+    check(
+      Array.isArray(row) &&
+        row.length === 2 &&
+        near(number(row[0]), i * meta.measurement_s) &&
+        number(row[1]) > 0,
+      "测频序列不连续或缺测",
+    ),
+  );
+  return rows;
+}
+
+// Each power hold is left-closed and right-open. The final frequency sample
+// can still be inspected alongside the preceding hold.
+export function holdIndex(frames, t) {
+  let lo = 0,
+    hi = frames.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (frames[mid].t <= t + 1e-8) lo = mid + 1;
+    else hi = mid;
+  }
+  return Math.max(0, lo - 1);
+}
+
+export function gap({ request, delivered }) {
+  return Math.max(0, Math.abs(request) - Math.sign(request) * delivered);
+}
+
+function frame(row, meta) {
   const t = number(row.write_s);
-  check(Math.abs(number(row.end_s) - t - 1) < 1e-6, "执行段必须为 1 秒");
+  const period = meta?.hold_s ?? 1;
+  check(Math.abs(number(row.end_s) - t - period) < 1e-6, "执行段长度不符");
+  if (meta) {
+    for (const key of ["issued_s", "device_s"])
+      check(
+        row[key] === null || (number(row[key]) >= 0 && row[key] <= t + 1e-7),
+        "控制时钟异常",
+      );
+    // The exporter records the preceding device step at the grid write.
+    check(
+      row.device_s === null || near(row.device_s + period, t),
+      "设备执行时刻与并网写入时间错位",
+    );
+    check(
+      row.issued_s === null ||
+        (row.device_s !== null && row.issued_s <= row.device_s + 1e-7),
+      "执行早于派单",
+    );
+  }
   for (const key of [
     "request",
     "delivered",
@@ -43,14 +153,48 @@ function frame(row) {
     "缺少测频记录",
   );
   const [sampleTime, hz] = row.frequency.map(number);
-  check(sampleTime <= t && hz > 0, "测频时间或频率无效");
+  check(
+    (meta ? near(sampleTime, t) : sampleTime <= t) && hz > 0,
+    "测频时间或频率无效",
+  );
+  if (meta)
+    for (const id of stations) {
+      const actual = row.actual?.[id];
+      check(
+        actual == null || (typeof actual === "object" && !Array.isArray(actual)),
+        "站级遥测格式错误",
+      );
+      for (const key of ["battery_kw", "pv_kw", "pv_delta_kw", "soc_after"])
+        if (actual?.[key] != null) number(actual[key]);
+      if (actual?.soc_after != null)
+        check(
+          actual.soc_after >= 0 && actual.soc_after <= 1,
+          "SOC 必须为 0 至 1 的比例",
+        );
+    }
   const sites = stations.map((id) => ({
     request: number(row.request?.[id]),
     delivered: number(row.delivered?.[id]),
     battery: power(row.actual?.[id]?.battery_kw),
     pv: power(row.actual?.[id]?.pv_kw),
+    ...(meta && {
+      pvDelta: power(row.actual?.[id]?.pv_delta_kw),
+      soc: power(row.actual?.[id]?.soc_after),
+    }),
   }));
-  return { t, sampleTime, hz, sites, actual: row.actual };
+  return {
+    t,
+    sampleTime,
+    hz,
+    sites,
+    actual: row.actual,
+    ...(meta && {
+      aggregate: true,
+      issued: row.issued_s,
+      device: row.device_s,
+      end: row.end_s,
+    }),
+  };
 }
 
 export async function readHolds(file) {
@@ -70,7 +214,7 @@ export async function readHolds(file) {
   text += decoder.decode();
   const frames = [];
   let finished = false;
-  let lastSlot;
+  let lastSlot, meta, trace;
   for (const [i, line] of text.trim().split("\n").entries()) {
     const row = JSON.parse(line);
     check(!finished && typeof row?.phase === "string", "原生轨迹记录异常");
@@ -78,19 +222,44 @@ export async function readHolds(file) {
       (i === 0) === (row.phase === "manifest"),
       "需要单条带 manifest 的完整轨迹",
     );
-    finished = row.phase === "complete";
+    if (i === 0) {
+      meta = metadata(row);
+      continue;
+    }
+    if (meta && row.phase === "frequency_trace") {
+      check(!trace && !frames.length, "重复或错位的测频序列");
+      trace = samples(row.samples, meta);
+      continue;
+    }
+    if (row.phase === "complete") {
+      if (meta)
+        check(
+          trace &&
+            row.holds === frames.length &&
+            row.frequency_samples === trace.length &&
+            frames.length === Math.round(meta.duration_s / meta.hold_s),
+          "轨迹缺测或完成计数不符",
+        );
+      finished = true;
+      continue;
+    }
+    if (meta)
+      check(trace && row.phase === "hold", "测频序列缺失或记录类型错误");
     if (row.phase !== "hold") continue;
     check(frames.length < 3600, "单次回放最多支持 3600 帧");
-    const current = frame(row);
+    const current = frame(row, meta);
     check(Number.isSafeInteger(row.slot), "缺少执行段编号");
-    if (frames.length) {
+    if (meta) {
+      check(
+        row.slot === frames.length && near(current.t, row.slot * meta.hold_s),
+        "执行段序号或时间异常",
+      );
+    } else if (frames.length) {
       check(
         row.slot === lastSlot + 1 &&
           Math.abs(current.t - frames.at(-1).t - 1) < 1e-6,
         "执行段必须按 1 秒连续排列",
       );
-    }
-    if (frames.length) {
       check(
         Math.abs(current.sampleTime - frames.at(-1).sampleTime - 1) < 1e-6,
         "测频时间必须按 1 秒连续排列",
@@ -100,6 +269,15 @@ export async function readHolds(file) {
     frames.push(current);
   }
   check(finished && frames.length, "轨迹未结束或缺少执行段");
+  if (meta) {
+    for (const f of frames)
+      check(
+        near(f.hz, trace[Math.round(f.t / meta.measurement_s)][1]),
+        "测频快照与全量序列不一致",
+      );
+    frames.meta = meta;
+    frames.trace = trace;
+  }
   return frames;
 }
 

@@ -1,5 +1,6 @@
 import { createView } from "./feeder-view.js";
 import { catalogs } from "./feeder-catalog.js";
+import { stations } from "./holds.js";
 import { names } from "./scene.js";
 
 const $ = (id) => document.getElementById(id);
@@ -44,7 +45,7 @@ function measurements(id, d, network, actual) {
   return "轨迹未提供此设备的独立量测";
 }
 export function feederPanel() {
-  let network, devices, chosen, actual;
+  let network, devices, chosen, actual, aggregate, power;
   const view = createView($("feeder"), (id) => pick(id, false));
   function detail() {
     const d = devices[chosen];
@@ -59,9 +60,21 @@ export function feederPanel() {
             .length
         : "接入 " + (d.buses ?? d.parents ?? []).join(" → ");
     const reading = document.createElement("p");
-    reading.textContent = actual
-      ? measurements(chosen, d, network, actual)
-      : "静态接线示意 · 无设备级量测";
+    if (aggregate) {
+      const mw = (n) => (Number.isFinite(n) ? power(n) + " MW" : "缺测");
+      reading.textContent =
+        "单机量测缺测 · 仅站级合计 · 储能 " +
+        mw(aggregate.battery) +
+        " · SOC " +
+        pct(aggregate.soc) +
+        " · 光伏 " +
+        mw(aggregate.pv) +
+        " · 增量 " +
+        mw(aggregate.pvDelta);
+    } else
+      reading.textContent = actual
+        ? measurements(chosen, d, network, actual)
+        : "静态接线示意 · 无设备级量测";
     $("detail").replaceChildren(title, terminals, reading);
   }
   function pick(id, focus) {
@@ -126,7 +139,7 @@ export function feederPanel() {
       const b = document.createElement("button");
       b.textContent =
         (kind === "Storage" ? "储能" : "光伏") +
-        "智能体 · " +
+        "位置 · " +
         (counts[kind] ?? 0) +
         " 台";
       b.onclick = () => {
@@ -146,8 +159,12 @@ export function feederPanel() {
   return {
     open,
     close: () => view.close(),
-    update: (f) => {
+    update: (f, formatPower) => {
+      power = formatPower;
+      $("network").textContent =
+        network + (f.aggregate ? " 代表馈线示意" : " 沙盘");
       actual = f.actual?.[network];
+      aggregate = f.aggregate ? f.sites[stations.indexOf(network)] : null;
       detail();
     },
   };

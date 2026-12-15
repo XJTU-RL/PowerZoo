@@ -1,6 +1,13 @@
 import { feederPanel } from "./feeder-panel.js";
 import { draw } from "./archipelago.js";
-import { demo, readHolds, stations } from "./holds.js";
+import {
+  demo,
+  readHolds,
+  stations,
+  gap,
+  holdIndex,
+  controllers,
+} from "./holds.js";
 
 const $ = (id) => document.getElementById(id);
 const panel = feederPanel();
@@ -12,21 +19,50 @@ let selected = "grid",
   frames,
   index,
   timer,
-  source;
+  source,
+  sample,
+  display,
+  plots;
 const fmt = (v, d = 2) =>
   Number.isFinite(v) ? Number(v.toFixed(d)).toFixed(d) : "缺测";
-const gap = (s) => Math.max(0, s.request - s.delivered);
+
+// 源轨迹和导出 CSV 始终用 kW，只有屏幕读数按轨迹版本换算。
+function presentation(meta) {
+  if (!meta)
+    return {
+      grid: "IEEE9",
+      unit: "kW",
+      power: (kw) => fmt(kw),
+      shortfall: (s) => Math.max(0, s.request - s.delivered),
+    };
+  return {
+    grid: meta.frequency_source === "coi" ? "三机等值" : "IEEE9",
+    controller: controllers.get(meta.arm),
+    unit: "MW",
+    power: (kw) => (Number.isFinite(kw) ? fmt(kw / 1000, 3) : "缺测"),
+    shortfall: gap,
+  };
+}
+
 const sum = (rows, key) => rows.reduce((acc, s) => acc + s[key], 0);
 const series = (key) =>
   frames.map((f) =>
     selected === "grid" ? sum(f.sites, key) : f.sites[selected][key],
   );
 
-function plot(el, lines, digits) {
+function plot(el, lines, label) {
   const w = el.clientWidth,
     h = el.clientHeight,
-    left = digits > 2 ? 68 : 40,
+    left = 70,
     right = w - 12;
+  const frequency = el.id === "hz",
+    full = !!frames.meta;
+  const times = frequency
+    ? (frames.trace?.map((r) => r[0]) ?? frames.map((f) => f.sampleTime))
+    : frames.map((f) => f.t);
+  const first = times[0],
+    last = frames.meta?.duration_s ?? times.at(-1);
+  const x = (t) => left + ((right - left) * (t - first)) / (last - first || 1);
   const values = lines.flatMap((l) => l.values);
   let lo = Math.min(...values),
     hi = Math.max(...values);
@@ -34,90 +70,202 @@ function plot(el, lines, digits) {
     lo -= 0.5;
     hi += 0.5;
   }
-  const x = (i) => left + ((right - left) * i) / Math.max(1, frames.length - 1);
   const y = (v) => 10 + ((h - 34) * (hi - v)) / (hi - lo);
   let svg = [lo, (hi + lo) / 2, hi]
     .map(
       (v) =>
-        `<path d="M${left} ${y(v)}H${right}" stroke="#dce6ed"/><text x="0" y="${y(v) + 4}">${fmt(v, digits)}</text>`,
+        `<path d="M${left} ${y(v)}H${right}" stroke="#dce6ed"/><text x="0" y="${y(v) + 4}">${label(v)}</text>`,
     )
     .join("");
   for (const { values, color } of lines) {
-    svg += `<polyline points="${values.map((v, i) => x(i) + "," + y(v)).join(" ")}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linejoin="round"/><circle cx="${x(index)}" cy="${y(values[index])}" r="4" fill="${color}" stroke="white"/>`;
+    // Preserve all 20 ms samples. A held power never ramps between frames.
+    const points = values
+      .map((v, i) => {
+        const point = x(times[i]) + "," + y(v);
+        return !frequency && full
+          ? point + " " + x(frames[i].end) + "," + y(v)
+          : point;
+      })
+      .join(" ");
+    svg += `<polyline points="${points}" fill="none" stroke="${color}" stroke-width="2.4"/><circle r="4" fill="${color}" stroke="white"/>`;
   }
-  svg += `<path d="M${x(index)} 3V${h - 20}" stroke="#426579" stroke-dasharray="3 3"/>`;
-  for (const i of new Set([
-    0,
-    Math.floor(frames.length / 2),
-    frames.length - 1,
-  ])) {
-    svg += `<text text-anchor="${i === frames.length - 1 ? "end" : "middle"}" x="${x(i)}" y="${h - 3}">${fmt(el.id === "hz" ? frames[i].sampleTime : frames[i].t, 2)} s</text>`;
-  }
+  svg += `<line y1="3" y2="${h - 20}" stroke="#426579" stroke-dasharray="3 3"/>`;
+  for (const t of new Set([first, (first + last) / 2, last]))
+    svg += `<text text-anchor="${t === last ? "end" : "middle"}" x="${x(t)}" y="${h - 3}">${fmt(t, 2)} s</text>`;
   el.innerHTML = `<g font-size="11" fill="#4d687f">${svg}</g>`;
-  el.onclick = (e) =>
-    seek(
-      Math.round(
-        ((e.clientX - el.getBoundingClientRect().left - left) /
-          (right - left)) *
-          (frames.length - 1),
+  el.onclick = (e) => {
+    const portion = Math.max(
+      0,
+      Math.min(
+        1,
+        (e.clientX - el.getBoundingClientRect().left - left) / (right - left),
       ),
     );
+    const t = first + portion * (last - first);
+    if (full) return seekSample(Math.round(t / frames.meta.measurement_s));
+    seek(Math.round(portion * (frames.length - 1)));
+  };
+  const cursor = el.querySelector("line");
+  const markers = el.querySelectorAll("circle");
+  return () => {
+    const i = frequency && full ? sample : index;
+    const cx = x(full ? frames.trace[sample][0] : times[i]);
+    cursor.setAttribute("x1", cx);
+    cursor.setAttribute("x2", cx);
+    markers.forEach((marker, j) => {
+      marker.setAttribute("cx", cx);
+      marker.setAttribute("cy", y(lines[j].values[i]));
+    });
+  };
 }
-function update() {
-  const f = frames[index],
-    grid = selected === "grid",
-    s = f.sites[selected];
-  $("stamp").textContent = fmt(f.t, 3) + " s";
-  $("scrub").value = index;
-  $("prev").disabled = index === 0;
-  $("next").disabled = index === frames.length - 1;
-  $("role").textContent = grid
-    ? "IEEE9 · 慢层调度"
-    : stations[selected] + " · Bus " + [8, 6, 5][selected];
-  $("description").textContent = grid
-    ? "PPO 每 2 秒选择三站优先次序。下垂规则给出需求，各站按可用能力接收分配。"
-    : "快层每秒依次选择储能和光伏动作。三站共享两套冻结策略参数。光伏实发含基态功率。";
-  const rows = grid
-    ? [
-        ["慢层 · 站点优先序", "1 个策略"],
-        ["快层 · 储能与光伏", "3 站 × 2 角色"],
-      ]
-    : [
-        ["储能智能体 → 电池组", s.battery],
-        ["光伏智能体 → 光伏阵列", s.pv],
-      ];
-  $("agents").innerHTML = rows
-    .map(
-      ([name, v]) =>
-        `<div><span>${name}</span><b>${grid ? v : v == null ? "缺测" : fmt(v) + " kW"}</b></div>`,
-    )
-    .join("");
-  document.querySelector("tbody").innerHTML = f.sites
-    .map(
-      (r, i) =>
-        `<tr class="${String(i) === selected ? "active" : ""}"><td>${stations[i]}</td><td>${fmt(r.request)}</td><td>${fmt(r.delivered)}</td><td>${fmt(gap(r))}</td></tr>`,
-    )
-    .join("");
+
+function makePlots() {
   const request = series("request"),
     delivered = series("delivered");
-  $("power").innerHTML =
-    `${grid ? "三站合计" : stations[selected]}　<i>请求 ${fmt(request[index])}</i>　<em>PCC 实交 ${fmt(delivered[index])}</em> kW`;
-  $("frequency").textContent =
-    "主网采样频率 " + fmt(f.hz, 6) + " Hz · " + fmt(f.sampleTime, 3) + " s";
-  plot(
+  const kw = plot(
     $("kw"),
     [
       { values: request, color: "#cc681c" },
       { values: delivered, color: "#087970" },
     ],
-    1,
+    display.power,
   );
-  plot($("hz"), [{ values: seriesHz(), color: "#3867b0" }], 5);
-  if (inside) panel.update(f);
-  else draw(canvas, selected, enter, 0, f.sites);
+  const hz = plot(
+    $("hz"),
+    [
+      {
+        values: frames.trace?.map((r) => r[1]) ?? frames.map((f) => f.hz),
+        color: "#3867b0",
+      },
+    ],
+    (v) => fmt(v, 5),
+  );
+  if (frames.meta) {
+    const { start_s, stop_s } = frames.meta.event;
+    let peak = 0,
+      energy = 0;
+    frames.forEach((f, i) => {
+      if (delivered[i] > delivered[peak]) peak = i;
+      energy +=
+        delivered[i] *
+        Math.max(0, Math.min(stop_s, f.end) - Math.max(start_s, f.t));
+    });
+    $("peak").textContent = "实交峰值 · " + fmt(frames[peak].t) + " s";
+    $("peak").onclick = () => seek(peak);
+    $("statistics").textContent =
+      (selected === "grid" ? "三站合计" : stations[selected]) +
+      " · 实交峰值 " +
+      fmt(delivered[peak] / 1000, 6) +
+      " MW · " +
+      start_s +
+      "–" +
+      stop_s +
+      " s 平均实交 " +
+      fmt(energy / (stop_s - start_s) / 1000, 6) +
+      " MW";
+  }
+  return { request, delivered, kw, hz };
 }
-function seriesHz() {
-  return frames.map((f) => f.hz);
+
+function update() {
+  const f = frames[index],
+    grid = selected === "grid",
+    s = f.sites[selected],
+    meta = frames.meta;
+  const { grid: model, controller, power, unit, shortfall } = display;
+  const [time, reading] = frames.trace?.[sample] ?? [f.sampleTime, f.hz];
+  $("stamp").textContent = fmt(meta ? time : f.t, 3) + " s";
+  $("scrub").value = sample;
+  $("prev").disabled = sample === 0;
+  $("next").disabled = sample === +$("scrub").max;
+  $("role").textContent = grid
+    ? model + " · " + (controller || "慢层调度")
+    : stations[selected] + " · Bus " + [8, 6, 5][selected];
+  $("description").textContent = meta
+    ? `${meta.nominal_hz} Hz · Bus ${meta.event.bus} 扰动 ${meta.step_mw} MW（${meta.event.start_s}–${meta.event.stop_s} s）。` +
+      (meta.arm === "droop"
+        ? "本地下垂按快层频率控制，无慢层派单。"
+        : meta.arm === "none"
+          ? "无支援对照，无慢层派单。"
+          : `${controller}每 ${meta.dispatch_s} 秒分配一次。`)
+    : grid
+      ? "PPO 每 2 秒选择三站优先次序。下垂规则给出需求，各站按可用能力接收分配。"
+      : "快层每秒依次选择储能和光伏动作。三站共享两套冻结策略参数。光伏实发含基态功率。";
+  const rows = meta
+    ? [
+        [
+          "调频合约容量",
+          Number.isFinite(meta.contract_mw)
+            ? meta.contract_mw + " MW"
+            : "未提供",
+        ],
+        [
+          "下垂增益",
+          Number.isFinite(meta.gain_mw_per_hz)
+            ? meta.gain_mw_per_hz + " MW/Hz"
+            : "未提供",
+        ],
+        [
+          "上行 / 下行延时",
+          [meta.uplink_s, meta.downlink_s]
+            .map((v) =>
+              Number.isFinite(v) ? fmt(v * 1000, 0) + " ms" : "缺测",
+            )
+            .join(" / "),
+        ],
+        [
+          "功率更新 / 频率采样",
+          meta.hold_s + " s / " + meta.measurement_s + " s",
+        ],
+      ]
+    : grid
+      ? [
+          ["慢层 · 站点优先序", "1 个策略"],
+          ["快层 · 储能与光伏", "3 站 × 2 角色"],
+        ]
+      : [
+          ["储能智能体 → 电池组", s.battery],
+          ["光伏智能体 → 光伏阵列", s.pv],
+        ];
+  $("agents").innerHTML = rows
+    .map(
+      ([name, v]) =>
+        `<div><span>${name}</span><b>${grid || meta ? v : v == null ? "缺测" : fmt(v) + " kW"}</b></div>`,
+    )
+    .join("");
+  document.querySelector("tbody").innerHTML = f.sites
+    .map(
+      (r, i) =>
+        `<tr class="${String(i) === selected ? "active" : ""}"><td>${stations[i]}</td><td>${power(r.request)}</td><td>${power(r.delivered)}</td><td>${power(shortfall(r))}</td></tr>`,
+    )
+    .join("");
+  plots ??= makePlots();
+  const { request, delivered } = plots;
+  $("power").innerHTML =
+    `${grid ? "三站合计" : stations[selected]}　<i>请求 ${power(request[index])}</i>　<em>PCC 实交 ${power(delivered[index])}</em>${meta && !grid ? "　缺口 " + power(shortfall(s)) : ""} ${unit}`;
+  const location = meta
+    ? meta.frequency_source === "bus8"
+      ? "原生 Bus8"
+      : "三机等值 · 惯量中心 COI"
+    : "主网采样频率";
+  $("frequency").textContent =
+    location + " " + fmt(reading, 6) + " Hz · " + fmt(time, 3) + " s";
+  $("clock").hidden = !meta;
+  if (meta) {
+    const stamp = (v) => (v == null ? "无" : fmt(v, 3) + " s");
+    const label = meta.arm === "droop" ? "本地测频" : "派单";
+    const endNote =
+      sample === frames.trace.length - 1
+        ? `${time} 秒仅有频率采样，功率显示上一段 · `
+        : "";
+    $("clock").textContent =
+      endNote +
+      `功率区间 [${fmt(f.t, 1)}, ${fmt(f.end, 1)}) s · ${label} ${stamp(f.issued)} · 执行 ${stamp(f.device)} · 主网接收 ${stamp(f.t)}`;
+  }
+  plots.kw();
+  plots.hz();
+  if (inside) panel.update(f, power);
+  else draw(canvas, selected, enter, 0, f.sites, display);
 }
 function enter(key) {
   if (key === "grid") {
@@ -144,7 +292,7 @@ function leave() {
   panel.close();
   $("inside").hidden = $("inventory").hidden = true;
   document.querySelector(".map").hidden = $("summary").hidden = false;
-  update();
+  select("grid");
 }
 function back() {
   if (history.state?.feeder) history.back();
@@ -165,6 +313,7 @@ function route() {
 }
 function select(key) {
   selected = key;
+  plots = null;
   document
     .querySelectorAll("nav button")
     .forEach((b, i) => b.setAttribute("aria-pressed", String(keys[i] === key)));
@@ -183,32 +332,75 @@ names.forEach((name, i) => {
   document.querySelector("nav").append(button);
 });
 function pause() {
-  clearInterval(timer);
+  cancelAnimationFrame(timer);
   timer = null;
   $("play").textContent = "▶ 播放";
 }
-function seek(i) {
-  index = Math.min(frames.length - 1, Math.max(0, i));
-  if (index === frames.length - 1) pause();
+function move(i) {
+  sample = Math.max(0, Math.min(+$("scrub").max, i));
+  index = frames.trace ? holdIndex(frames, frames.trace[sample][0]) : sample;
   update();
 }
-$("play").onclick = () => {
-  if (timer) return pause();
-  if (index === frames.length - 1) seek(0);
+function seekSample(i) {
+  pause();
+  move(i);
+}
+function seek(i) {
+  seekSample(
+    frames.meta ? Math.round(frames[i].t / frames.meta.measurement_s) : i,
+  );
+}
+function play() {
+  if (sample === +$("scrub").max) move(0);
+  const origin = sample,
+    start = performance.now();
+  const interval =
+    (1000 * (frames.meta?.measurement_s ?? 1)) / Number($("speed").value);
   $("play").textContent = "Ⅱ 暂停";
-  timer = setInterval(() => seek(index + 1), 1000);
+  function tick(now) {
+    const target = origin + Math.floor(Math.max(0, now - start) / interval);
+    if (target !== sample) move(target);
+    if (sample === +$("scrub").max) return pause();
+    timer = requestAnimationFrame(tick);
+  }
+  timer = requestAnimationFrame(tick);
+}
+$("play").onclick = () => (timer ? pause() : play());
+$("speed").onchange = () => {
+  if (timer) {
+    pause();
+    play();
+  }
 };
-$("prev").onclick = () => seek(index - 1);
-$("next").onclick = () => seek(index + 1);
-$("scrub").oninput = (e) => seek(+e.target.value);
+$("prev").onclick = () => seekSample(sample - 1);
+$("next").onclick = () => seekSample(sample + 1);
+$("scrub").oninput = (e) => seekSample(+e.target.value);
 function install(data, label, start) {
   pause();
   frames = data;
   source = label;
   index = start;
+  sample = start;
+  display = presentation(data.meta);
+  $("powerUnit").textContent = display.unit;
+  $("gapLabel").textContent = data.meta ? "方向缺口" : "正欠交";
+  $("gapNote").textContent = data.meta
+    ? "实交为并网点相对基线的功率变化，正值表示减少进口。按请求方向计算缺口，无请求时实交为残余。"
+    : "正欠交按站取请求减实交的正部。PCC 实交包含网损等影响，与设备出力之和可能不同。";
+  $("csv").textContent = data.meta ? "导出 CSV（kW）" : "导出 CSV";
+  $("peak").hidden = $("statistics").hidden = $("nadir").hidden = !data.trace;
+  if (data.trace) {
+    const low = data.trace.reduce(
+      (best, row, i) => (row[1] < data.trace[best][1] ? i : best),
+      0,
+    );
+    const [time, hz] = data.trace[low];
+    $("nadir").textContent = `最低 ${fmt(hz, 6)} Hz · ${fmt(time)} s`;
+    $("nadir").onclick = () => seekSample(low);
+  } else $("nadir").onclick = null;
   $("error").textContent = "";
   $("source").textContent = label;
-  $("scrub").max = frames.length - 1;
+  $("scrub").max = (frames.trace ?? frames).length - 1;
   select(selected);
 }
 $("load").onclick = () => $("file").click();
@@ -229,7 +421,10 @@ $("file").onchange = async (e) => {
 $("reset").onclick = () => install(demo(), "合成演示 · 未求解", 8);
 $("csv").onclick = () => {
   const rows = [
-    "source,write_s,sample_s,hz,station,request_kw,pcc_delta_kw,positive_gap_kw,battery_kw,pv_kw",
+    "source,write_s,sample_s,hz,station,request_kw,pcc_delta_kw," +
+      (frames.meta
+        ? "directional_gap_kw,battery_kw,pv_kw,pv_delta_kw,residual_kw,soc_after"
+        : "positive_gap_kw,battery_kw,pv_kw"),
   ];
   for (const f of frames)
     f.sites.forEach((s, i) =>
@@ -242,9 +437,12 @@ $("csv").onclick = () => {
           stations[i],
           s.request,
           s.delivered,
-          gap(s),
+          display.shortfall(s),
           s.battery,
           s.pv,
+          ...(frames.meta
+            ? [s.pvDelta, s.request === 0 ? s.delivered : 0, s.soc]
+            : []),
         ].join(","),
       ),
     );
@@ -260,11 +458,14 @@ $("csv").onclick = () => {
 };
 $("reset").click();
 route();
-window.addEventListener("resize", update);
+window.addEventListener("resize", () => {
+  plots = null;
+  update();
+});
 let last = 0;
 function animate(t) {
   if (!inside && t - last > 50) {
-    draw(canvas, selected, enter, t / 1000, frames[index].sites);
+    draw(canvas, selected, enter, t / 1000, frames[index].sites, display);
     last = t;
   }
   requestAnimationFrame(animate);

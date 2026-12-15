@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { File } from "node:buffer";
 import { gzipSync } from "node:zlib";
-import { readHolds, demo } from "../studio/web/holds.js";
+import { readHolds, demo, gap, holdIndex } from "../studio/web/holds.js";
 
 function hold(slot) {
   return {
@@ -112,4 +112,155 @@ test("三站静态目录保持接入母线和可定位的全量设备", async ()
     );
     assert.deepEqual(roles, buses);
   }
+});
+
+function r52() {
+  const manifest = {
+    phase: "manifest",
+    schema: "powerzoo.lfc.display.v1",
+    nominal_hz: 50,
+    measurement_s: 0.02,
+    hold_s: 0.1,
+    duration_s: 100,
+    dispatch_s: 0.2,
+    arm: "droop",
+    frequency_source: "coi",
+    step_mw: 18,
+    event: { bus: 6, start_s: 30, stop_s: 60 },
+    units: {
+      frequency: "Hz",
+      time: "s",
+      request: "kW",
+      delivered: "kW",
+      soc: "fraction",
+    },
+    ports: { IEEE13: 6, IEEE37: 5, IEEE34: 8 },
+  };
+  const samples = Array.from({ length: 5001 }, (_, k) => [
+    k / 50,
+    k === 1559 ? 49.90152 : 50,
+  ]);
+  const frames = Array.from({ length: 1000 }, (_, i) => ({
+    phase: "hold",
+    slot: i,
+    write_s: i / 10,
+    end_s: (i + 1) / 10,
+    issued_s: null,
+    device_s: null,
+    frequency: samples[i * 5],
+    request: { IEEE13: -400, IEEE37: 20, IEEE34: 0 },
+    delivered: { IEEE13: -390, IEEE34: 2, IEEE37: 25 },
+    actual: {
+      IEEE13: {
+        battery_kw: -200,
+        pv_kw: 1000,
+        pv_delta_kw: -180,
+        soc_after: 0.63,
+      },
+    },
+  }));
+  return [
+    manifest,
+    { phase: "frequency_trace", samples },
+    ...frames,
+    { phase: "complete", holds: 1000, frequency_samples: 5001 },
+  ];
+}
+
+test("R5.2 全量测频与右开功率区间共用时间轴，站级数据保持 kW", async () => {
+  for (const zipped of [false, true]) {
+    const frames = await readHolds(file(r52(), zipped));
+    assert.equal(frames.meta.arm, "droop");
+    assert.equal(frames.length, 1000);
+    assert.equal(frames.trace.length, 5001);
+    assert.equal(frames.trace[1559][1], 49.90152);
+    assert.equal(holdIndex(frames, 31.18), 311);
+    assert.equal(holdIndex(frames, 31.2), 312);
+    assert.equal(holdIndex(frames, 100), 999);
+    assert.deepEqual(frames[311].sites.map(gap), [0, 10, 0]);
+    assert.equal(frames[311].sites[0].battery, null);
+    assert.equal(frames[311].sites[1].battery, -200);
+    assert.equal(frames[311].sites[1].soc, 0.63);
+    assert.equal(frames[311].sites[1].pvDelta, -180);
+  }
+  assert.equal(gap({ request: -10, delivered: 2 }), 12);
+  assert.equal(gap({ request: 0, delivered: -3 }), 0);
+});
+test("R5.2 拒绝错误版本、单位、时钟、来源和截断证据", async () => {
+  for (const corrupt of [
+    (r) => (r[0].schema += ".other"),
+    (r) => (r[0].units.request = "MW"),
+    (r) => (r[0].ports.IEEE13 = 5),
+    (r) => (r[0].frequency_source = "unknown"),
+    (r) => (r[0].hold_s = 1),
+    (r) => r[1].samples.pop(),
+    (r) => (r[1].samples[7][0] = 0.08),
+    (r) => (r[2].frequency = [0, 51]),
+    (r) => (r[2].issued_s = 1),
+    (r) => (r[2].actual.IEEE13.soc_after = 63),
+    (r) => r[7].slot++,
+    (r) => r.at(-1).frequency_samples--,
+    (r) => r.at(-1).holds--,
+    (r) => r.splice(1, 1),
+    (r) => r.splice(1, 0, r[1]),
+    (r) => r.pop(),
+  ]) {
+    const rows = r52();
+    corrupt(rows);
+    await assert.rejects(readHolds(file(rows)));
+  }
+});
+
+test("扩容后的等值轨迹按文件读取合约和增益，站级数据不拆分", async () => {
+  const rows = r52();
+  Object.assign(rows[0], {
+    contract_mw: 7.2,
+    gain_mw_per_hz: 80,
+    arm: "adaptive",
+  });
+  const frames = await readHolds(file(rows, true));
+  assert.equal(frames.meta.contract_mw, 7.2);
+  assert.equal(frames.meta.gain_mw_per_hz, 80);
+  assert.equal(frames.meta.frequency_source, "coi");
+  assert.equal(frames[0].aggregate, true);
+  assert.equal(frames[0].sites[1].pv, 1000);
+  assert.equal(frames[0].sites[0].pv, null);
+});
+
+test("拒绝非数字参数、错位的全量测频和混入站级数据的单机数组", async () => {
+  for (const corrupt of [
+    (r) => (r[0].contract_mw = "7.2"),
+    (r) => (r[0].gain_mw_per_hz = -80),
+    (r) => (r[0].ports.IEEE123 = 3),
+    (r) => (r[0].event.stop_s = 30),
+    (r) => (r[0].event.stop_s = 101),
+    (r) => (r[3].device_s = 0.1),
+    (r) => (r[2].actual.IEEE13 = []),
+    (r) => (r[2].issued_s = 0),
+    (r) => (r[2].actual.IEEE13.battery_kw = [100]),
+    (r) => r.splice(3, 0, r.splice(1, 1)[0]),
+    (r) => r.splice(4, 0, { phase: "unrecognized" }),
+  ]) {
+    const rows = r52();
+    corrupt(rows);
+    await assert.rejects(readHolds(file(rows)));
+  }
+});
+
+test("读取无支援与原生测频标识，保留文件中的扰动区间和控制时刻", async () => {
+  const rows = r52();
+  Object.assign(rows[0], {
+    arm: "none",
+    frequency_source: "bus8",
+    event: { bus: 6, start_s: 20, stop_s: 45 },
+    uplink_s: 0.04,
+    downlink_s: 0.04,
+  });
+  Object.assign(rows[4], { issued_s: 0, device_s: 0.1 });
+  const frames = await readHolds(file(rows));
+  assert.equal(frames.meta.arm, "none");
+  assert.equal(frames.meta.frequency_source, "bus8");
+  assert.deepEqual(frames.meta.event, rows[0].event);
+  assert.equal(frames[2].issued, 0);
+  assert.equal(frames[2].device, 0.1);
 });

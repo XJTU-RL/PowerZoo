@@ -22,9 +22,7 @@
       </div>
       <section>
         <div class="map">
-          <canvas
-            aria-label="IEEE9 主网与三个配网，亦可使用站点按钮选择"
-          ></canvas>
+          <canvas aria-label="主网与三个配网，亦可使用站点按钮选择"></canvas>
         </div>
         <div id="inside" hidden>
           <canvas
@@ -60,22 +58,19 @@
             <h2 id="role"></h2>
             <p id="description"></p>
             <div id="agents"></div>
-            <h3>三站功率对照 <small>kW</small></h3>
+            <h3>三站功率对照 <small id="powerUnit">kW</small></h3>
             <table>
               <thead>
                 <tr>
                   <th>配网</th>
                   <th>请求</th>
                   <th>PCC 实交</th>
-                  <th>正欠交</th>
+                  <th id="gapLabel">正欠交</th>
                 </tr>
               </thead>
               <tbody></tbody>
             </table>
-            <p>
-              正欠交按站取请求减实交的正部。PCC
-              实交包含网损等影响，与设备出力之和可能不同。
-            </p>
+            <p id="gapNote"></p>
           </div>
         </aside>
       </section>
@@ -84,12 +79,22 @@
           <button id="play">▶ 播放</button
           ><button id="prev" aria-label="上一帧">‹</button><b id="stamp"></b
           ><button id="next" aria-label="下一帧">›</button
-          ><input type="range" id="scrub" min="0" aria-label="时间帧" /><button
+          ><select id="speed" aria-label="播放速度">
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+          </select>
+          <button id="nadir" hidden>定位最低频率</button>
+          <button id="peak" hidden>定位实交峰值</button>
+          <input type="range" id="scrub" min="0" aria-label="时间帧" /><button
             id="csv"
           >
             导出 CSV
           </button>
         </div>
+        <p id="statistics" hidden></p>
+        <p id="clock" hidden></p>
         <div class="plots">
           <div>
             <h3 id="power"></h3>

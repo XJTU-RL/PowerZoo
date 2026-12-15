@@ -75,6 +75,12 @@ main {
   border-radius: 7px;
   overflow-wrap: anywhere;
 }
+#error,
+#agents b,
+h3,
+td {
+  overflow-wrap: anywhere;
+}
 #error {
   color: #a83115;
 }
@@ -99,7 +105,7 @@ article {
 canvas {
   display: block;
   width: 100%;
-  min-width: 740px;
+  min-width: 0;
   aspect-ratio: 1080/640;
 }
 aside,
@@ -128,6 +134,7 @@ small {
 #agents div {
   display: flex;
   justify-content: space-between;
+  gap: 8px;
   padding: 9px 0;
   border-bottom: 1px dashed #dbe6e9;
 }
@@ -173,7 +180,7 @@ input {
 }
 .plots {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 24px;
 }
 svg {
@@ -192,7 +199,7 @@ i {
 }
 @media (max-width: 1150px) {
   section {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .map {
     display: block;
@@ -203,7 +210,7 @@ i {
 }
 @media (max-width: 720px) {
   .plots {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }
   h1,
@@ -330,6 +337,8 @@ i {
   .camera {
     left: 5px;
     top: 5px;
+    max-width: calc(100% - 10px);
+    flex-wrap: wrap;
     gap: 3px;
     font-size: 12px;
   }
@@ -337,4 +346,9 @@ i {
     padding: 7px;
     font-size: 12px;
   }
+}
+#statistics {
+  color: #086f69;
+  font-weight: 600;
+  margin-bottom: 4px;
 }

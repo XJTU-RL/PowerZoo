@@ -62,7 +62,7 @@ export function robot(c, x, y, color, scale, t) {
   c.restore();
 }
 
-function terrain(c, selected) {
+function terrain(c, selected, display) {
   const { stroke, oval, device, tree, shadow } = painter(c);
   for (let i = 0; i < 110; i++) {
     const x = (i * 773) % 1080,
@@ -168,9 +168,15 @@ function terrain(c, selected) {
       model("Vsource", -88, 12, 0.86);
       model("Load", 88, 10, 0.98, "办公楼");
       shadow(0, 10, 39, 10);
-      chip(c, 0, 49, "站间改派");
+      chip(c, 0, 49, display.controller || "站间改派");
     }
-    chip(c, 0, bus ? 132 : -115, title, active ? "#1564c1" : ink);
+    chip(
+      c,
+      0,
+      bus ? 132 : -115,
+      !bus && display.controller ? display.grid + "  ·  主网" : title,
+      active ? "#1564c1" : ink,
+    );
     c.restore();
   }
 }
@@ -200,13 +206,7 @@ function bind(canvas) {
   return state;
 }
 
-function power(value) {
-  if (!Number.isFinite(value)) return "—";
-  const rounded = value.toFixed(2);
-  return rounded === "-0.00" ? "0.00" : rounded;
-}
-
-function readings(c, x, y, site) {
+function readings(c, x, y, site, { power, unit }) {
   c.beginPath();
   c.roundRect(x - 165, y - 18, 330, 36, 18);
   c.fillStyle = "#ffffffec";
@@ -217,10 +217,10 @@ function readings(c, x, y, site) {
   c.fillStyle = ink;
   c.fillText("请求 " + power(site.request), x - 95, y, 130);
   c.fillStyle = "#006859";
-  c.fillText("实交 " + power(site.delivered) + " kW", x + 65, y, 181);
+  c.fillText("实交 " + power(site.delivered) + " " + unit, x + 65, y, 181);
 }
 
-export function draw(canvas, selected, select, time, sites) {
+export function draw(canvas, selected, select, time, sites, display) {
   const state = states.get(canvas) || bind(canvas);
   const w = canvas.clientWidth,
     h = canvas.clientHeight;
@@ -233,6 +233,7 @@ export function draw(canvas, selected, select, time, sites) {
     canvas.width !== Math.round(w * dpr) ||
     canvas.height !== Math.round(h * dpr) ||
     selected !== state.selected ||
+    display !== state.display ||
     !state.ready
   ) {
     const layer = state.layer;
@@ -252,7 +253,8 @@ export function draw(canvas, selected, select, time, sites) {
       layer.width / 2 - 540 * scale,
       layer.height / 2 - 320 * scale,
     );
-    terrain(bg, selected);
+    terrain(bg, selected, display);
+    state.display = display;
     state.selected = selected;
     state.ready = true;
   }
@@ -269,7 +271,7 @@ export function draw(canvas, selected, select, time, sites) {
   );
   for (const { id, x, y, bus } of islands) {
     if (bus) {
-      if (sites?.[id]) readings(c, x, y + 170, sites[id]);
+      if (sites?.[id]) readings(c, x, y + 170, sites[id], display);
       robot(c, x - 82, y - 64, mint, 0.92, time);
       robot(c, x + 82, y - 64, amber, 0.92, time);
     } else robot(c, x, y - 42, "#2467cb", 1.38, time);
