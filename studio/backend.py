@@ -18,6 +18,8 @@ ASSETS = {
     "/multifeeder.css": "multifeeder.css",
     "/multifeeder.js": "multifeeder.js",
     "/archipelago.js": "archipelago.js",
+    "/matrix.js": "matrix.js",
+    "/matrix-input.js": "matrix-input.js",
     "/holds.js": "holds.js",
     "/logo.svg": "logo.svg",
     "/": "index.html",

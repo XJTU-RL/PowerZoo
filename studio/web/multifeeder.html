@@ -13,7 +13,7 @@
       <h1>多配网协同调频</h1>
       <a href="/">单网分析 ↗</a><button id="weatherJump">分区天气 ↓</button
       ><button id="reset">合成演示</button><button id="load">导入轨迹</button
-      ><input type="file" hidden id="file" accept=".gz,.jsonl" />
+      ><input type="file" hidden id="file" accept=".gz,.jsonl,.json" />
     </header>
     <main>
       <div class="bar">
@@ -112,6 +112,13 @@
           </button>
         </div>
         <div id="phases" hidden></div>
+        <div id="matrixTools" hidden>
+          <button id="inputLoad">导入无支援频率</button
+          ><input id="inputFile" type="file" accept=".csv" hidden /><span
+            id="inputStatus"
+          ></span>
+          <p id="dispatch"></p>
+        </div>
         <p id="origin" hidden></p>
         <p id="statistics" hidden></p>
         <p id="clock" hidden></p>

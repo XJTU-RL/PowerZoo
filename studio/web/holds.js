@@ -305,7 +305,7 @@ export async function readHolds(file) {
 
 export function flowReading(frame, i) {
   const pair = frame.actual?.[stations[i]]?.pcc;
-  if (!frame.aggregate && !frame.synthetic) {
+  if ((!frame.aggregate || frame.sites[i].devices) && !frame.synthetic) {
     return {
       kind: "pcc",
       kw: Array.isArray(pair) && Number.isFinite(pair[0]) ? pair[0] : null,

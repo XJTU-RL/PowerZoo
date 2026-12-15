@@ -51,7 +51,51 @@ function measurements(id, d, network, actual) {
     return "光伏智能体 · 含基态实发 " + unit(actual?.pv_kw, "kW");
   return "轨迹未提供此设备的独立量测";
 }
+// 同类馈线聚合单元只借用接线目录中的母线，绝不套用旧单机位置。
+function unitCatalog(base, units) {
+  if (!units) return base;
+  const catalog = Object.fromEntries(
+    Object.entries(base).filter(
+      ([, d]) => d.kind !== "Storage" && d.kind !== "PVSystem",
+    ),
+  );
+  for (const [id, u] of units) {
+    const parent = "Bus." + u.bus;
+    catalog[id] = {
+      kind: u.kind === "battery" ? "Storage" : "PVSystem",
+      parents: [parent],
+      unplaced: base[parent]?.kind !== "Bus",
+    };
+  }
+  return catalog;
+}
+
+function unitReading(u, compact = false) {
+  const fields = [
+    "P " + unit(u.p_mw, "MW", 4),
+    "Q " + unit(u.q_mvar, "Mvar", 5),
+  ];
+  if (!compact) {
+    if (u.kind === "battery")
+      fields.push(
+        "SOC " + pct(u.soc),
+        "额定能量 " + unit(u.energy_mwh, "MWh", 3),
+      );
+    else fields.push("光伏有功含基态");
+    fields.push(
+      "爬坡上限 " + unit(u.ramp_mw_s, "MW/s", 3),
+      u.ramp_limited == null
+        ? "指令限坡标记缺测"
+        : u.ramp_limited
+          ? "指令变化超爬坡上限"
+          : "指令变化未超爬坡上限",
+    );
+  }
+  return fields.join(" · ");
+}
+
 export function feederPanel() {
+  let units, signature;
   let network, devices, chosen, actual, aggregate, power;
   const view = createView($("feeder"), (id) => pick(id, false));
   let weather, weatherTime;
@@ -108,15 +152,22 @@ export function feederPanel() {
     return {
       loading: actual?.thermal_coverage?.loading_pu,
       detail: (id) =>
-        !stationOnly && actual
-          ? measurements(id, devices[id], network, actual)
-          : demoReading(id),
+        units?.has(id)
+          ? unitReading(units.get(id), true)
+          : !stationOnly && actual
+            ? measurements(id, devices[id], network, actual)
+            : demoReading(id),
       role(id) {
-        const prefix = stationOnly ? "站级" : "";
+        const u = units?.get(id);
+        const prefix = u ? u.id + " · " : stationOnly ? "站级" : "";
         if (devices[id].kind === "Storage") {
-          const kw = stationOnly
-            ? site.battery
-            : actual?.battery_kw?.[batteryIndex(id)];
+          const kw = u
+            ? Number.isFinite(u.p_mw)
+              ? u.p_mw * 1000
+              : null
+            : stationOnly
+              ? site.battery
+              : actual?.battery_kw?.[batteryIndex(id)];
           const state = storageState(kw);
           return [
             prefix + "储能" + state + " " + format(kw),
@@ -129,7 +180,11 @@ export function feederPanel() {
           ];
         }
         return [
-          prefix + "光伏 " + format(stationOnly ? site.pv : actual?.pv_kw),
+          prefix +
+            "光伏 " +
+            (u
+              ? unit(u.p_mw, "MW", 3)
+              : format(stationOnly ? site.pv : actual?.pv_kw)),
           "#ac5806",
         ];
       },
@@ -149,7 +204,15 @@ export function feederPanel() {
             .length
         : "接入 " + (d.buses ?? d.parents ?? []).join(" → ");
     const reading = document.createElement("p");
-    if (aggregate) {
+    if (units?.has(chosen)) {
+      const u = units.get(chosen);
+      title.textContent = label(d.kind) + "聚合单元 · " + u.id;
+      terminals.textContent =
+        "接入母线 " + u.bus + (d.unplaced ? " · 目录缺少此母线，未定位" : "");
+      reading.textContent = unitReading(u);
+    } else if (units) {
+      reading.textContent = "接线示意 · 此元件无独立量测";
+    } else if (aggregate) {
       const mw = (n) => (Number.isFinite(n) ? power(n) + " MW" : "缺测");
       reading.textContent =
         "单机量测缺测 · 仅站级合计 · 储能 " +
@@ -205,7 +268,10 @@ export function feederPanel() {
   function open(name) {
     lastFrame = actual = aggregate = null;
     network = name;
-    devices = catalogs[name];
+    units = signature = null;
+  }
+  function configure(name) {
+    devices = unitCatalog(catalogs[name], units);
     $("network").textContent = name + " 沙盘";
     const entries = Object.entries(devices);
     const counts = {};
@@ -231,7 +297,7 @@ export function feederPanel() {
         (kind === "Storage" ? "储能" : "光伏") +
         "位置 · " +
         (counts[kind] ?? 0) +
-        " 台";
+        (units ? " 组" : " 台");
       b.onclick = () => {
         $("search").value = "";
         $("kind").value = kind;
@@ -255,12 +321,22 @@ export function feederPanel() {
         ((!weather && !sample) || (weather === sample && weatherTime === time))
       )
         return;
+      const rows = f.sites[stations.indexOf(network)].devices;
+      units = rows ? new Map(rows.map((u) => ["Unit." + u.id, u])) : null;
+      const next = rows
+        ? JSON.stringify(rows.map(({ id, bus, kind }) => [id, bus, kind]))
+        : "legacy";
+      if (signature !== next) {
+        signature = next;
+        configure(network);
+      }
       weather = sample;
       weatherTime = time;
       lastFrame = f;
       power = formatPower;
       $("network").textContent =
-        network + (f.aggregate ? " 代表馈线示意" : " 沙盘");
+        network +
+        (units ? " · 聚合单元" : f.aggregate ? " 代表馈线示意" : " 沙盘");
       actual = f.actual?.[network];
       aggregate = f.aggregate ? f.sites[stations.indexOf(network)] : null;
       refreshMap();

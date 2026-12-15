@@ -545,3 +545,16 @@ i {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+#matrixTools {
+  padding: 10px;
+  background: #edf6fa;
+  border-radius: 12px;
+  margin: 10px 0;
+}
+#matrixTools span {
+  margin-left: 10px;
+  color: #365776;
+}
+#dispatch {
+  margin-bottom: 0;
+}

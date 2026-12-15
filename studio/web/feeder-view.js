@@ -343,7 +343,9 @@ export function createView(canvas, onPick) {
   return {
     open(network, catalog) {
       telemetry = null;
-      devices = catalog;
+      devices = Object.fromEntries(
+        Object.entries(catalog).filter(([, d]) => !d.unplaced),
+      );
       selected = drag = null;
       graph = layout(devices, network.replace("IEEE", "") + "Bus");
       terrain = backdrop(graph);

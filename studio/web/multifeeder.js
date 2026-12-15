@@ -1,3 +1,5 @@
+import { readMatrix } from "./matrix.js";
+import { readInput, policyName, dispatchText } from "./matrix-input.js";
 import { zonePanel } from "./zone-panel.js";
 import { feederPanel } from "./feeder-panel.js";
 import { draw } from "./archipelago.js";
@@ -42,8 +44,9 @@ function presentation(meta) {
     };
   return {
     grid: meta.frequency_source === "coi" ? "三机等值" : "IEEE9",
-    controller: controllers.get(meta.arm),
-    order: ["fixed", "adaptive"].includes(meta.arm) ? "分配" : "请求",
+    controller: meta.matrix ? policyName(meta.arm) : controllers.get(meta.arm),
+    order:
+      meta.matrix || ["fixed", "adaptive"].includes(meta.arm) ? "分配" : "请求",
     unit: "MW",
     power: (kw) => (Number.isFinite(kw) ? fmt(kw / 1000, 3) : "缺测"),
     shortfall: gap,
@@ -212,9 +215,14 @@ function timeline(meta) {
     root.append(button);
   });
   const labels = [
-    meta.frequency_source === "bus8" ? "原生 Bus8" : "三机等值 COI",
+    meta.matrix
+      ? "R5.5 · 固定输入诊断 · 无闭环频率"
+      : meta.frequency_source === "bus8"
+        ? "原生 Bus8"
+        : "三机等值 COI",
     display.controller,
   ];
+  if (meta.matrix) labels.push(meta.arm, "底层执行器固定");
   if (Number.isInteger(meta.case)) labels.push("工况 " + meta.case);
   if (meta.electrical_step_s)
     labels.push("电气步长 " + meta.electrical_step_s + " s");
@@ -241,6 +249,9 @@ function stationOverlay(f, site) {
     value(site.battery) +
     " · 光伏实发 " +
     value(site.pv) +
+    (site.raw
+      ? " · PCC 无功实交 " + fmt(site.raw.delivered_mvar, 4) + " Mvar"
+      : "") +
     (frames.meta ? " · " + stationContext(selected) : "");
   updateCells(site, actual);
   $("scaleCaption").textContent =
@@ -315,7 +326,15 @@ function sitePlots() {
           : "");
       ramp.textContent = stationContext(i);
       flow.textContent =
-        (display.order === "分配" ? "上报缺测 · " : "") +
+        (frames.meta?.matrix
+          ? "上报 " +
+            power(site.offer) +
+            " · 出价位 " +
+            (site.bid ?? "缺测") +
+            " · "
+          : display.order === "分配"
+            ? "上报缺测 · "
+            : "") +
         display.order +
         " " +
         power(site.request) +
@@ -331,6 +350,16 @@ function sitePlots() {
         : f.actual?.[name]?.pcc
           ? exchangeText(f.actual[name])
           : "";
+      if (site.raw)
+        delta.textContent +=
+          " · PCC 无功实交 " +
+          fmt(site.raw.delivered_mvar, 4) +
+          " Mvar · " +
+          (site.raw.q_used
+            ? "已用无功校正"
+            : site.raw.q_used === false
+              ? "未用无功校正"
+              : "无功状态缺测");
       curves.forEach((render) => render(site));
     };
   });
@@ -362,16 +391,28 @@ function makePlots() {
     let peak = 0,
       energy = 0;
     frames.forEach((f, i) => {
+      if (frames.meta.matrix) {
+        if (f.receive < start_s || f.receive >= stop_s) return;
+        if (frames[peak].receive < start_s || delivered[i] > delivered[peak])
+          peak = i;
+        energy += delivered[i] * frames.meta.hold_s;
+        return;
+      }
       if (delivered[i] > delivered[peak]) peak = i;
       energy +=
         delivered[i] *
         Math.max(0, Math.min(stop_s, f.end) - Math.max(start_s, f.t));
     });
-    $("peak").textContent = "实交峰值 · " + fmt(frames[peak].t) + " s";
+    $("peak").textContent =
+      (frames.meta.matrix ? "扰动峰值 · 执行 " : "实交峰值 · ") +
+      fmt(frames[peak].t) +
+      " s";
     $("peak").onclick = () => seek(peak);
     $("statistics").textContent =
       (selected === "grid" ? "三站合计" : stations[selected]) +
-      " · 实交峰值 " +
+      (frames.meta.matrix
+        ? " · 按接收时刻统计 · 扰动期峰值 "
+        : " · 实交峰值 ") +
       fmt(delivered[peak] / 1000, 6) +
       " MW · " +
       start_s +
@@ -399,52 +440,63 @@ function update() {
   $("role").textContent = grid
     ? model + " · " + (controller || "慢层调度")
     : stations[selected] + " · Bus " + [8, 6, 5][selected];
-  $("description").textContent = meta
-    ? `${meta.nominal_hz} Hz · Bus ${meta.event.bus} 扰动 ${meta.step_mw} MW（${meta.event.start_s}–${meta.event.stop_s} s）。` +
-      (meta.arm === "droop"
-        ? "本地下垂按快层频率控制，无慢层派单。"
-        : meta.arm === "none"
-          ? "无支援对照，无慢层派单。"
-          : `${controller}每 ${meta.dispatch_s} 秒分配一次。`)
-    : grid
-      ? "PPO 每 2 秒选择三站优先次序。下垂规则给出需求，各站按可用能力接收分配。"
-      : "快层每秒依次选择储能和光伏动作。三站共享两套冻结策略参数。光伏实发含基态功率。";
-  const rows = meta
+  $("description").textContent = meta?.matrix
+    ? `${meta.step_mw} MW 扰动 · ${meta.arm}。表中上报和分配按正在执行的派单对齐。学习策略仅调整站级出价。`
+    : meta
+      ? `${meta.nominal_hz} Hz · Bus ${meta.event.bus} 扰动 ${meta.step_mw} MW（${meta.event.start_s}–${meta.event.stop_s} s）。` +
+        (meta.arm === "droop"
+          ? "本地下垂按快层频率控制，无慢层派单。"
+          : meta.arm === "none"
+            ? "无支援对照，无慢层派单。"
+            : `${controller}每 ${meta.dispatch_s} 秒分配一次。`)
+      : grid
+        ? "PPO 每 2 秒选择三站优先次序。下垂规则给出需求，各站按可用能力接收分配。"
+        : "快层每秒依次选择储能和光伏动作。三站共享两套冻结策略参数。光伏实发含基态功率。";
+  const rows = meta?.matrix
     ? [
+        ["备用容量", fmt(meta.contract_mw) + " MW"],
+        ["派单 / 执行周期", "0.2 s / 0.1 s"],
         [
-          "调频合约容量",
-          Number.isFinite(meta.contract_mw)
-            ? meta.contract_mw + " MW"
-            : "未提供",
-        ],
-        [
-          "下垂增益",
-          Number.isFinite(meta.gain_mw_per_hz)
-            ? meta.gain_mw_per_hz + " MW/Hz"
-            : "未提供",
-        ],
-        [
-          "上行 / 下行延时",
-          [meta.uplink_s, meta.downlink_s]
-            .map((v) =>
-              Number.isFinite(v) ? fmt(v * 1000, 0) + " ms" : "缺测",
-            )
-            .join(" / "),
-        ],
-        [
-          "功率更新 / 频率采样",
-          meta.hold_s + " s / " + meta.measurement_s + " s",
+          "执行对应系统请求",
+          f.systemRequest == null ? "缺测" : power(f.systemRequest) + " MW",
         ],
       ]
-    : grid
+    : meta
       ? [
-          ["慢层 · 站点优先序", "1 个策略"],
-          ["快层 · 储能与光伏", "3 站 × 2 角色"],
+          [
+            "调频合约容量",
+            Number.isFinite(meta.contract_mw)
+              ? meta.contract_mw + " MW"
+              : "未提供",
+          ],
+          [
+            "下垂增益",
+            Number.isFinite(meta.gain_mw_per_hz)
+              ? meta.gain_mw_per_hz + " MW/Hz"
+              : "未提供",
+          ],
+          [
+            "上行 / 下行延时",
+            [meta.uplink_s, meta.downlink_s]
+              .map((v) =>
+                Number.isFinite(v) ? fmt(v * 1000, 0) + " ms" : "缺测",
+              )
+              .join(" / "),
+          ],
+          [
+            "功率更新 / 频率采样",
+            meta.hold_s + " s / " + meta.measurement_s + " s",
+          ],
         ]
-      : [
-          ["储能智能体 → 电池组", s.battery],
-          ["光伏智能体 → 光伏阵列", s.pv],
-        ];
+      : grid
+        ? [
+            ["慢层 · 站点优先序", "1 个策略"],
+            ["快层 · 储能与光伏", "3 站 × 2 角色"],
+          ]
+        : [
+            ["储能智能体 → 电池组", s.battery],
+            ["光伏智能体 → 光伏阵列", s.pv],
+          ];
   $("agents").innerHTML = rows
     .map(
       ([name, v]) =>
@@ -454,7 +506,7 @@ function update() {
   document.querySelector("tbody").innerHTML = f.sites
     .map(
       (r, i) =>
-        `<tr class="${String(i) === selected ? "active" : ""}"><td>${stations[i]}</td>${display.order === "分配" ? "<td>缺测</td>" : ""}<td>${power(r.request)}</td><td>${power(r.delivered)}</td><td>${power(shortfall(r))}</td></tr>`,
+        `<tr class="${String(i) === selected ? "active" : ""}"><td>${stations[i]}</td>${display.order === "分配" ? "<td>" + power(r.offer) + "</td>" : ""}<td>${power(r.request)}</td><td>${power(r.delivered)}</td><td>${power(shortfall(r))}</td></tr>`,
     )
     .join("");
   $("operations").hidden = inside;
@@ -462,13 +514,20 @@ function update() {
   const { request, delivered } = plots;
   $("power").innerHTML =
     `${grid ? "三站合计" : stations[selected]}　<i>${display.order} ${power(request[index])}</i>　<em>PCC 实交 ${power(delivered[index])}</em>${meta && !grid ? "　缺口 " + power(shortfall(s)) : ""} ${unit}`;
-  const location = meta
-    ? meta.frequency_source === "bus8"
-      ? "原生 Bus8"
-      : "三机等值 · 惯量中心 COI"
-    : "主网采样频率";
+  const location = meta?.matrix
+    ? "无支援输入 · 非闭环"
+    : meta
+      ? meta.frequency_source === "bus8"
+        ? "原生 Bus8"
+        : "三机等值 · 惯量中心 COI"
+      : "主网采样频率";
   $("frequency").textContent =
-    location + " " + fmt(reading, 6) + " Hz · " + fmt(time, 3) + " s";
+    location +
+    " " +
+    (reading == null ? "缺测" : fmt(reading, 6) + " Hz") +
+    " · " +
+    fmt(time, 3) +
+    " s";
   $("clock").hidden = !meta;
   if (meta) {
     for (const button of $("phases").children) {
@@ -479,15 +538,18 @@ function update() {
             button === $("phases").lastElementChild));
       button.setAttribute("aria-current", active ? "step" : "false");
     }
+    if (meta.matrix) $("dispatch").textContent = dispatchText(f, time);
     const stamp = (v) => (v == null ? "无" : fmt(v, 3) + " s");
     const label = meta.arm === "droop" ? "本地测频" : "派单";
     const endNote =
       sample === frames.trace.length - 1
-        ? `${time} 秒仅有频率采样，功率显示上一段 · `
+        ? meta.matrix
+          ? "终点无新功率段 · "
+          : `${time} 秒仅有频率采样，功率显示上一段 · `
         : "";
     $("clock").textContent =
       endNote +
-      `功率区间 [${fmt(f.t, 1)}, ${fmt(f.end, 1)}) s · ${label} ${stamp(f.issued)} · 执行 ${stamp(f.device)} · 主网接收 ${stamp(f.t)}`;
+      `功率区间 [${fmt(f.t, 1)}, ${fmt(f.end, 1)}) s · ${label} ${stamp(f.issued)} · 执行 ${stamp(f.device)} · 主网接收 ${stamp(meta.matrix ? f.receive : f.t)}`;
   }
   plots.kw();
   plots.hz();
@@ -649,21 +711,51 @@ function install(data, label, start) {
     ? "实交为并网点相对基线的功率变化，正值表示减少进口。按请求方向计算缺口，无请求时实交为残余。"
     : "正欠交按站取请求减实交的正部。PCC 实交包含网损等影响，与设备出力之和可能不同。";
   $("csv").textContent = data.meta ? "导出 CSV（kW）" : "导出 CSV";
-  $("peak").hidden = $("statistics").hidden = $("nadir").hidden = !data.trace;
-  if (data.trace) {
-    const low = data.trace.reduce(
-      (best, row, i) => (row[1] < data.trace[best][1] ? i : best),
-      0,
-    );
-    const [time, hz] = data.trace[low];
-    $("nadir").textContent = `最低 ${fmt(hz, 6)} Hz · ${fmt(time)} s`;
-    $("nadir").onclick = () => seekSample(low);
-  } else $("nadir").onclick = null;
+  $("matrixTools").hidden = !data.meta?.matrix;
+  $("inputStatus").textContent = "无支援输入缺测 · 未产生策略闭环频率";
+  $("peak").hidden = $("statistics").hidden = !data.trace;
+  setNadir(data);
   $("error").textContent = "";
   $("source").textContent = label;
   $("scrub").max = (frames.trace ?? frames).length - 1;
   select(selected);
 }
+function setNadir(data) {
+  $("nadir").hidden = !Number.isFinite(data.trace?.[0]?.[1]);
+  if (!$("nadir").hidden) {
+    const low = data.trace.reduce(
+      (best, row, i) => (row[1] < data.trace[best][1] ? i : best),
+      0,
+    );
+    const [time, hz] = data.trace[low];
+    $("nadir").textContent =
+      (data.meta.matrix ? "输入" : "") +
+      `最低 ${fmt(hz, 6)} Hz · ${fmt(time)} s`;
+    $("nadir").onclick = () => seekSample(low);
+  } else $("nadir").onclick = null;
+}
+$("inputLoad").onclick = () => $("inputFile").click();
+$("inputFile").onchange = async (e) => {
+  const data = frames,
+    file = e.target.files[0];
+  e.target.value = "";
+  if (!file || !data.meta?.matrix) return;
+  pause();
+  try {
+    const trace = await readInput(file, data);
+    if (frames !== data) return;
+    data.trace = trace;
+    $("inputStatus").textContent =
+      file.name + " · 无支援输入，仅供对照，来源未核验";
+    $("error").textContent = "";
+    setNadir(data);
+    plots = null;
+    update();
+  } catch (err) {
+    if (frames === data)
+      $("error").textContent = "输入导入失败，保留原状态。" + err.message;
+  }
+};
 $("load").onclick = () => $("file").click();
 $("file").onchange = async (e) => {
   const file = e.target.files[0];
@@ -671,7 +763,13 @@ $("file").onchange = async (e) => {
   pause();
   $("load").disabled = $("reset").disabled = true;
   try {
-    install(await readHolds(file), "本地轨迹 · 未核验来源 · " + file.name, 0);
+    install(
+      await (/\.json(?:\.gz)?$/i.test(file.name)
+        ? readMatrix(file)
+        : readHolds(file)),
+      "本地轨迹 · 未核验来源 · " + file.name,
+      0,
+    );
   } catch (err) {
     $("error").textContent = "导入失败，保留原轨迹。" + err.message;
   } finally {
@@ -682,19 +780,27 @@ $("file").onchange = async (e) => {
 $("reset").onclick = () => install(demo(), "合成演示 · 未求解", 8);
 $("csv").onclick = () => {
   const rows = [
-    "source,write_s,sample_s,hz,station,request_kw,pcc_delta_kw," +
+    (frames.meta?.matrix
+      ? "source,execution_s,input_sample_s,no_support_input_hz,station,allocation_kw,pcc_delta_kw,"
+      : "source,write_s,sample_s,hz,station,request_kw,pcc_delta_kw,") +
       (frames.meta
         ? "directional_gap_kw,battery_kw,pv_kw,pv_delta_kw,residual_kw,soc_after"
-        : "positive_gap_kw,battery_kw,pv_kw"),
+        : "positive_gap_kw,battery_kw,pv_kw") +
+      (frames.meta?.matrix
+        ? ",issued_s,receive_s,system_request_kw,offer_kw,bid_bit,pcc_delta_mvar,q_used"
+        : ""),
   ];
-  for (const f of frames)
+  for (const [slot, f] of frames.entries())
     f.sites.forEach((s, i) =>
       rows.push(
         [
           '"' + source.replaceAll('"', '""') + '"',
           f.t,
-          f.sampleTime,
-          f.hz,
+          ...(frames.meta?.matrix
+            ? frames.trace[slot * 5][1] == null
+              ? [null, null]
+              : frames.trace[slot * 5]
+            : [f.sampleTime, f.hz]),
           stations[i],
           s.request,
           s.delivered,
@@ -703,6 +809,17 @@ $("csv").onclick = () => {
           s.pv,
           ...(frames.meta
             ? [s.pvDelta, s.request === 0 ? s.delivered : 0, s.soc]
+            : []),
+          ...(frames.meta?.matrix
+            ? [
+                f.issued,
+                f.receive,
+                f.systemRequest,
+                s.offer,
+                s.bid,
+                s.raw.delivered_mvar,
+                s.raw.q_used,
+              ]
             : []),
         ].join(","),
       ),
