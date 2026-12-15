@@ -18,11 +18,27 @@
     <main>
       <div class="bar">
         <b id="source"></b><span id="error" role="alert"></span
-        ><span id="hint">点击配网岛进入站内沙盘 · 站间连线表示控制关系</span>
+        ><span id="hint">点击主网查看九母线接线，点击配网岛进入站内沙盘</span>
       </div>
       <section>
         <div class="map">
           <canvas aria-label="主网与三个配网，亦可使用站点按钮选择"></canvas>
+        </div>
+        <div id="transmission" hidden>
+          <div class="grid-toolbar">
+            <button id="gridBack">← 返回总览</button
+            ><strong>IEEE 9 Bus · 主网沙盘</strong><span id="gridSource"></span>
+          </div>
+          <div class="grid-window">
+            <canvas
+              id="gridCanvas"
+              aria-label="IEEE9 三机九母线主网，点击配网岛下钻"
+            ></canvas>
+          </div>
+          <div class="grid-toolbar">
+            <select id="asset" aria-label="主网元件"></select
+            ><span id="gridDetail"></span>
+          </div>
         </div>
         <div id="inside" hidden>
           <div class="viewport">
@@ -71,6 +87,36 @@
           </div>
           <div id="summary">
             <h2 id="role"></h2>
+            <div id="gridInfo" hidden>
+              <b id="gridEvent"></b>
+              <p id="gridDemand"></p>
+              <h3>同步发电机</h3>
+              <table>
+                <thead>
+                  <tr>
+                    <th>机组</th>
+                    <th>P / MW</th>
+                    <th>Q / Mvar</th>
+                    <th>转速 pu</th>
+                    <th>Hz</th>
+                  </tr>
+                </thead>
+                <tbody id="machineRows"></tbody>
+              </table>
+              <div class="grid-toolbar">
+                <button id="gridImport">导入主网量测</button
+                ><input
+                  type="file"
+                  id="gridFile"
+                  hidden
+                  accept=".json"
+                /><button id="gridClear">清除</button>
+              </div>
+              <span id="gridError" role="alert"></span>
+              <p>
+                青色为支路有功，橙色虚线为调度指令。缺少量测时仅显示接线与线路长度。
+              </p>
+            </div>
             <p id="description"></p>
             <div id="agents"></div>
             <h3>三站功率对照 <small id="powerUnit">kW</small></h3>
@@ -84,7 +130,7 @@
                   <th id="gapLabel">正欠交</th>
                 </tr>
               </thead>
-              <tbody></tbody>
+              <tbody id="portRows"></tbody>
             </table>
             <p id="gapNote"></p>
             <button id="particles" aria-pressed="true">功率粒子</button>
@@ -130,6 +176,22 @@
           <div>
             <h3 id="frequency"></h3>
             <svg id="hz"></svg>
+          </div>
+        </div>
+        <div id="genPlots" hidden>
+          <div class="tools">
+            <h2>三机运行曲线</h2>
+            <select id="genMetric" aria-label="机组曲线指标">
+              <option value="p_mw">有功 · MW</option>
+              <option value="q_mvar">无功 · Mvar</option>
+              <option value="speed_pu">转速 · pu</option>
+              <option value="hz">频率 · Hz</option></select
+            ><small>各图独立缩放 · 点击曲线定位</small>
+          </div>
+          <div class="gen-row">
+            <div>G1 · Bus 1<svg class="genCurve"></svg></div>
+            <div>G2 · Bus 2<svg class="genCurve"></svg></div>
+            <div>G3 · Bus 3<svg class="genCurve"></svg></div>
           </div>
         </div>
         <div id="operations">

@@ -558,3 +558,80 @@ i {
 #dispatch {
   margin-bottom: 0;
 }
+#transmission {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  overflow: hidden;
+  background: white;
+}
+.grid-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  font-size: 13px;
+}
+#gridSource {
+  margin-left: auto;
+  color: #805505;
+  background: #fff0c7;
+  border-radius: 8px;
+  padding: 5px 9px;
+}
+.grid-window {
+  flex: 1;
+  display: grid;
+  align-items: center;
+  background: #bceaf2;
+  overflow: auto;
+}
+#gridCanvas {
+  aspect-ratio: 1080/690;
+  min-width: 740px;
+}
+#gridDetail {
+  flex: 1;
+  min-width: 170px;
+}
+#gridInfo .grid-toolbar {
+  padding: 8px 0 0;
+}
+#gridInfo td,
+#gridInfo th {
+  padding: 5px 2px;
+  font-size: 12px;
+}
+#gridEvent,
+#gridError {
+  color: #ac451c;
+}
+#gridInfo + #description {
+  display: none;
+}
+#gridInfo[hidden] + #description {
+  display: block;
+}
+#gridBack {
+  background: #087970;
+  color: white;
+}
+.gen-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 8px;
+  font-weight: 600;
+}
+.genCurve {
+  height: 108px;
+  aspect-ratio: auto;
+  margin-top: 8px;
+}
+@media (max-width: 920px) {
+  .gen-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

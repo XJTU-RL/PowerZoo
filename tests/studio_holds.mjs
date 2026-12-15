@@ -341,3 +341,26 @@ test("爬坡率按相邻执行时刻的储能实发差分，不把缺测当零",
   for (const prev of [undefined, f(null, 0), f(1, null), f(2, 20)])
     assert.equal(batteryRamp(prev, f(2, 20), 0), null);
 });
+
+test("逐秒主网只关联生效且分配匹配的派单，扰动按站点定位", async () => {
+  const data = await readHolds(
+    file([
+      { ...start, identity: { case: { disturbance_site: "IEEE37" } } },
+      {
+        phase: "dispatch",
+        sampled: 19,
+        effective: 20,
+        expiry: 21,
+        demand_kw: 12,
+        data: hold(20).request,
+      },
+      { ...hold(20), event_kw: 23 },
+      hold(21),
+      end,
+    ]),
+  );
+  assert.equal(data[0].systemRequest, 12);
+  assert.equal(data[0].issued, 19);
+  assert.deepEqual(data[0].gridEvent, { bus: 5, kw: 23 });
+  assert.equal(data[1].systemRequest, undefined);
+});

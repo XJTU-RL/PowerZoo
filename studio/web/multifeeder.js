@@ -1,3 +1,4 @@
+import { gridMap } from "./grid-map.js";
 import { readMatrix } from "./matrix.js";
 import { readInput, policyName, dispatchText } from "./matrix-input.js";
 import { zonePanel } from "./zone-panel.js";
@@ -17,10 +18,17 @@ import {
 
 const $ = (id) => document.getElementById(id);
 const panel = feederPanel();
-let inside = false;
+let inside = false,
+  transmission = false;
+const gridView = gridMap(enter, refreshGrid);
+function refreshGrid() {
+  plots = null;
+  update();
+}
+$("genMetric").onchange = refreshGrid;
 const canvas = document.querySelector("canvas");
-const names = ["主网", ...stations];
-const keys = ["grid", "0", "1", "2"];
+const names = ["总览", "主网", ...stations];
+const keys = ["overview", "grid", "0", "1", "2"];
 let selected = "grid",
   frames,
   index,
@@ -64,10 +72,12 @@ function plot(el, lines, label) {
     h = el.clientHeight,
     left = 70,
     right = w - 12;
-  const frequency = el.id === "hz",
+  const generator = el.classList.contains("genCurve"),
+    frequency = el.id === "hz" || generator,
     full = !!frames.meta;
   const times = frequency
-    ? (frames.trace?.map((r) => r[0]) ?? frames.map((f) => f.sampleTime))
+    ? (frames.trace?.map((r) => r[0]) ??
+      frames.map((f) => (generator ? f.t : f.sampleTime)))
     : frames.map((f) => f.t);
   const first = times[0],
     last = frames.meta?.duration_s ?? times.at(-1);
@@ -365,6 +375,20 @@ function sitePlots() {
   });
 }
 
+function machinePlots() {
+  const rows = transmission ? gridView.readings(frames) : null;
+  $("genPlots").hidden = !rows;
+  if (!rows) return [];
+  const key = $("genMetric").value;
+  return [...document.querySelectorAll(".genCurve")].map((el, i) => {
+    const values = rows.map((row) => row?.generators?.["G" + (i + 1)]?.[key]);
+    return plot(
+      el,
+      [{ values, color: ["#087970", "#3867b0", "#b76715"][i] }],
+      (v) => fmt(v, key === "speed_pu" ? 5 : 3),
+    );
+  });
+}
 function makePlots() {
   const request = series("request"),
     delivered = series("delivered");
@@ -422,7 +446,14 @@ function makePlots() {
       fmt(energy / (stop_s - start_s) / 1000, 6) +
       " MW";
   }
-  return { request, delivered, kw, hz, sites: inside ? [] : sitePlots() };
+  return {
+    request,
+    delivered,
+    kw,
+    hz,
+    machines: machinePlots(),
+    sites: inside ? [] : sitePlots(),
+  };
 }
 
 function update() {
@@ -503,7 +534,7 @@ function update() {
         `<div><span>${name}</span><b>${grid || meta ? v : v == null ? "缺测" : fmt(v) + " kW"}</b></div>`,
     )
     .join("");
-  document.querySelector("tbody").innerHTML = f.sites
+  $("portRows").innerHTML = f.sites
     .map(
       (r, i) =>
         `<tr class="${String(i) === selected ? "active" : ""}"><td>${stations[i]}</td>${display.order === "分配" ? "<td>" + power(r.offer) + "</td>" : ""}<td>${power(r.request)}</td><td>${power(r.delivered)}</td><td>${power(shortfall(r))}</td></tr>`,
@@ -553,6 +584,7 @@ function update() {
   }
   plots.kw();
   plots.hz();
+  plots.machines.forEach((render) => render());
   if (!inside) {
     $("siteTime").textContent =
       (meta
@@ -575,78 +607,89 @@ function update() {
     $("flowNote").textContent = delta
       ? "紫色箭头表示相对基线的调节方向，指向主网表示减少进口。绝对潮流未知。"
       : "蓝色箭头表示 PCC 实际有功方向。零功率或缺测时不显示。";
-    draw(
-      canvas,
-      selected,
-      enter,
-      reduced.matches ? 0 : performance.now() / 1000,
-      f,
-      display,
-    );
+    if (transmission)
+      gridView.render(
+        f,
+        meta,
+        meta ? time : f.t,
+        display,
+        reduced.matches ? 0 : performance.now() / 1000,
+      );
+    else
+      draw(
+        canvas,
+        selected,
+        enter,
+        reduced.matches ? 0 : performance.now() / 1000,
+        f,
+        display,
+      );
   }
 }
 function enter(key) {
-  if (key === "grid") {
-    leave();
-    select(key);
+  const hash =
+    key === "overview" ? "" : key === "grid" ? "#IEEE9" : "#" + stations[key];
+  if (location.hash === hash) return;
+  if (history.state?.sandbox && history.state.previous === hash) {
+    history.back();
     return;
   }
-  if (!inside) history.pushState({ feeder: true }, "", "#" + stations[key]);
-  else history.replaceState({ feeder: true }, "", "#" + stations[key]);
-  show(key);
+  if (inside && key !== "grid" && key !== "overview")
+    history.replaceState(history.state, "", hash);
+  else
+    history.pushState(
+      { sandbox: true, fromGrid: transmission, previous: location.hash },
+      "",
+      hash || location.pathname,
+    );
+  route();
 }
-function show(key) {
-  inside = true;
-  $("hint").textContent = "拖动平移 · 滚轮缩放 · 选择设备查看当前帧量测";
-  $("inside").hidden = $("inventory").hidden = false;
-  document.querySelector(".map").hidden = $("summary").hidden = true;
-  panel.open(stations[key]);
-  select(key);
-}
-function leave() {
-  if (!inside) return;
-  inside = false;
-  $("hint").textContent = "点击配网岛进入站内沙盘 · 站间连线表示控制关系";
-  panel.close();
-  $("inside").hidden = $("inventory").hidden = true;
-  document.querySelector(".map").hidden = $("summary").hidden = false;
-  select("grid");
+function route() {
+  const dest = location.hash.slice(1),
+    idx = stations.indexOf(dest);
+  if (inside) panel.close();
+  transmission = dest === "IEEE9";
+  inside = idx >= 0;
+  $("transmission").hidden = $("gridInfo").hidden = !transmission;
+  $("inside").hidden = $("inventory").hidden = !inside;
+  document.querySelector(".map").hidden = inside || transmission;
+  $("summary").hidden = inside;
+  $("hint").textContent = inside
+    ? "拖动平移 · 滚轮缩放 · 选择设备查看量测"
+    : transmission
+      ? "点选机组、母线或支路查看属性 · 点击配网岛下钻"
+      : "点击主网查看九母线接线，点击配网岛进入站内沙盘";
+  if (inside) panel.open(stations[idx]);
+  $("back").textContent = history.state?.fromGrid ? "← 返回主网" : "← 返回总览";
+  select(inside ? String(idx) : "grid");
 }
 function back() {
-  if (history.state?.feeder) history.back();
-  else {
-    history.replaceState(null, "", location.pathname);
-    leave();
-  }
+  if (inside && history.state?.sandbox) history.back();
+  else enter("overview");
 }
 $("back").onclick = back;
+$("gridBack").onclick = () => enter("overview");
 window.addEventListener("keydown", (e) => {
-  if (inside && e.key === "Escape") back();
+  if ((inside || transmission) && e.key === "Escape") back();
 });
 window.addEventListener("popstate", route);
-function route() {
-  const idx = stations.indexOf(location.hash.slice(1));
-  if (idx >= 0) show(String(idx));
-  else leave();
-}
 function select(key) {
   selected = key;
   plots = null;
   document
     .querySelectorAll("nav button")
-    .forEach((b, i) => b.setAttribute("aria-pressed", String(keys[i] === key)));
+    .forEach((b, i) =>
+      b.setAttribute(
+        "aria-pressed",
+        String(keys[i] === (!inside && !transmission ? "overview" : key)),
+      ),
+    );
   update();
 }
 names.forEach((name, i) => {
   const button = document.createElement("button");
   button.textContent = name;
-  button.onclick = () => {
-    if (!i && inside) {
-      history.replaceState(null, "", location.pathname);
-      leave();
-    }
-    enter(keys[i]);
-  };
+  button.onclick = () => enter(keys[i]);
   document.querySelector("nav").append(button);
 });
 function pause() {
@@ -695,6 +738,7 @@ $("next").onclick = () => seekSample(sample + 1);
 $("scrub").oninput = (e) => seekSample(+e.target.value);
 function install(data, label, start) {
   pause();
+  gridView.reset();
   frames = data;
   zones.reset(!!data[0].synthetic);
   source = label;
@@ -850,7 +894,8 @@ window.addEventListener("resize", () => {
 let last = 0;
 function animate(t) {
   if (!inside && !reduced.matches && t - last > 50) {
-    draw(canvas, selected, enter, t / 1000, frames[index], display);
+    if (transmission) gridView.paint(t / 1000);
+    else draw(canvas, selected, enter, t / 1000, frames[index], display);
     last = t;
   }
   if (!reduced.matches) requestAnimationFrame(animate);

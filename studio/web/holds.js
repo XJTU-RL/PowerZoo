@@ -236,7 +236,8 @@ export async function readHolds(file) {
   text += decoder.decode();
   const frames = [];
   let finished = false;
-  let lastSlot, meta, trace;
+  let lastSlot, meta, trace, eventBus;
+  const assignments = [];
   for (const [i, line] of text.trim().split("\n").entries()) {
     const row = JSON.parse(line);
     check(!finished && typeof row?.phase === "string", "原生轨迹记录异常");
@@ -246,6 +247,10 @@ export async function readHolds(file) {
     );
     if (i === 0) {
       meta = metadata(row);
+      if (!meta)
+        eventBus = [8, 6, 5][
+          stations.indexOf(row.identity?.case?.disturbance_site)
+        ];
       continue;
     }
     if (meta && row.phase === "frequency_trace") {
@@ -267,9 +272,18 @@ export async function readHolds(file) {
     }
     if (meta)
       check(trace && row.phase === "hold", "测频序列缺失或记录类型错误");
+    if (
+      !meta &&
+      row.phase === "dispatch" &&
+      Number.isFinite(row.effective) &&
+      Number.isFinite(row.demand_kw)
+    )
+      assignments.push(row);
     if (row.phase !== "hold") continue;
     check(frames.length < 3600, "单次回放最多支持 3600 帧");
     const current = frame(row, meta);
+    if (!meta && eventBus && Number.isFinite(row.event_kw))
+      current.gridEvent = { bus: eventBus, kw: row.event_kw };
     check(Number.isSafeInteger(row.slot), "缺少执行段编号");
     if (meta) {
       check(
@@ -291,6 +305,26 @@ export async function readHolds(file) {
     frames.push(current);
   }
   check(finished && frames.length, "轨迹未结束或缺少执行段");
+  if (!meta && assignments.length) {
+    assignments.sort((a, b) => a.effective - b.effective);
+    let i = -1;
+    for (const f of frames) {
+      while (i + 1 < assignments.length && assignments[i + 1].effective <= f.t)
+        i++;
+      const d = assignments[i];
+      if (!d || (Number.isFinite(d.expiry) && d.expiry <= f.t)) continue;
+      if (
+        stations.every(
+          (name, j) =>
+            Number.isFinite(d.data?.[name]) &&
+            near(f.sites[j].request, d.data[name]),
+        )
+      ) {
+        f.systemRequest = d.demand_kw;
+        f.issued = d.sampled;
+      }
+    }
+  }
   if (meta) {
     for (const f of frames)
       check(
