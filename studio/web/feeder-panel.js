@@ -1,6 +1,6 @@
 import { createView } from "./feeder-view.js";
 import { catalogs } from "./feeder-catalog.js";
-import { stations } from "./holds.js";
+import { stations, storageState } from "./holds.js";
 import { names } from "./scene.js";
 
 const $ = (id) => document.getElementById(id);
@@ -8,6 +8,7 @@ const unit = (v, s, n = 2) =>
   Number.isFinite(v) ? Number(v.toFixed(n)).toFixed(n) + " " + s : "缺测";
 const pct = (v) => (Number.isFinite(v) ? unit(v * 100, "%") : "缺测");
 const label = (k) => (k === "Generator" ? "占位机组" : (names[k] ?? k));
+const batteryIndex = (key) => Number(key.match(/(?:batt|lfc)(\d+)$/i)?.[1]) - 1;
 function measurements(id, d, network, actual) {
   const key = id.toLowerCase();
   const load = actual?.thermal_coverage?.loading_pu;
@@ -32,9 +33,11 @@ function measurements(id, d, network, actual) {
     );
   if (d.kind === "Storage") {
     // case_a.json 与 heterogeneous_feeders.py 按设备编号从 1 起依次记录。
-    const index = Number(key.match(/(?:batt|lfc)(\d+)$/)?.[1]) - 1;
+    const index = batteryIndex(key);
     return (
-      "储能智能体 · 实发 " +
+      "储能智能体 · " +
+      storageState(actual?.battery_kw?.[index]) +
+      " · 实发 " +
       unit(actual?.battery_kw?.[index], "kW") +
       " · 末端 SOC " +
       pct(actual?.soc_after?.[index])
@@ -47,6 +50,40 @@ function measurements(id, d, network, actual) {
 export function feederPanel() {
   let network, devices, chosen, actual, aggregate, power;
   const view = createView($("feeder"), (id) => pick(id, false));
+  function telemetry(site, stationOnly) {
+    const format = (kw) =>
+      Number.isFinite(kw) ? power(kw) + (aggregate ? " MW" : " kW") : "缺测";
+    return {
+      loading: actual?.thermal_coverage?.loading_pu,
+      detail: (id) =>
+        !stationOnly && actual
+          ? measurements(id, devices[id], network, actual)
+          : "无设备级量测",
+      role(id) {
+        const prefix = stationOnly ? "站级" : "";
+        if (devices[id].kind === "Storage") {
+          const kw = stationOnly
+            ? site.battery
+            : actual?.battery_kw?.[batteryIndex(id)];
+          const state = storageState(kw);
+          return [
+            prefix + "储能" + state + " " + format(kw),
+            {
+              充电: "#2369ac",
+              放电: "#007969",
+              待机: "#576a7a",
+              缺测: "#576a7a",
+            }[state],
+          ];
+        }
+        return [
+          prefix + "光伏 " + format(stationOnly ? site.pv : actual?.pv_kw),
+          "#ac5806",
+        ];
+      },
+    };
+  }
+  let lastFrame;
   function detail() {
     const d = devices[chosen];
     if (!d) return;
@@ -114,6 +151,7 @@ export function feederPanel() {
   $("plus").onclick = () => view.zoom(1.25);
   $("fit").onclick = () => view.fit();
   function open(name) {
+    lastFrame = actual = aggregate = null;
     network = name;
     devices = catalogs[name];
     $("network").textContent = name + " 沙盘";
@@ -160,11 +198,16 @@ export function feederPanel() {
     open,
     close: () => view.close(),
     update: (f, formatPower) => {
+      if (f === lastFrame) return;
+      lastFrame = f;
       power = formatPower;
       $("network").textContent =
         network + (f.aggregate ? " 代表馈线示意" : " 沙盘");
       actual = f.actual?.[network];
       aggregate = f.aggregate ? f.sites[stations.indexOf(network)] : null;
+      view.update(
+        telemetry(f.sites[stations.indexOf(network)], !!aggregate || !actual),
+      );
       detail();
     },
   };

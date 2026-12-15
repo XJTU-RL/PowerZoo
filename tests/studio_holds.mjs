@@ -3,7 +3,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { File } from "node:buffer";
 import { gzipSync } from "node:zlib";
-import { readHolds, demo, gap, holdIndex } from "../studio/web/holds.js";
+import {
+  storageState,
+  readHolds,
+  demo,
+  gap,
+  holdIndex,
+} from "../studio/web/holds.js";
 
 function hold(slot) {
   return {
@@ -263,4 +269,15 @@ test("读取无支援与原生测频标识，保留文件中的扰动区间和�
   assert.deepEqual(frames.meta.event, rows[0].event);
   assert.equal(frames[2].issued, 0);
   assert.equal(frames[2].device, 0.1);
+});
+
+test("站级储能按实发区分充放、浮点残差与缺测", () => {
+  assert.deepEqual([-4, 0, 2e-15, 7, null, undefined].map(storageState), [
+    "充电",
+    "待机",
+    "待机",
+    "放电",
+    "缺测",
+    "缺测",
+  ]);
 });

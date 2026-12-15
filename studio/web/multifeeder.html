@@ -36,6 +36,14 @@
             <button id="plus" aria-label="放大">＋</button>
             <button id="fit">全景</button>
           </div>
+          <div id="telemetry">
+            <b id="stationPower"></b>
+            <div id="exchange"></div>
+            <div id="thermalLegend" hidden>
+              线路负载率 · 青 &lt;80% · 橙 80% 至不足 100% · 红 ≥100% · 灰蓝缺测
+              · 蓝色选中
+            </div>
+          </div>
         </div>
         <aside>
           <nav aria-label="选择控制范围"></nav>
@@ -104,6 +112,17 @@
             <h3 id="frequency"></h3>
             <svg id="hz"></svg>
           </div>
+        </div>
+        <div id="operations">
+          <div class="ops-heading">
+            <h2>配网运行功率</h2>
+            <b id="siteTime"></b>
+          </div>
+          <p>
+            各站曲线独立缩放，点击曲线同步定位。光伏实发含基态，PCC
+            实交为相对基线的变化。
+          </p>
+          <div id="sitePlots"></div>
         </div>
       </article>
     </main>

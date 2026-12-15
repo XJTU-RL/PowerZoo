@@ -352,3 +352,87 @@ i {
   font-weight: 600;
   margin-bottom: 4px;
 }
+#operations {
+  margin-top: 20px;
+  border-top: 1px solid #dce6ed;
+  padding-top: 16px;
+}
+.ops-heading,
+.site-head,
+.site-reading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ops-heading h2 {
+  margin: 0;
+}
+#siteTime,
+.site-head span {
+  color: #086f69;
+  background: #dcf5ef;
+  padding: 4px 9px;
+  border-radius: 8px;
+}
+.site-head span:empty {
+  display: none;
+}
+#sitePlots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.site-card {
+  background: #f6fafc;
+  border: 1px solid #dce6ed;
+  border-radius: 14px;
+  padding: 14px;
+  font-size: 13px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.site-card strong {
+  font-size: 15px;
+}
+.site-flow,
+.site-delta {
+  margin-top: 8px;
+  color: #486376;
+}
+.site-delta:empty {
+  display: none;
+}
+.site-reading {
+  margin: 14px 0 4px;
+  font-weight: 600;
+}
+.site-card svg {
+  height: 96px;
+  aspect-ratio: auto;
+}
+@media (max-width: 1020px) {
+  #sitePlots {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+#telemetry {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  right: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #ffffffef;
+  font-size: 13px;
+  line-height: 1.6;
+  pointer-events: none;
+}
+#stationPower {
+  color: #086f69;
+}
+#thermalLegend {
+  font-size: 12px;
+  color: #486376;
+}

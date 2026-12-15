@@ -1,4 +1,4 @@
-// 分站静态接线图。颜色只表示控制角色与选中状态。
+// 分站静态接线图。线路颜色表示负载率，选中时以蓝色突出。
 import { layout } from "./scene.js";
 import { landscape, painter } from "./art.js";
 import { robot } from "./archipelago.js";
@@ -27,9 +27,9 @@ function distance(x, y, [a, b], [u, v]) {
   return Math.hypot(x - a - t * dx, y - b - t * dy);
 }
 
-function tag(c, x, y, text, color) {
+function tag(c, x, y, text, color, maxWidth = Infinity) {
   c.font = "bold 13px system-ui,sans-serif";
-  const width = c.measureText(text).width + 14;
+  const width = Math.min(maxWidth, c.measureText(text).width) + 14;
   c.fillStyle = color;
   c.beginPath();
   c.roundRect(x - width / 2, y - 10, width, 20, 8);
@@ -37,7 +37,7 @@ function tag(c, x, y, text, color) {
   c.textAlign = "center";
   c.textBaseline = "middle";
   c.fillStyle = "white";
-  c.fillText(text, x, y);
+  c.fillText(text, x, y, width - 14);
   return width;
 }
 
@@ -47,6 +47,7 @@ const profiles = ["住宅", "商铺", "工厂", "办公楼"];
 export function createView(canvas, onPick) {
   const c = canvas.getContext("2d");
   const { device, stroke, shadow, oval } = painter(c);
+  let telemetry;
   let graph, terrain, devices, ids, selected, drag, markers;
   let cx = 0,
     cy = 0,
@@ -83,7 +84,15 @@ export function createView(canvas, onPick) {
     for (const { id, path } of [...leads, ...wires]) {
       const active = id === selected || devices[id].parents.includes(selected);
       stroke(path, "#ffffffb5", active ? 10 : 6);
-      stroke(path, active ? "#0062e8" : "#385771", active ? 6 : 3);
+      const load = telemetry?.loading?.[id.toLowerCase()];
+      const color = !Number.isFinite(load)
+        ? "#385771"
+        : load >= 1
+          ? "#ca3434"
+          : load >= 0.8
+            ? "#d97809"
+            : "#008372";
+      stroke(path, active ? "#0062e8" : color, active ? 6 : 3);
     }
     ids.forEach((id, i) => {
       const d = devices[id];
@@ -117,19 +126,27 @@ export function createView(canvas, onPick) {
       const [x, y] = screen(pos[id]);
       const role = roles[devices[id].kind];
       if (!role) continue;
-      const [name, color] = role;
-      const ty = Math.max(40, y - 45 * scale - 32);
+      const [name, color] = telemetry?.role(id) ?? role;
       if (y < 0 || x < 0 || x > w || y > h + 50) continue;
-      const shifts = [0, -48, 48, -96, 96];
-      const shift = shifts.find(
-        (offset) =>
-          x + offset >= 23 &&
-          x + offset <= w - 23 &&
+      c.font = "bold 13px system-ui,sans-serif";
+      const half = c.measureText(name).width / 2 + 9;
+      const tx = Math.max(half, Math.min(w - half, x));
+      const base = Math.max(90, Math.min(h - 120, y - 45 * scale - 32));
+      let ty = base;
+      for (let j = 0; j <= markers.length * 2; j++) {
+        const candidate = base + Math.ceil(j / 2) * (j % 2 ? 65 : -65);
+        if (candidate < 90 || candidate > h - 120) continue;
+        if (
           !markers.some(
-            (m) => Math.abs(m.x - x - offset) < 48 && Math.abs(m.y - ty) < 59,
-          ),
-      );
-      const tx = x + (shift ?? 0);
+            (m) =>
+              Math.abs(m.x - tx) < m.width / 2 + half &&
+              Math.abs(m.y - candidate) < 64,
+          )
+        ) {
+          ty = candidate;
+          break;
+        }
+      }
       stroke(
         [
           [x, y - 23 * scale],
@@ -165,7 +182,20 @@ export function createView(canvas, onPick) {
     if (pos[selected]) {
       const [x, y] = screen(pos[selected]);
       const point = devices[selected].kind === "Line" ? y - 32 * scale : y;
-      tag(c, x, point + 30, selected, "#135ac1");
+      const text = telemetry
+        ? selected + " · " + telemetry.detail(selected)
+        : selected;
+      c.font = "bold 13px system-ui,sans-serif";
+      const half = Math.min(w / 2 - 2, c.measureText(text).width / 2 + 8);
+      if (x >= 0 && x <= w && y >= 0 && y <= h)
+        tag(
+          c,
+          Math.max(half, Math.min(w - half, x)),
+          point + 30,
+          text,
+          "#135ac1",
+          w - 20,
+        );
     }
   }
   function fit() {
@@ -279,6 +309,7 @@ export function createView(canvas, onPick) {
   new ResizeObserver(paint).observe(canvas);
   return {
     open(network, catalog) {
+      telemetry = null;
       devices = catalog;
       selected = drag = null;
       graph = layout(devices, network.replace("IEEE", "") + "Bus");
@@ -287,6 +318,10 @@ export function createView(canvas, onPick) {
         (a, b) => graph.pos[a][1] - graph.pos[b][1],
       );
       fit();
+    },
+    update(data) {
+      telemetry = data;
+      paint();
     },
     focus,
     fit,

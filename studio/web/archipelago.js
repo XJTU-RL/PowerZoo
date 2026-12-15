@@ -1,4 +1,5 @@
 // 站级控制关系示意。角色浮动是装饰，不编码功率或动作。
+import { storageState } from "./holds.js";
 import { painter } from "./art.js";
 
 const islands = [
@@ -161,7 +162,6 @@ function terrain(c, selected, display) {
           [5, 3],
         );
         model(s < 0 ? "Storage" : "PVSystem", s * 66, 16, s < 0 ? 1 : 0.83);
-        chip(c, s * 54, 58, s < 0 ? "储能" : "光伏", color);
       }
       chip(c, 0, -121, "PCC  ·  Bus " + bus);
     } else {
@@ -204,6 +204,25 @@ function bind(canvas) {
   );
   states.set(canvas, state);
   return state;
+}
+
+function agentBadge(c, x, y, title, kw, color, { power, unit }) {
+  c.fillStyle = color;
+  c.beginPath();
+  c.roundRect(x - 77, y - 25, 154, 50, 14);
+  c.fill();
+  c.fillStyle = "white";
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.font = "bold 16px system-ui";
+  c.fillText(title, x, y - 10, 146);
+  c.font = "bold 18px system-ui";
+  c.fillText(
+    Number.isFinite(kw) ? power(kw) + " " + unit : "缺测",
+    x,
+    y + 10,
+    144,
+  );
 }
 
 function readings(c, x, y, site, { power, unit }) {
@@ -271,8 +290,22 @@ export function draw(canvas, selected, select, time, sites, display) {
   );
   for (const { id, x, y, bus } of islands) {
     if (bus) {
-      if (sites?.[id]) readings(c, x, y + 170, sites[id], display);
-      robot(c, x - 82, y - 64, mint, 0.92, time);
+      const site = sites[id];
+      readings(c, x, y + 170, site, display);
+      const state = storageState(site.battery);
+      const color =
+        state === "放电" ? mint : state === "充电" ? "#4163bd" : "#516d81";
+      agentBadge(
+        c,
+        x - 81,
+        y + 65,
+        "储能 · " + state,
+        site.battery,
+        color,
+        display,
+      );
+      agentBadge(c, x + 81, y + 65, "光伏实发", site.pv, amber, display);
+      robot(c, x - 82, y - 64, color, 0.92, time);
       robot(c, x + 82, y - 64, amber, 0.92, time);
     } else robot(c, x, y - 42, "#2467cb", 1.38, time);
   }

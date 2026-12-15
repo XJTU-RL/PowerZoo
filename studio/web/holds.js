@@ -106,6 +106,13 @@ export function holdIndex(frames, t) {
   return Math.max(0, lo - 1);
 }
 
+// kW 为正表示向外放电。忽略求解器在零附近的浮点残差。
+export function storageState(kw) {
+  if (!Number.isFinite(kw)) return "缺测";
+  if (Math.abs(kw) < 1e-6) return "待机";
+  return kw > 0 ? "放电" : "充电";
+}
+
 export function gap({ request, delivered }) {
   return Math.max(0, Math.abs(request) - Math.sign(request) * delivered);
 }

@@ -7,6 +7,7 @@ import {
   gap,
   holdIndex,
   controllers,
+  storageState,
 } from "./holds.js";
 
 const $ = (id) => document.getElementById(id);
@@ -63,7 +64,13 @@ function plot(el, lines, label) {
   const first = times[0],
     last = frames.meta?.duration_s ?? times.at(-1);
   const x = (t) => left + ((right - left) * (t - first)) / (last - first || 1);
-  const values = lines.flatMap((l) => l.values);
+  const values = lines.flatMap((l) => l.values).filter(Number.isFinite);
+  if (!values.length) {
+    el.innerHTML =
+      '<text x="50%" y="55%" text-anchor="middle" fill="#688190">无可用量测</text>';
+    el.onclick = null;
+    return () => {};
+  }
   let lo = Math.min(...values),
     hi = Math.max(...values);
   if (lo === hi) {
@@ -79,15 +86,21 @@ function plot(el, lines, label) {
     .join("");
   for (const { values, color } of lines) {
     // Preserve all 20 ms samples. A held power never ramps between frames.
-    const points = values
+    const segments = values
       .map((v, i) => {
+        if (!Number.isFinite(v)) return "|";
         const point = x(times[i]) + "," + y(v);
         return !frequency && full
           ? point + " " + x(frames[i].end) + "," + y(v)
           : point;
       })
-      .join(" ");
-    svg += `<polyline points="${points}" fill="none" stroke="${color}" stroke-width="2.4"/><circle r="4" fill="${color}" stroke="white"/>`;
+      .join(" ")
+      .split("|");
+    for (const points of segments) {
+      if (points.trim())
+        svg += `<polyline points="${points}" fill="none" stroke="${color}" stroke-width="2.4"/>`;
+    }
+    svg += `<circle r="4" fill="${color}" stroke="white"/>`;
   }
   svg += `<line y1="3" y2="${h - 20}" stroke="#426579" stroke-dasharray="3 3"/>`;
   for (const t of new Set([first, (first + last) / 2, last]))
@@ -113,10 +126,122 @@ function plot(el, lines, label) {
     cursor.setAttribute("x1", cx);
     cursor.setAttribute("x2", cx);
     markers.forEach((marker, j) => {
+      const value = lines[j].values[i];
+      marker.style.display = Number.isFinite(value) ? "" : "none";
+      if (!Number.isFinite(value)) return;
       marker.setAttribute("cx", cx);
-      marker.setAttribute("cy", y(lines[j].values[i]));
+      marker.setAttribute("cy", y(value));
     });
   };
+}
+
+function exchangeText(actual) {
+  const [p, q] = Array.isArray(actual?.pcc) ? actual.pcc : [];
+  const active = Number.isFinite(p)
+    ? (p < 0 ? "配网 → 主网反送 " : p > 0 ? "主网 → 配网进口 " : "净交换 ") +
+      fmt(Math.abs(p)) +
+      " kW"
+    : "有功缺测";
+  const reactive = Number.isFinite(q) ? "Q " + fmt(q) + " kvar" : "无功缺测";
+  return "PCC " + active + " · " + reactive;
+}
+
+function stationOverlay(f, site) {
+  const actual = f.actual?.[stations[selected]];
+  const { power, unit } = display;
+  const value = (kw) => (Number.isFinite(kw) ? power(kw) + " " + unit : "缺测");
+  const soc = Number.isFinite(site.soc)
+    ? " · SOC " + fmt(site.soc * 100) + "%"
+    : "";
+  $("stationPower").textContent =
+    "站级储能" +
+    storageState(site.battery) +
+    " " +
+    value(site.battery) +
+    soc +
+    " · 光伏实发 " +
+    value(site.pv);
+  const thermal = actual?.thermal_coverage?.loading_pu;
+  $("thermalLegend").hidden = !thermal;
+  $("exchange").textContent =
+    "PCC 相对基线实交 " +
+    value(site.delivered) +
+    " · " +
+    (actual?.pcc ? exchangeText(actual) : "未提供绝对潮流") +
+    (Number.isFinite(actual?.max_loading)
+      ? " · 最大负载率 " + fmt(actual.max_loading * 100) + "%"
+      : "");
+}
+
+// 光伏含基态，单独定标以免遮住储能的小幅变化。
+function sitePlots() {
+  const root = $("sitePlots");
+  root.replaceChildren();
+  const { power, unit } = display;
+  const metrics = [
+    ["battery", "储能实发", "#087970"],
+    ["pv", "光伏实发", "#b55d12"],
+  ];
+  return stations.map((name, i) => {
+    const card = document.createElement("div");
+    card.className = "site-card";
+    card.innerHTML = `<div class="site-head"><strong>${name} · Bus ${[8, 6, 5][i]}</strong><span></span></div>
+      <div class="site-flow"></div>
+      ${metrics
+        .map(
+          ([
+            key,
+            label,
+            color,
+          ]) => `<div class="site-reading" style="color:${color}">${label}<b data-value="${key}"></b></div>
+      <svg role="img" aria-label="${name} ${label}（${unit}）"></svg>`,
+        )
+        .join("")}
+      <div class="site-delta"></div>`;
+    root.append(card);
+    const curves = metrics.map(([key, , color], j) => {
+      const values = frames.map((f) => f.sites[i][key]);
+      const cursor = plot(
+        card.querySelectorAll("svg")[j],
+        [{ values, color }],
+        power,
+      );
+      const readout = card.querySelector('[data-value="' + key + '"]');
+      return (site) => {
+        readout.textContent = Number.isFinite(site[key])
+          ? power(site[key]) + " " + unit
+          : "缺测";
+        cursor();
+      };
+    });
+    const soc = card.querySelector("span"),
+      flow = card.querySelector(".site-flow"),
+      delta = card.querySelector(".site-delta");
+    return (f) => {
+      const site = f.sites[i];
+      soc.textContent =
+        storageState(site.battery) +
+        (Number.isFinite(site.soc)
+          ? " · SOC " + fmt(site.soc * 100) + "%"
+          : "");
+      flow.textContent =
+        "请求 " +
+        power(site.request) +
+        " · PCC 实交 " +
+        power(site.delivered) +
+        " " +
+        unit;
+      delta.textContent = frames.meta
+        ? "光伏增量 " +
+          (Number.isFinite(site.pvDelta)
+            ? power(site.pvDelta) + " " + unit
+            : "缺测")
+        : f.actual?.[name]?.pcc
+          ? exchangeText(f.actual[name])
+          : "";
+      curves.forEach((render) => render(site));
+    };
+  });
 }
 
 function makePlots() {
@@ -164,7 +289,7 @@ function makePlots() {
       fmt(energy / (stop_s - start_s) / 1000, 6) +
       " MW";
   }
-  return { request, delivered, kw, hz };
+  return { request, delivered, kw, hz, sites: inside ? [] : sitePlots() };
 }
 
 function update() {
@@ -239,6 +364,7 @@ function update() {
         `<tr class="${String(i) === selected ? "active" : ""}"><td>${stations[i]}</td><td>${power(r.request)}</td><td>${power(r.delivered)}</td><td>${power(shortfall(r))}</td></tr>`,
     )
     .join("");
+  $("operations").hidden = inside;
   plots ??= makePlots();
   const { request, delivered } = plots;
   $("power").innerHTML =
@@ -264,8 +390,19 @@ function update() {
   }
   plots.kw();
   plots.hz();
-  if (inside) panel.update(f, power);
-  else draw(canvas, selected, enter, 0, f.sites, display);
+  if (!inside) {
+    $("siteTime").textContent =
+      (meta
+        ? "功率段 [" + fmt(f.t, 1) + ", " + fmt(f.end, 1) + ")"
+        : fmt(f.t, 3)) +
+      " s · " +
+      unit;
+    plots.sites.forEach((render) => render(f));
+  }
+  if (inside) {
+    stationOverlay(f, s);
+    panel.update(f, power);
+  } else draw(canvas, selected, enter, 0, f.sites, display);
 }
 function enter(key) {
   if (key === "grid") {
