@@ -26,7 +26,7 @@ jobs:
     name: 校验共享资源
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: 验证同步工具
         run: python3 -m unittest discover -s tests -p test_hf_shared_assets.py -v
       - name: 检查中英主站和环境演示的共享资源
@@ -47,7 +47,7 @@ jobs:
             target: ${{ vars.HF_ZH_SPACE }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: 提示未配置的中文发布目标
         if: matrix.target == ''
         run: echo '中文 Space 尚未配置 HF_ZH_SPACE，本次跳过发布。'
