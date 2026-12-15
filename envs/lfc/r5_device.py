@@ -19,6 +19,7 @@ class Resource:
     minimum_soc: float = 0.1
     maximum_soc: float = 0.9
     efficiency: float = 0.95
+    solar_share: float = 0.2
 
     def __post_init__(self):
         if (
@@ -37,6 +38,7 @@ class Resource:
                 )
             )
             or not 0 <= self.minimum_soc <= self.soc <= self.maximum_soc <= 1
+            or not 0 < self.solar_share < 1
             or not 0 < self.efficiency <= 1
             or not 0 <= self.pv_ratio <= 1
             or self.reserve_mw > self.rated_mw
@@ -73,7 +75,7 @@ def _toward(value, target, seconds, tau, limit):
 
 
 class Device:
-    """The offer is a conservative ray (80% storage, 20% PV).
+    """The offer is a conservative ray (default 80% storage, 20% PV).
 
     Safety is rechecked on the exact pair after separate actuator dynamics.
     The offer is not the convex hull of a three-phase nonlinear feasible set.
@@ -82,6 +84,8 @@ class Device:
     def __init__(self, spec, plant, *, pv_extra_mw=0.0):
         self.spec, self.plant = spec, plant
         self.soc = spec.soc
+        self.solar_share = spec.solar_share
+        self.storage_share = 1 - self.solar_share
         self.battery = self.pv = 0.0
         self.pv_extra = pv_extra_mw
         self.base = plant.preview(0.0, pv_extra_mw)
@@ -96,12 +100,13 @@ class Device:
     def _network_limit(self, sign):
         high = min(
             self.spec.reserve_mw,
-            (self.pv_headroom if sign > 0 else self.pv_reduction) / 0.2,
+            (self.pv_headroom if sign > 0 else self.pv_reduction) / self.solar_share,
         )
 
         def trial(level):
             return self.plant.preview(
-                0.8 * level * sign, self.pv_extra + 0.2 * level * sign
+                self.storage_share * level * sign,
+                self.pv_extra + self.solar_share * level * sign,
             )
 
         test = trial(high)
@@ -126,7 +131,7 @@ class Device:
             return min(
                 self.static[sign],
                 (self.spec.reserve_mw * available, "availability"),
-                (e / 0.8, "energy"),
+                (e / self.storage_share, "energy"),
                 (
                     max(
                         0.0,
@@ -157,16 +162,26 @@ class Device:
         target = max(-cap.down, min(cap.up, order))
         limit = spec.ramp_mw_s * seconds
         b = _toward(
-            self.battery, 0.8 * target, seconds, spec.tau_battery_s, 0.8 * limit
+            self.battery,
+            self.storage_share * target,
+            seconds,
+            spec.tau_battery_s,
+            self.storage_share * limit,
         )
-        p = _toward(self.pv, 0.2 * target, seconds, spec.tau_pv_s, 0.2 * limit)
+        p = _toward(
+            self.pv,
+            self.solar_share * target,
+            seconds,
+            spec.tau_pv_s,
+            self.solar_share * limit,
+        )
         discharge, charge = energy_bounds(spec, self.soc, seconds)
         # Forced trips or an empty battery take precedence over a ramp command.
-        b = min(b, discharge, 0.8 * available * spec.reserve_mw)
-        b = max(b, -charge, -0.8 * available * spec.reserve_mw)
+        b = min(b, discharge, self.storage_share * available * spec.reserve_mw)
+        b = max(b, -charge, -self.storage_share * available * spec.reserve_mw)
         p = max(
-            -0.2 * available * spec.reserve_mw,
-            min(p, 0.2 * available * spec.reserve_mw),
+            -self.solar_share * available * spec.reserve_mw,
+            min(p, self.solar_share * available * spec.reserve_mw),
         )
         if abs(b) + abs(p) < 1e-10:
             b = p = 0.0

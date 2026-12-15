@@ -221,3 +221,12 @@ def test_ieee34_real_feeder_limits_downward_service_without_changing_time():
             assert 0.95 <= r["vmin"] <= r["vmax"] <= 1.05
             assert r["loading"] <= 1.0
             assert r["delivered_mw"] == pytest.approx(plant.base["p_mw"] - r["p_mw"])
+
+
+def test_halving_storage_preserves_pv_headroom():
+    device = Device(replace(RESOURCE, reserve_mw=0.6, solar_share=1/3), Port())
+    reading = device.advance(1.0, 1.0, 20.)
+    assert reading["battery_mw"] == pytest.approx(.4)
+    assert reading["pv_delta_mw"] == pytest.approx(.2)
+    with pytest.raises(ValueError):
+        replace(RESOURCE, solar_share=1.)
