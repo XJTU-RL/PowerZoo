@@ -47,6 +47,7 @@ python scripts/check_runtime.py --train
 
 | 文件 | 用途 |
 | --- | --- |
+| `scripts/cases/feeder_catalog.py` | 从校验过的三站接线模型生成 Studio 离线设备目录 |
 | `scripts/cases/vvc_case_library.py` | 查询、核验和生成 IEEE34、123 参考场景 |
 | `scripts/cases/replay_ieee34_vvc.py` | [生成及比对固定动作轨迹](../docs/case-studies/vvc-ieee34/native-reference.md) |
 | `scripts/cases/generate_der_vvc_data.py` | 生成 DerVVC 时序数据 |
