@@ -83,7 +83,7 @@ def run_batch(directory, cases, *, session=private_copy):
         commands_s_w_var=batch,
     )
     (directory / "inputs.json").write_text(
-        json.dumps(manifest, allow_nan=False, indent=2)
+        json.dumps(manifest, allow_nan=False, indent=2), encoding="utf-8"
     )
     results = {}
     with session() as run:
@@ -105,7 +105,7 @@ def run_batch(directory, cases, *, session=private_copy):
             )
             results[name] = summary
             (directory / f"{name}.json").write_text(
-                json.dumps(summary, allow_nan=False, indent=2)
+                json.dumps(summary, allow_nan=False, indent=2), encoding="utf-8"
             )
             if not summary["warm_ok"] or prefix > 1e-6:
                 raise ValueError(f"{name} failed 50 Hz warmup or common prefix")

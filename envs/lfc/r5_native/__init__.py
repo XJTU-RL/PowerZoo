@@ -85,5 +85,5 @@ def measure(samples):
 
 
 def read_trace(path: Path):
-    with path.open() as f:
+    with path.open(encoding="utf-8") as f:
         return [(float(t), float(hz)) for t, hz in csv.reader(f)]
