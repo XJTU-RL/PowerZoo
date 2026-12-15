@@ -1,0 +1,16 @@
+{
+  "schema": "powerzoo.lfc.display.v1",
+  "nominal_hz": 50.0,
+  "duration_s": 100.0,
+  "measurement_s": 0.02,
+  "hold_s": 0.1,
+  "dispatch_s": 0.2,
+  "uplink_s": 0.04,
+  "downlink_s": 0.04,
+  "deadband_hz": 0.05,
+  "gain_mw_per_hz": 20.0,
+  "contract_mw": 1.8,
+  "units": {"time": "s", "frequency": "Hz", "request": "kW", "delivered": "kW", "soc": "fraction"},
+  "ports": {"IEEE34": 8, "IEEE13": 6, "IEEE37": 5},
+  "event": {"bus": 6, "start_s": 30.0, "stop_s": 60.0}
+}
