@@ -165,6 +165,16 @@ python -m studio --port 8771 --assets results/assets/microcity-1.0.0.json
 - 站内模式 0 原比例、1 光伏优先、2 储能优先。分别对照储能目标与实发、光伏增量目标与实际增量。光伏总实发仍含基态。PCC 实交单列，不能用目标相加替代。
 - R5.6 CSV 以 transfer_action 取代旧出价位，另含输入来源、策略、合同基准、订单差额、模式与两项 MW 目标。通过 issued_s 区分无派单与规则派单。旧版 CSV 保持原格式。
 
+### R5.7 设备级控制与端口读回
+
+导入 `protocol=r57` 的完整矩阵 JSON 或 JSON.GZ。主网记录上层分配和下层控制器，按实际订单与合同基准对比。连续潜变量 z 不作功率解读。可选的 `step*.csv` 是无支援 Bus 8 外部输入，没有策略闭环测频。
+
+在站内点击独立设备。设备 ID 和控制者分列。agent_id 为空表示规则执行，active 为假时已绑定的智能体仍显示 ID 并标明未激活。original 和 zero 不显示为学习型智能体。
+
+- target_mw 是有功增量指令。p_mw、q_mvar 是执行设定，光伏有功含基态。terminal_p_mw、terminal_q_mvar 是 OpenDSS 仿真端口读回。未提供端口值时保留缺测。站级储能和光伏读回由设备端口求和，光伏增量按各端口减各自基态计算，PCC 实交直接来自站级记录。
+- opendss_initial 表示复用初始稳态，opendss_solve 表示本拍求解。两者均为仿真数据。热图只显示设备接入点，IEEE37 取 AB、BC、CA 线电压，其他站取 A、B、C 相电压。
+- 「导出设备量测 CSV」以执行秒、站名和设备编号定位记录，分列指令、设定、读回、来源和端口电压。站级 CSV 保留系统请求、实际分配、实交及合同差额，不再套用旧版动作和站内模式字段。
+
 解析回归运行 `node --test tests/studio_holds.mjs tests/studio_zone_weather.mjs tests/studio_matrix.mjs tests/studio_grid.mjs tests/studio_unit_series.mjs`。
 
 旧版站内采用研究三站的静态接线目录，生成方式见 [目录重建脚本](../scripts/cases/feeder_catalog.py)。位置是示意布局。IEEE34 和 IEEE13 展示相电压，IEEE37 按 AB、BC、CA 展示线电压。储能实发和执行后 SOC 按研究设备编号映射，光伏实发含基态。线路及变压器绕组显示轨迹中的负载率。合成演示不提供真实设备量测。仅支持既定接线的回放，不执行在线建模或重新求解。

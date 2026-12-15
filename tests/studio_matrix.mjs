@@ -265,3 +265,88 @@ test("相同策略名按版本显示，无可转量时不画方向", () => {
     "动作 10 · 无实际转移",
   );
 });
+
+function fixture57() {
+  const data = fixture56();
+  Object.assign(data, {
+    protocol: "r57",
+    policy: "cross-17011",
+    controller: { upper: "cross", lower: "happo", seed: 17011 },
+  });
+  for (const d of data.decisions) {
+    delete d.action;
+    d.z = [0.2, -0.3];
+  }
+  for (const row of data.rows)
+    row.sites.forEach((site, j) => {
+      delete site.mode;
+      const name = ["IEEE13", "IEEE37", "IEEE34"][j];
+      site.devices.forEach((device, i) => {
+        Object.assign(device, {
+          agent_id: name + "/" + device.id,
+          active: true,
+          target_mw: 0.1,
+          terminal_p_mw: i === 0 ? 0.250001 : 0,
+          terminal_q_mvar: 0,
+          voltage_pu:
+            name === "IEEE37" ? { AB: 1, BC: 1, CA: 1 } : { A: 1, B: 1, C: 1 },
+          meter_source: "opendss_solve",
+          base_mw: i === 0 ? 0.2 : 0,
+        });
+        if (i === 1) Object.assign(device, { kind: "battery", soc: 0.4 });
+      });
+    });
+  return data;
+}
+
+test("R5.7 保留层级与连续动作，站级实发只汇总端口读回", async () => {
+  const data = fixture57();
+  const rows = await readMatrix(file(data, true));
+  assert.equal(rows.meta.protocol, "r57");
+  assert.deepEqual(rows.meta.controller, data.controller);
+  assert.deepEqual(rows[300].decision.z, [0.2, -0.3]);
+  assert.equal(rows[301].transfer, null);
+  const site = rows[301].sites[1];
+  assert.equal(site.raw.battery_mw, 0);
+  assert.equal(site.devices[0].p_mw, 1);
+  assert.equal(site.devices[0].target_mw, 0.1);
+  assert.ok(Math.abs(site.pv - 250.001) < 1e-8);
+  assert.ok(Math.abs(site.pvDelta - 50.001) < 1e-8);
+  assert.equal(site.battery, 0);
+  assert.equal(site.bid, null);
+  assert.equal(site.baseMW, 7 / 3);
+  assert.equal(site.shiftMW, 3 - 7 / 3);
+});
+
+test("R5.7 初始复用与缺测分开，不能用设定填充读回", async () => {
+  const data = fixture57();
+  const [pv, battery] = data.rows[0].sites[0].devices;
+  pv.meter_source = "opendss_initial";
+  delete pv.terminal_p_mw;
+  battery.terminal_p_mw = null;
+  const rows = await readMatrix(file(data));
+  const first = rows[0].sites[1];
+  assert.equal(first.devices[0].meter_source, "opendss_initial");
+  assert.equal(first.pv, null);
+  assert.equal(first.pvDelta, null);
+  assert.equal(first.battery, null);
+});
+
+test("R5.7 拒绝错误的控制者、量测来源、相别与旧版动作", async () => {
+  const data = fixture57();
+  const target = data.rows[0].sites[1].devices[0];
+  for (const [obj, key, bad] of [
+    [data.controller, "upper", "ppo"],
+    [target, "agent_id", "IEEE13/pv1"],
+    [target, "meter_source", "estimate"],
+    [target, "voltage_pu", { A: 1 }],
+    [data.decisions[0], "action", 0],
+    [data.decisions[0], "z", [0]],
+  ]) {
+    const prev = obj[key];
+    obj[key] = bad;
+    await assert.rejects(readMatrix(file(data)), /固定输入轨迹/);
+    if (prev === undefined) delete obj[key];
+    else obj[key] = prev;
+  }
+});

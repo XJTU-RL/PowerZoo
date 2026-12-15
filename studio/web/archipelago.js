@@ -365,9 +365,7 @@ export function draw(canvas, selected, select, time, frame, display) {
           c,
           0,
           0,
-          ["IEEE34", "IEEE13", "IEEE37"][id] +
-            " · " +
-            display.mode(site.raw.mode),
+          ["IEEE34", "IEEE13", "IEEE37"][id] + " · " + display.mode(site),
         );
         c.restore();
       }
@@ -388,7 +386,17 @@ export function draw(canvas, selected, select, time, frame, display) {
       agentBadge(c, x + 81, y + 65, "光伏实发", site.pv, amber, display);
       if (display.mode) {
         robot(c, x, y - 57, mint, 1.12, time);
-        chip(c, x, y + 6, "站级策略", ink);
+        chip(
+          c,
+          x,
+          y + 6,
+          display.deviceLevel
+            ? site.devices.some((d) => d.agent_id)
+              ? "设备团队"
+              : "规则执行"
+            : "站级策略",
+          ink,
+        );
       } else {
         robot(c, x - 82, y - 64, color, 0.92, time);
         robot(c, x + 82, y - 64, amber, 0.92, time);

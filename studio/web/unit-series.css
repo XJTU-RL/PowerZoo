@@ -87,3 +87,20 @@
     height: 62px;
   }
 }
+.us-terminal {
+  display: flex;
+  gap: 6px 16px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  background: #edf5fa;
+  padding: 8px 10px;
+  border-radius: 8px;
+  margin-top: 8px;
+}
+.us-terminal > div:last-child {
+  color: #057566;
+  font-weight: 600;
+}
+.us-plot:nth-child(n + 4) {
+  color: #605598;
+}

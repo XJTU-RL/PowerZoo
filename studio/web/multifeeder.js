@@ -7,6 +7,8 @@ import {
   modeName,
   transferPanel,
   transferLabel,
+  continuousLabel,
+  deviceTeam,
 } from "./matrix-input.js";
 import { zonePanel } from "./zone-panel.js";
 import { feederPanel } from "./feeder-panel.js";
@@ -60,7 +62,7 @@ function presentation(meta) {
   return {
     grid: meta.frequency_source === "coi" ? "三机等值" : "IEEE9",
     controller: meta.matrix
-      ? policyName(meta.arm, meta.source)
+      ? policyName(meta.arm, meta.source, meta)
       : controllers.get(meta.arm),
     order:
       meta.matrix || ["fixed", "adaptive"].includes(meta.arm) ? "分配" : "请求",
@@ -235,7 +237,8 @@ function timeline(meta) {
   });
   const labels = [
     meta.source === "external-bus8"
-      ? "R5.6 · external-bus8 外部输入 · 无闭环频率"
+      ? (meta.protocol === "r57" ? "R5.7" : "R5.6") +
+        " · external-bus8 外部输入 · 无闭环频率"
       : meta.matrix
         ? "R5.5 · 固定输入诊断 · 无闭环频率"
         : meta.frequency_source === "bus8"
@@ -243,7 +246,9 @@ function timeline(meta) {
           : "三机等值 COI",
     display.controller,
   ];
-  if (meta.source === "external-bus8") labels.push(meta.arm);
+  if (meta.protocol === "r57")
+    labels.push("下层 " + meta.controller.lower, meta.arm);
+  else if (meta.source === "external-bus8") labels.push(meta.arm);
   else if (meta.matrix) labels.push(meta.arm, "底层执行器固定");
   if (Number.isInteger(meta.case)) labels.push("工况 " + meta.case);
   if (meta.electrical_step_s)
@@ -266,9 +271,9 @@ function stationOverlay(f, site) {
 
   $("stationPower").textContent =
     (frames.meta?.source === "external-bus8"
-      ? modeName(site.raw.mode) + " · "
+      ? display.mode(site) + " · "
       : "") +
-    "站级储能" +
+    (display.deviceLevel ? "● 激活 / ○ 未激活 · 站级储能" : "站级储能") +
     storageState(site.battery) +
     " " +
     value(site.battery) +
@@ -281,6 +286,7 @@ function stationOverlay(f, site) {
   updateCells(site, actual);
   $("scaleCaption").textContent =
     " 0.95 · 1.00 · 1.05 pu　" +
+    (display.deviceLevel ? "仅设备接入点 · " : "") +
     (f.demoVoltage
       ? "合成示意 · 未求解"
       : (stations[selected] === "IEEE37" ? "线电压" : "相电压") +
@@ -355,7 +361,7 @@ function sitePlots() {
           ? "上报 " +
             power(site.offer) +
             (frames.meta.source === "external-bus8"
-              ? " · " + modeName(site.raw.mode)
+              ? " · " + display.mode(site)
               : " · 出价位 " + (site.bid ?? "缺测")) +
             " · "
           : display.order === "分配"
@@ -492,7 +498,11 @@ function update() {
       ? meta.step_mw +
         " MW 扰动 · " +
         meta.arm +
-        "。按生效订单展示站间转移和站内执行模式。"
+        (meta.protocol === "r57"
+          ? "。下层 " +
+            meta.controller.lower +
+            " · 设备端口为 OpenDSS 仿真读回。"
+          : "。按生效订单展示站间转移和站内执行模式。")
       : meta?.matrix
         ? `${meta.step_mw} MW 扰动 · ${meta.arm}。表中上报和分配按正在执行的派单对齐。学习策略仅调整站级出价。`
         : meta
@@ -785,8 +795,18 @@ function install(data, label, start) {
   $("csv").textContent = data.meta ? "导出 CSV（kW）" : "导出 CSV";
   $("matrixTools").hidden = !data.meta?.matrix;
   display.renderTransfer = transferPanel($("transfer"), data, seek);
-  display.mode = display.renderTransfer ? modeName : null;
-  display.shiftLabel = display.renderTransfer ? transferLabel : null;
+  display.deviceLevel = data.meta?.protocol === "r57";
+  display.mode = display.deviceLevel
+    ? deviceTeam
+    : display.renderTransfer
+      ? (site) => modeName(site.raw.mode)
+      : null;
+  $("unitCsv").hidden = !display.deviceLevel;
+  display.shiftLabel = display.deviceLevel
+    ? continuousLabel
+    : display.renderTransfer
+      ? transferLabel
+      : null;
   $("inputStatus").textContent =
     (display.renderTransfer ? "external-bus8 · " : "") +
     "无支援输入缺测 · 未产生策略闭环频率";
@@ -858,7 +878,8 @@ $("file").onchange = async (e) => {
 };
 $("reset").onclick = () => install(demo(), "合成演示 · 未求解", 8);
 $("csv").onclick = () => {
-  const r56 = frames.meta?.source === "external-bus8";
+  const r57 = frames.meta?.protocol === "r57";
+  const r56 = !r57 && frames.meta?.source === "external-bus8";
   const rows = [
     (frames.meta?.matrix
       ? "source,execution_s,input_sample_s,no_support_input_hz,station,allocation_kw,pcc_delta_kw,"
@@ -866,11 +887,13 @@ $("csv").onclick = () => {
       (frames.meta
         ? "directional_gap_kw,battery_kw,pv_kw,pv_delta_kw,residual_kw,soc_after"
         : "positive_gap_kw,battery_kw,pv_kw") +
-      (r56
-        ? ",issued_s,receive_s,system_request_kw,offer_kw,pcc_delta_mvar,q_used,input_source,policy,transfer_action,contract_base_mw,order_delta_mw,mode,battery_target_mw,pv_target_mw"
-        : frames.meta?.matrix
-          ? ",issued_s,receive_s,system_request_kw,offer_kw,bid_bit,pcc_delta_mvar,q_used"
-          : ""),
+      (r57
+        ? ",issued_s,receive_s,system_request_kw,offer_kw,pcc_delta_mvar,q_used,input_source,policy,contract_base_mw,order_delta_mw,battery_set_mw,pv_delta_set_mw"
+        : r56
+          ? ",issued_s,receive_s,system_request_kw,offer_kw,pcc_delta_mvar,q_used,input_source,policy,transfer_action,contract_base_mw,order_delta_mw,mode,battery_target_mw,pv_target_mw"
+          : frames.meta?.matrix
+            ? ",issued_s,receive_s,system_request_kw,offer_kw,bid_bit,pcc_delta_mvar,q_used"
+            : ""),
   ];
   for (const [slot, f] of frames.entries())
     f.sites.forEach((s, i) =>
@@ -898,36 +921,94 @@ $("csv").onclick = () => {
                 f.receive,
                 f.systemRequest,
                 s.offer,
-                ...(r56 ? [] : [s.bid]),
+                ...(r56 || r57 ? [] : [s.bid]),
                 s.raw.delivered_mvar,
                 s.raw.q_used,
-                ...(r56
+                ...(r57
                   ? [
                       frames.meta.source,
                       frames.meta.arm,
-                      f.transfer?.action,
                       s.baseMW,
                       s.shiftMW,
-                      s.raw.mode,
-                      s.raw.battery_target_mw,
-                      s.raw.pv_target_mw,
+                      s.raw.battery_mw,
+                      s.raw.pv_delta_mw,
                     ]
-                  : []),
+                  : r56
+                    ? [
+                        frames.meta.source,
+                        frames.meta.arm,
+                        f.transfer?.action,
+                        s.baseMW,
+                        s.shiftMW,
+                        s.raw.mode,
+                        s.raw.battery_target_mw,
+                        s.raw.pv_target_mw,
+                      ]
+                    : []),
               ]
             : []),
         ].join(","),
       ),
     );
+  downloadCsv(rows, "PowerZoo-" + source);
+};
+$("unitCsv").onclick = () => {
+  if (!display.deviceLevel) return;
+  const fields = [
+    "id",
+    "bus",
+    "kind",
+    "agent_id",
+    "active",
+    "target_mw",
+    "p_mw",
+    "q_mvar",
+    "terminal_p_mw",
+    "terminal_q_mvar",
+    "meter_source",
+    "soc",
+    "available_mw",
+    "ramp_mw_s",
+    "ramp_limited",
+  ];
+  const phases = ["A", "B", "C", "AB", "BC", "CA"];
+  const rows = [
+    [
+      "execution_s",
+      "station",
+      ...fields.map((k) => (["p_mw", "q_mvar"].includes(k) ? "set_" + k : k)),
+      ...phases.map((ph) => "voltage_" + ph + "_pu"),
+    ].join(","),
+  ];
+  const cell = (v) =>
+    typeof v === "string"
+      ? '"' + (/^[=+@\-\s]/.test(v) ? "'" : "") + v.replaceAll('"', '""') + '"'
+      : v;
+  for (const f of frames)
+    f.sites.forEach((site, i) => {
+      for (const u of site.devices)
+        rows.push(
+          [
+            f.t,
+            stations[i],
+            ...fields.map((k) => cell(u[k])),
+            ...phases.map((ph) => cell(u.voltage_pu?.[ph])),
+          ].join(","),
+        );
+    });
+  downloadCsv(rows, "PowerZoo-devices-" + source);
+};
+function downloadCsv(rows, name) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(
     new Blob(["\uFEFF" + rows.join("\r\n")], {
       type: "text/csv;charset=utf-8",
     }),
   );
-  a.download = "PowerZoo-" + source + ".csv";
+  a.download = name + ".csv";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-};
+}
 const zones = zonePanel(update);
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 $("particles").onclick = () => {

@@ -1,4 +1,4 @@
-// R5.5 / R5.6 的外部输入诊断。文件只有派单与执行，不含闭环频率。
+// R5.5–R5.7 的外部输入诊断。文件只有派单与执行，不含闭环频率。
 import { stations } from "./holds.js";
 
 export const matrixOrder = ["IEEE13", "IEEE37", "IEEE34"];
@@ -29,14 +29,34 @@ function ratio(v) {
   return Number.isFinite(v) && v >= 0 && v <= 1;
 }
 
+function hierarchy(policy, controller) {
+  const [name, seed] = policy.split("-");
+  const upper = ["original", "reported", "ppo", "cross"].includes(name)
+    ? name
+    : "contract";
+  const lower = ["original", "zero", "simultaneous"].includes(name)
+    ? name
+    : "happo";
+  check(
+    controller?.upper === upper &&
+      controller.lower === lower &&
+      controller.seed === (seed == null ? null : Number(seed)),
+    "上下层控制器与策略不一致",
+  );
+}
+
 function metadata(data) {
   const { policy, step_mw, reserve_mw, ledger, source } = data;
   const external = source === "external-bus8";
   check(source === undefined || external, "不支持的输入来源");
   if (external) check(reserve_mw === 10, "合同总量应为 10 MW");
-  const policies = external
-    ? /^(original|legacy|fixed|reported|greedy|(credit|ppo|response)-[0-9]+)$/
-    : /^(fixed|capacity|old_ports|no_q|(credit|ppo)-[0-9]+)$/;
+  const r57 = data.protocol === "r57";
+  check(data.protocol === undefined || (external && r57), "不支持的协议");
+  const policies = r57
+    ? /^(original|zero|(happo|simultaneous|reported|ppo|cross)-[0-9]+)$/
+    : external
+      ? /^(original|legacy|fixed|reported|greedy|(credit|ppo|response)-[0-9]+)$/
+      : /^(fixed|capacity|old_ports|no_q|(credit|ppo)-[0-9]+)$/;
   check(
     typeof policy === "string" && policies.test(policy),
     "不支持的控制策略",
@@ -49,6 +69,7 @@ function metadata(data) {
       Number.isInteger(data.case),
     "工况或备用容量无效",
   );
+  if (r57) hierarchy(policy, data.controller);
   const feeder_copies = {};
   for (const [i, name] of stations.entries()) {
     const site = ledger?.[name];
@@ -63,6 +84,7 @@ function metadata(data) {
   }
   return {
     matrix: true,
+    ...(r57 && { protocol: data.protocol, controller: data.controller }),
     source,
     arm: policy,
     case: data.case,
@@ -104,21 +126,28 @@ function checkTransfer(d, cap) {
   );
 }
 
-function dispatch(rows, external, cap) {
+function dispatch(rows, external, cap, r57) {
   check(Array.isArray(rows) && rows.length === 350, "派单不完整");
   const records = new Map();
   rows.forEach((d, j) => {
     check(
       d?.index === 300 + 2 * j &&
         Number.isFinite(d.request) &&
-        (external
+        (r57
           ? !Object.hasOwn(d, "bid") &&
-            (d.action === null ||
-              (Number.isInteger(d.action) && d.action >= 0 && d.action <= 12))
-          : !Object.hasOwn(d, "action") &&
-            Number.isInteger(d.bid) &&
-            d.bid >= 0 &&
-            d.bid < 8),
+            !Object.hasOwn(d, "action") &&
+            (d.z === null ||
+              (Array.isArray(d.z) &&
+                d.z.length === 2 &&
+                d.z.every(Number.isFinite)))
+          : external
+            ? !Object.hasOwn(d, "bid") &&
+              (d.action === null ||
+                (Number.isInteger(d.action) && d.action >= 0 && d.action <= 12))
+            : !Object.hasOwn(d, "action") &&
+              Number.isInteger(d.bid) &&
+              d.bid >= 0 &&
+              d.bid < 8),
       "派单时刻、转移动作或出价掩码无效",
     );
     for (const a of [d.orders, d.offers])
@@ -126,13 +155,64 @@ function dispatch(rows, external, cap) {
         Array.isArray(a) && a.length === 3 && a.every(Number.isFinite),
         "三站上报或分配无效",
       );
-    if (external) checkTransfer(d, cap);
+    if (external && !r57) checkTransfer(d, cap);
     records.set(d.index, d);
   });
   return records;
 }
 
-function station(raw, i, issued, external) {
+function meter(d, name, controller) {
+  const agent = ["happo", "simultaneous"].includes(controller.lower)
+    ? name + "/" + d.id
+    : null;
+  check(
+    d.agent_id === agent &&
+      typeof d.active === "boolean" &&
+      (!d.active || agent !== null),
+    "设备控制者或激活状态不匹配",
+  );
+  check(
+    (d.available_mw == null || Number.isFinite(d.available_mw)) &&
+      Number.isFinite(d.target_mw) &&
+      (d.base_mw == null || Number.isFinite(d.base_mw)),
+    "设备目标或基态无效",
+  );
+  check(
+    [d.terminal_p_mw, d.terminal_q_mvar].every(
+      (v) => v == null || Number.isFinite(v),
+    ) && ["opendss_initial", "opendss_solve"].includes(d.meter_source),
+    "设备端口量测或来源无效",
+  );
+  const phases = name === "IEEE37" ? ["AB", "BC", "CA"] : ["A", "B", "C"];
+  const volts = d.voltage_pu;
+  check(
+    volts == null ||
+      (typeof volts === "object" &&
+        !Array.isArray(volts) &&
+        Object.entries(volts).every(
+          ([phase, v]) =>
+            phases.includes(phase) && (v == null || Number.isFinite(v)),
+        )),
+    "接入点电压无效",
+  );
+}
+
+function terminalTotal(devices, kind, delta = false) {
+  const rows = devices.filter((d) => d.kind === kind);
+  if (
+    !rows.length ||
+    rows.some((d) => d.terminal_p_mw == null || (delta && d.base_mw == null))
+  )
+    return null;
+  return kw(
+    rows.reduce(
+      (sum, d) => sum + (d.terminal_p_mw - (delta ? d.base_mw : 0)),
+      0,
+    ),
+  );
+}
+
+function station(raw, i, issued, external, controller) {
   check(
     Array.isArray(raw?.devices) && raw.devices.length && ratio(raw.soc),
     "站级量测无效",
@@ -142,7 +222,17 @@ function station(raw, i, issued, external) {
       (raw.q_used == null || typeof raw.q_used === "boolean"),
     "无功量测或校正标记无效",
   );
-  if (external)
+  if (controller)
+    check(
+      [
+        raw.battery_target_mw,
+        raw.pv_target_mw,
+        raw.battery_mw,
+        raw.pv_delta_mw,
+      ].every((v) => v == null || Number.isFinite(v)),
+      "站级目标无效",
+    );
+  else if (external)
     check(
       [0, 1, 2].includes(raw.mode) &&
         Number.isFinite(raw.battery_target_mw) &&
@@ -172,6 +262,7 @@ function station(raw, i, issued, external) {
         (d.kind === "battery" ? ratio(d.soc) : d.soc == null),
       "设备量测无效",
     );
+    if (controller) meter(d, matrixOrder[i], controller);
     if (d.kind === "pv") {
       total += d.p_mw;
       count++;
@@ -187,9 +278,17 @@ function station(raw, i, issued, external) {
     devices: raw.devices,
     request: kw(raw.pcc_order_mw),
     delivered: kw(raw.delivered_mw),
-    battery: kw(raw.battery_mw),
-    pv: count ? kw(total) : null,
-    pvDelta: kw(raw.pv_delta_mw),
+    battery: controller
+      ? terminalTotal(raw.devices, "battery")
+      : kw(raw.battery_mw),
+    pv: controller
+      ? terminalTotal(raw.devices, "pv")
+      : count
+        ? kw(total)
+        : null,
+    pvDelta: controller
+      ? terminalTotal(raw.devices, "pv", true)
+      : kw(raw.pv_delta_mw),
     soc: raw.soc,
     offer: issued ? kw(issued.offers[i]) : null,
     bid: !external && issued ? (issued.bid >> i) & 1 : null,
@@ -215,7 +314,12 @@ export async function readMatrix(file) {
   const data = JSON.parse(text + decoder.decode());
   const meta = metadata(data);
   const external = meta.source === "external-bus8";
-  const decisions = dispatch(data.decisions, external, meta.contract_mw);
+  const decisions = dispatch(
+    data.decisions,
+    external,
+    meta.contract_mw,
+    meta.protocol === "r57",
+  );
   check(Array.isArray(data.rows) && data.rows.length === 1000, "执行段不完整");
   let issued = null;
   const frames = data.rows.map((row, i) => {
@@ -232,7 +336,7 @@ export async function readMatrix(file) {
     const sites = stations.map((name) => {
       const j = matrixOrder.indexOf(name),
         raw = row.sites[j];
-      const site = station(raw, j, issued, external);
+      const site = station(raw, j, issued, external, meta.controller);
       if (external) {
         // 规则派单可少分配，不用理论可转量反推历史订单。
         const cap = meta.contract_mw;
@@ -255,7 +359,10 @@ export async function readMatrix(file) {
       end: (i + 1) / 10,
       receive: (i + 1) / 10,
       issued: issued ? issued.index / 10 : null,
-      transfer: external && issued ? transferAction(issued.action) : null,
+      transfer:
+        external && meta.protocol !== "r57" && issued
+          ? transferAction(issued.action)
+          : null,
       systemRequest: issued ? kw(issued.request) : null,
       decision: decisions.get(i) ?? null,
       aggregate: true,

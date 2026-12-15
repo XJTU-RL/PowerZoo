@@ -45,7 +45,17 @@ export async function readInput(file, frames) {
   return trace;
 }
 
-export function policyName(policy, source) {
+export function policyName(policy, source, meta) {
+  if (meta?.protocol === "r57")
+    return (
+      {
+        original: "原比例",
+        contract: "合同分配",
+        reported: "按上报分配",
+        ppo: "连续 PPO",
+        cross: "跨层信用 PPO",
+      }[meta.controller.upper] ?? "上层分配"
+    );
   if (source === "external-bus8") {
     const name = policy.split("-")[0];
     return (
@@ -135,7 +145,21 @@ export function transferLabel(frame) {
 
 const mw = (v) => (Number.isFinite(v) ? Number(v.toFixed(4)).toFixed(4) : "—");
 
+export function deviceTeam(site) {
+  const agents = site.devices.filter((d) => d.agent_id != null);
+  return agents.length
+    ? "激活 " + agents.filter((d) => d.active).length + "/" + agents.length
+    : "规则执行";
+}
+
+export function continuousLabel(frame) {
+  if (frame.issued == null) return "尚无生效派单";
+  const moved = frame.sites.reduce((sum, s) => sum + Math.max(0, s.shiftMW), 0);
+  return moved < 1e-9 ? "保留合同分配" : "订单改派 " + moved.toFixed(4) + " MW";
+}
+
 export function transferPanel(root, frames, seek) {
+  const r57 = frames.meta?.protocol === "r57";
   root.hidden = frames.meta?.source !== "external-bus8";
   root.replaceChildren();
   if (root.hidden) return null;
@@ -144,8 +168,9 @@ export function transferPanel(root, frames, seek) {
   const heading = document.createElement("strong");
   const jump = document.createElement("button");
   const caption = document.createElement("small");
-  caption.textContent =
-    "订单差额 = 分配 − 合同基准 · 半量和全量均以可转量为准 · 单位 MW";
+  caption.textContent = r57
+    ? "订单差额 = 分配 − 合同基准 · 读回为设备端口合计 · 单位 MW"
+    : "订单差额 = 分配 − 合同基准 · 半量和全量均以可转量为准 · 单位 MW";
   title.append(heading, jump, caption);
   const cards = document.createElement("div");
   cards.className = "shift-cards";
@@ -189,7 +214,32 @@ export function transferPanel(root, frames, seek) {
         v < -1e-9 ? "#ac5317" : "#067568";
       label.textContent =
         v == null ? "未派单" : (v >= 0.00005 ? "+" : "") + mw(v);
-      mode.textContent = modeName(site.raw.mode);
+      mode.textContent = r57 ? deviceTeam(site) : modeName(site.raw.mode);
+      if (r57) {
+        const total = (kind) => {
+          const rows = site.devices.filter((d) => d.kind === kind);
+          return rows.length && rows.every((d) => Number.isFinite(d.target_mw))
+            ? rows.reduce((n, d) => n + d.target_mw, 0)
+            : null;
+        };
+        const asMW = (v) => (Number.isFinite(v) ? v / 1000 : null);
+        values.textContent =
+          "合同 " +
+          mw(site.baseMW) +
+          " → 分配 " +
+          mw(site.request / 1000) +
+          " · 实交 " +
+          mw(site.delivered / 1000) +
+          "\n储能指令 " +
+          mw(total("battery")) +
+          " · 读回 " +
+          mw(asMW(site.battery)) +
+          "\n光伏增量指令 " +
+          mw(total("pv")) +
+          " · 读回增量 " +
+          mw(asMW(site.pvDelta));
+        return;
+      }
       values.textContent =
         "合同 " +
         mw(site.baseMW) +
@@ -208,7 +258,8 @@ export function transferPanel(root, frames, seek) {
     };
   });
   return (frame, selected) => {
-    heading.textContent = "执行中 · " + transferLabel(frame);
+    heading.textContent =
+      "执行中 · " + (r57 ? continuousLabel(frame) : transferLabel(frame));
     renderers.forEach((render, i) => render(frame.sites[i], selected));
   };
 }

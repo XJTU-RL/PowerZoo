@@ -71,16 +71,31 @@ function unitCatalog(base, units) {
   return catalog;
 }
 
+// 合并视图以端口读回绘曲线，原始执行设定另存；两者不得互相补缺。
+export function unitSample(row, t, protocol) {
+  if (!row) return { t };
+  if (protocol !== "r57") return { ...row, t };
+  return {
+    ...row,
+    t,
+    set_p_mw: row.p_mw,
+    set_q_mvar: row.q_mvar,
+    p_mw: row.terminal_p_mw ?? null,
+    q_mvar: row.terminal_q_mvar ?? null,
+    controller: row.agent_id ?? "规则执行（无设备智能体）",
+  };
+}
+
 function unitReading(u, compact = false) {
   const fields = [
-    "P " + unit(u.p_mw, "MW", 4),
+    (Object.hasOwn(u, "set_p_mw") ? "端口 P " : "P ") + unit(u.p_mw, "MW", 4),
     "Q " + unit(u.q_mvar, "Mvar", 5),
   ];
   if (!compact) {
     fields.push("额定 " + unit(u.rated_mw, "MW", 4));
     if (u.kind === "battery")
       fields.push(
-        storageState(u.p_mw * 1000),
+        storageState(Number.isFinite(u.p_mw) ? u.p_mw * 1000 : null),
         "SOC " + pct(u.soc),
         "额定能量 " + unit(u.energy_mwh, "MWh", 3),
       );
@@ -100,7 +115,13 @@ function unitReading(u, compact = false) {
 export function feederPanel(seek) {
   const renderUnit = createUnitSeries($("unitSeries"), seek);
   let frames, frameIndex, series, seriesKey;
-  function controller() {
+  function controller(id = chosen) {
+    if (frames?.meta?.protocol === "r57") {
+      const u = units?.get(id);
+      return u?.agent_id
+        ? u.agent_id + (u.active ? " · 激活" : " · 未激活")
+        : "规则执行";
+    }
     if (frames?.meta?.source === "external-bus8") return network + " 站级策略";
     if (frames?.meta?.matrix) return network + " 固定执行器";
     return "未提供";
@@ -122,7 +143,7 @@ export function feederPanel(seek) {
         const row = f.sites[siteIndex]?.devices?.find(
           (d) => d.id === id && d.bus === bus && d.kind === kind,
         );
-        return row ? { ...row, t: f.t } : { t: f.t };
+        return unitSample(row, f.t, frames.meta?.protocol);
       }
       if (f.aggregate || f.synthetic) return { t: f.t };
       const actual = f.actual?.[network];
@@ -145,7 +166,8 @@ export function feederPanel(seek) {
       id,
       bus,
       kind,
-      controller: controller(),
+      protocol: frames.meta?.protocol,
+      controller: frames.meta?.protocol === "r57" ? null : controller(),
       timeUnit: "s",
       samples,
       source: frames[0].synthetic ? "synthetic" : "simulation",
@@ -183,6 +205,18 @@ export function feederPanel(seek) {
         }
       }
     }
+    if (frames?.meta?.protocol === "r57") {
+      for (const u of units.values()) {
+        const id = "Bus." + u.bus;
+        for (const v of Object.values(u.voltage_pu ?? {})) {
+          if (
+            Number.isFinite(v) &&
+            (!levels.has(id) || Math.abs(v - 1) > Math.abs(levels.get(id) - 1))
+          )
+            levels.set(id, v);
+        }
+      }
+    }
     heat.disabled = !levels.size;
     const visible = heatEnabled && !heat.disabled;
     heat.setAttribute("aria-pressed", String(visible));
@@ -200,6 +234,19 @@ export function feederPanel(seek) {
       weatherTime,
     });
   }
+  function connectionReading(id) {
+    if (frames.meta?.protocol !== "r57" || devices[id].kind !== "Bus")
+      return null;
+    const unitAtBus = [...units.values()].find(
+      (u) => "Bus." + u.bus === id && u.voltage_pu,
+    );
+    if (!unitAtBus) return "未提供该母线量测";
+    return (
+      Object.entries(unitAtBus.voltage_pu)
+        .map(([ph, v]) => ph + " " + unit(v, "pu", 5))
+        .join(" · ") || "接入电压缺测"
+    );
+  }
   function demoReading(id) {
     if (!lastFrame?.demoVoltage || devices[id].kind !== "Bus")
       return "无设备级量测";
@@ -213,21 +260,27 @@ export function feederPanel(seek) {
       Number.isFinite(kw) ? power(kw) + (aggregate ? " MW" : " kW") : "缺测";
     return {
       loading: actual?.thermal_coverage?.loading_pu,
-      controller: () =>
-        controller() === "未提供" ? "控制者未提供" : controller(),
+      controller: (id) => {
+        const u = units?.get(id);
+        if (frames.meta?.protocol === "r57" && u?.agent_id)
+          return (u.active ? "● " : "○ ") + u.agent_id;
+        return controller(id) === "未提供" ? "控制者未提供" : controller(id);
+      },
       detail: (id) =>
         units?.has(id)
           ? unitReading(units.get(id), true)
           : !stationOnly && actual
             ? measurements(id, devices[id], network, actual)
-            : demoReading(id),
+            : (connectionReading(id) ?? demoReading(id)),
       role(id) {
         const u = units?.get(id);
         const battery = devices[id].kind === "Storage";
         const type = battery ? "储能" : "光伏";
         const name = u?.id ?? id.split(".").slice(1).join(".");
         const kw = u
-          ? u.p_mw * 1000
+          ? Number.isFinite(u.p_mw)
+            ? u.p_mw * 1000
+            : null
           : stationOnly
             ? null
             : battery
@@ -261,9 +314,12 @@ export function feederPanel(seek) {
         (u.kind === "pv" ? "光伏" : "储能") + "聚合单元 · " + u.id;
       terminals.textContent =
         "接入母线 " + u.bus + (d.unplaced ? " · 目录缺少此母线，未定位" : "");
+      if (frames?.meta?.protocol === "r57")
+        terminals.textContent += " · " + controller();
       reading.textContent = unitReading(u);
     } else if (units) {
-      reading.textContent = "接线示意 · 此元件无独立量测";
+      reading.textContent =
+        connectionReading(chosen) ?? "接线示意 · 此元件无独立量测";
     } else if (aggregate) {
       const mw = (n) => (Number.isFinite(n) ? power(n) + " MW" : "缺测");
       reading.textContent =
@@ -387,7 +443,14 @@ export function feederPanel(seek) {
       )
         return;
       const rows = f.sites[stations.indexOf(network)].devices;
-      units = rows ? new Map(rows.map((u) => ["Unit." + u.id, u])) : null;
+      units = rows
+        ? new Map(
+            rows.map((u) => [
+              "Unit." + u.id,
+              unitSample(u, f.t, frames.meta?.protocol),
+            ]),
+          )
+        : null;
       const next = rows
         ? JSON.stringify(
             rows

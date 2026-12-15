@@ -27,14 +27,23 @@ export function measuredRamp(samples, i) {
   return (b.p_mw - a.p_mw) / (b.t - a.t);
 }
 
-function chart(root, series, field, name, unit, factor, seek) {
+function chart(
+  root,
+  series,
+  field,
+  name,
+  unit,
+  factor,
+  seek,
+  read = (row) => row?.[field],
+) {
   const box = node(root, "div", "us-plot");
   const top = node(box, "div", "us-title", name);
   const reading = node(top, "b", "us-value");
   const rows = series.samples,
-    values = rows.map((row) =>
-      Number.isFinite(row?.[field]) ? row[field] * factor : null,
-    );
+    values = rows
+      .map(read)
+      .map((v) => (Number.isFinite(v) ? v * factor : null));
   const { timeUnit } = series;
   let lo = Infinity,
     hi = -Infinity;
@@ -101,6 +110,45 @@ function chart(root, series, field, name, unit, factor, seek) {
   };
 }
 
+function terminalPanel(root, series, onSeek) {
+  const box = node(root, "div", "us-terminal");
+  const target = node(box, "div", "");
+  const set = node(box, "div", "");
+  const meter = node(box, "div", "");
+  const phases =
+    series.station === "IEEE37" ? ["AB", "BC", "CA"] : ["A", "B", "C"];
+  const sources = new Map([
+    ["opendss_initial", "初始稳态复用"],
+    ["opendss_solve", "本拍求解"],
+  ]);
+  return {
+    curves: (plots) =>
+      phases.map((phase) =>
+        chart(
+          plots,
+          series,
+          "voltage_pu." + phase,
+          phase + " " + (phase.length === 2 ? "线电压" : "相电压"),
+          "pu",
+          1,
+          onSeek,
+          (row) => row?.voltage_pu?.[phase],
+        ),
+      ),
+    update(row) {
+      target.textContent = "有功增量指令 " + number(row?.target_mw, "MW", 6);
+      set.textContent =
+        "执行设定 P " +
+        number(row?.set_p_mw, "MW", 6) +
+        " · Q " +
+        number(row?.set_q_mvar, "Mvar", 6) +
+        (series.kind === "pv" ? "（P 含基态）" : "");
+      meter.textContent =
+        "OpenDSS 端口读回 · " + (sources.get(row?.meter_source) ?? "来源缺测");
+    },
+  };
+}
+
 export function createUnitSeries(root, onSeek) {
   let previous, render;
   root.classList.add("unit-series");
@@ -141,19 +189,50 @@ export function createUnitSeries(root, onSeek) {
         "us-meta",
         "量测来源 · " + sourceText + " ｜ P、Q 以注入为正",
       );
+      const terminal =
+        series.protocol === "r57" ? terminalPanel(root, series, onSeek) : null;
       const plots = node(root, "div", "us-plots");
       const curves = [
-        chart(plots, series, "p_mw", "有功 P", "MW", 1, onSeek),
-        chart(plots, series, "q_mvar", "无功 Q", "Mvar", 1, onSeek),
+        chart(
+          plots,
+          series,
+          "p_mw",
+          terminal ? "端口读回 P" : "有功 P",
+          "MW",
+          1,
+          onSeek,
+        ),
+        chart(
+          plots,
+          series,
+          "q_mvar",
+          terminal ? "端口读回 Q" : "无功 Q",
+          "Mvar",
+          1,
+          onSeek,
+        ),
         kind === "battery"
           ? chart(plots, series, "soc", "荷电状态 SOC", "%", 100, onSeek)
           : chart(plots, series, "available_mw", "可用出力", "MW", 1, onSeek),
       ];
+      if (terminal) curves.push(...terminal.curves(plots));
       const ramp = node(root, "div", "us-meta");
       render = (i) => {
         const row = samples[i];
+        const agent = row?.agent_id;
+        const activation =
+          terminal && agent
+            ? typeof row.active === "boolean"
+              ? row.active
+                ? " · 激活"
+                : " · 未激活"
+              : " · 激活状态缺测"
+            : "";
         description.textContent =
-          identity + (row?.controller ?? controller ?? "未提供");
+          identity +
+          (agent ?? row?.controller ?? controller ?? "未提供") +
+          activation;
+        terminal?.update(row);
         stamp.textContent = Number.isFinite(row?.t)
           ? +row.t.toFixed(3) + " " + series.timeUnit
           : "时刻缺测";

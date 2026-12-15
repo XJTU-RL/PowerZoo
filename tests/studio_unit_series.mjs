@@ -1,3 +1,4 @@
+import { unitSample } from "../studio/web/feeder-panel.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { unitKey, measuredRamp } from "../studio/web/unit-series.js";
@@ -43,4 +44,23 @@ test("同一接入点的多个标记不互相覆盖", () => {
         );
     }
   }
+});
+
+test("端口缺测不回填设定，保留增量、控制者和读回零值", () => {
+  const row = {
+    agent_id: "IEEE37/pv0",
+    target_mw: 0.1,
+    p_mw: 6.6,
+    q_mvar: 0.04,
+    terminal_p_mw: null,
+    terminal_q_mvar: 0,
+  };
+  const sample = unitSample(row, 31.1, "r57");
+  assert.equal(sample.p_mw, null);
+  assert.equal(sample.q_mvar, 0);
+  assert.equal(sample.set_p_mw, 6.6);
+  assert.equal(sample.set_q_mvar, 0.04);
+  assert.equal(sample.controller, row.agent_id);
+  assert.equal(sample.target_mw, 0.1);
+  assert.equal(unitSample(row, 0, "r56").p_mw, 6.6);
 });
