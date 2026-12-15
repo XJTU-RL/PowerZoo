@@ -23,6 +23,8 @@ ASSETS = {
     "/grid-map.js": "grid-map.js",
     "/grid-data.js": "grid-data.js",
     "/grid-plant.js": "grid-plant.js",
+    "/unit-series.js": "unit-series.js",
+    "/unit-series.css": "unit-series.css",
     "/holds.js": "holds.js",
     "/logo.svg": "logo.svg",
     "/": "index.html",

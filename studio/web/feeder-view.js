@@ -2,7 +2,6 @@
 import { stationSky } from "./zone-art.js";
 import { layout } from "./scene.js";
 import { landscape, painter } from "./art.js";
-import { robot } from "./archipelago.js";
 
 function voltageHalo(c, x, y, pu, scale) {
   const deviation = Math.min(1, Math.abs(pu - 1) / 0.05);
@@ -66,10 +65,66 @@ function tag(c, x, y, text, color, maxWidth = Infinity) {
 const roles = { Storage: ["储能", "#007969"], PVSystem: ["光伏", "#ac5806"] };
 const profiles = ["住宅", "商铺", "工厂", "办公楼"];
 
+const markerCols = (width) => Math.max(1, Math.floor(width / 165));
+const markerHeight = 44,
+  markerGap = 8;
+
+// 固定屏幕网格，每格仅容纳一个可点击标签。按实际接入点择近放置，
+// 先避开设备图标，幅值或控制模式变化不影响标签位置。
+export function markerSlots(anchors, w, h, top) {
+  const gap = markerGap,
+    height = markerHeight;
+  const rows = Math.max(1, Math.floor((h - top) / (height + gap)));
+  const cols = Math.max(markerCols(w), Math.ceil(anchors.length / rows));
+  const pitch = w / cols;
+  const width = Math.min(210, pitch - gap);
+  const slots = [];
+  for (let row = 0; row < rows; row++) {
+    const y = top + height / 2 + row * (height + gap);
+    for (let col = 0; col < cols; col++) {
+      const x = (col + 0.5) * pitch;
+      const covers = anchors.some(
+        (a) =>
+          Math.abs(a.x - x) < width / 2 + 12 &&
+          Math.abs(a.y - y) < height / 2 + 14,
+      );
+      slots.push({ x, y, width, height, penalty: covers ? 130 : 0 });
+    }
+  }
+  return anchors.map((anchor) => {
+    if (!slots.length) return null;
+    const cost = (s) => Math.hypot(s.x - anchor.x, s.y - anchor.y) + s.penalty;
+    const best = slots.reduce((a, b) => (cost(a) <= cost(b) ? a : b));
+    slots.splice(slots.indexOf(best), 1);
+    return { ...anchor, ...best, point: [anchor.x, anchor.y] };
+  });
+}
+
 export function createView(canvas, onPick) {
   const c = canvas.getContext("2d");
   const { device, stroke, shadow, oval } = painter(c);
   let telemetry;
+  const buttons = new Map();
+  function clearMarkers() {
+    for (const b of buttons.values()) b.remove();
+    buttons.clear();
+  }
+  function addMarker(network, id) {
+    const b = document.createElement("button");
+    b.className = "unit-marker";
+    b.type = "button";
+    b.dataset.id = id;
+    b.dataset.station = network;
+    b.dataset.bus = devices[id].parents[0].replace(/^Bus\./, "");
+    b.append(document.createElement("div"), document.createElement("div"));
+    b.onclick = () => {
+      selected = id;
+      paint();
+      onPick(id);
+    };
+    canvas.parentElement.append(b);
+    buttons.set(id, b);
+  }
   let graph, terrain, devices, ids, selected, drag, markers;
   let cx = 0,
     cy = 0,
@@ -155,43 +210,59 @@ export function createView(canvas, onPick) {
         if (pos[id]) voltageHalo(c, ...screen(pos[id]), pu, scale);
       }
     }
-    for (const id of ids) {
+    const anchors = [];
+    const camera = canvas.parentElement.querySelector(".camera");
+    const top = Math.max(
+      68,
+      (camera?.offsetTop ?? 0) + (camera?.offsetHeight ?? 0) + 6,
+    );
+    // 设备较多时增大画布的布局基准，保留小屏设备的点击面积。
+    const rows = Math.ceil(buttons.size / markerCols(w));
+    canvas.parentElement.style.flexBasis =
+      top + rows * (markerHeight + markerGap) + "px";
+    for (const [id, button] of buttons) {
       const [x, y] = screen(pos[id]);
-      const role = roles[devices[id].kind];
-      if (!role) continue;
-      const [name, color] = telemetry?.role(id) ?? role;
-      if (y < 0 || x < 0 || x > w || y > h + 50) continue;
-      c.font = "bold 13px system-ui,sans-serif";
-      const half = c.measureText(name).width / 2 + 9;
-      const tx = Math.max(half, Math.min(w - half, x));
-      const base = Math.max(90, Math.min(h - 120, y - 45 * scale - 32));
-      let ty = base;
-      for (let j = 0; j <= markers.length * 2; j++) {
-        const candidate = base + Math.ceil(j / 2) * (j % 2 ? 65 : -65);
-        if (candidate < 90 || candidate > h - 120) continue;
-        if (
-          !markers.some(
-            (m) =>
-              Math.abs(m.x - tx) < m.width / 2 + half &&
-              Math.abs(m.y - candidate) < 64,
-          )
-        ) {
-          ty = candidate;
-          break;
-        }
+      if (!home && (x < 0 || y < 0 || x > w || y > h + 30)) {
+        button.hidden = true;
+        continue;
       }
-      stroke(
-        [
-          [x, y - 23 * scale],
-          [tx, ty],
-        ],
-        color,
-        2,
-        [4, 2],
-      );
-      robot(c, tx, ty - 20, color, 0.48, 0);
-      const width = tag(c, tx, ty + 8, name, color);
-      markers.push({ id, x: tx, y: ty, width });
+      anchors.push({ id, x, y: y - Math.min(28, scale * 21) });
+    }
+    // 全景为高密度站点预留足够的标签行。缩放时保留全景尺寸。
+    const lines = Math.ceil(buttons.size / Math.max(1, Math.floor(w / 165)));
+    const minHeight = lines * 52 + top + 10;
+    canvas.parentElement.style.minHeight =
+      minHeight > 360 ? minHeight + "px" : "";
+    const slots = markerSlots(anchors, w, h, top);
+    for (const [index, anchor] of anchors.entries()) {
+      const slot = slots[index];
+      const button = buttons.get(anchor.id);
+      button.hidden = !slot;
+      if (!slot) continue;
+      const { id, x, y, width, height, point } = slot;
+      const [text, color] = telemetry?.role(id) ?? roles[devices[id].kind];
+      const active = id === selected;
+      const ink = active ? "#135ac1" : color;
+      const controller = telemetry?.controller?.(id);
+      const context =
+        "母线 " + button.dataset.bus + (controller ? " · " + controller : "");
+      button.firstElementChild.textContent = text;
+      button.lastElementChild.textContent = context;
+      button.title = text + " · " + context;
+      button.setAttribute("aria-pressed", String(active));
+      Object.assign(button.style, {
+        left: x - width / 2 + "px",
+        top: y - height / 2 + "px",
+        width: width + "px",
+        height: height + "px",
+        backgroundColor: ink,
+        outline: active ? "2px solid #135ac1" : "",
+      });
+      const path = [point, [x, y]];
+      stroke(path, "white", 4);
+      stroke(path, ink, 2);
+      oval(...point, 4, 4, ink);
+      markers.push(slot);
     }
     for (const id of ids) {
       if (devices[id].kind !== "Bus" || scale < 0.39 || id === selected)
@@ -204,15 +275,15 @@ export function createView(canvas, onPick) {
         markers.some(
           (m) =>
             Math.abs(m.x - x) < (width + m.width) / 2 &&
-            y + 22 > m.y - (m.bus ? 10 : 39) &&
-            y + 2 < m.y + 19,
+            y + 22 > m.y - (m.bus ? 10 : m.height / 2) &&
+            y + 2 < m.y + (m.bus ? 10 : m.height / 2),
         )
       )
         continue;
       tag(c, x, y + 12, text, "#193e57d9");
       markers.push({ id, x, y: y + 12, width, bus: true });
     }
-    if (pos[selected]) {
+    if (pos[selected] && !buttons.has(selected)) {
       const [x, y] = screen(pos[selected]);
       const point = devices[selected].kind === "Line" ? y - 32 * scale : y;
       const text = telemetry
@@ -260,10 +331,7 @@ export function createView(canvas, onPick) {
     const x = cx + dx / scale,
       y = cy + dy / scale;
     const marker = markers.findLast(
-      (m) =>
-        Math.abs(u - m.x) < m.width / 2 &&
-        v > m.y - (m.bus ? 10 : 39) &&
-        v < m.y + (m.bus ? 10 : 19),
+      (m) => m.bus && Math.abs(u - m.x) < m.width / 2 && Math.abs(v - m.y) < 10,
     );
     if (marker) return marker.id;
     let best = Infinity,
@@ -342,6 +410,7 @@ export function createView(canvas, onPick) {
   new ResizeObserver(paint).observe(canvas);
   return {
     open(network, catalog) {
+      clearMarkers();
       telemetry = null;
       devices = Object.fromEntries(
         Object.entries(catalog).filter(([, d]) => !d.unplaced),
@@ -352,16 +421,23 @@ export function createView(canvas, onPick) {
       ids = Object.keys(graph.pos).sort(
         (a, b) => graph.pos[a][1] - graph.pos[b][1],
       );
+      for (const id of ids) if (roles[devices[id].kind]) addMarker(network, id);
       fit();
     },
     update(data) {
       telemetry = data;
       paint();
     },
+    select(id) {
+      selected = id;
+      paint();
+    },
     focus,
     fit,
     zoom,
     close() {
+      clearMarkers();
+      canvas.parentElement.style.minHeight = "";
       graph = devices = terrain = drag = ids = markers = null;
       c.clearRect(0, 0, canvas.width, canvas.height);
     },

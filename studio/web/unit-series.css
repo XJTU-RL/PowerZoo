@@ -1,0 +1,89 @@
+.unit-series[hidden] {
+  display: none !important;
+}
+.unit-series {
+  border: 1px solid #cee1e5;
+  border-radius: 14px;
+  background: #fff;
+  color: #193c52;
+  padding: 14px;
+  margin: 12px 0;
+  font: 13px/1.55 system-ui;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+}
+.unit-series .us-heading,
+.unit-series .us-title,
+.unit-series .us-axis {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.unit-series .us-heading strong {
+  font-size: 16px;
+}
+.unit-series .us-stamp {
+  border-radius: 9px;
+  padding: 3px 8px;
+  color: #08796d;
+  background: #e0f7ef;
+}
+.us-settings,
+.us-meta {
+  margin: 4px 0;
+  color: #4a6476;
+}
+.us-settings {
+  color: #815017;
+}
+.us-plots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 10px 0;
+}
+.us-plot {
+  color: #057566;
+  background: #f5f9fa;
+  padding: 10px;
+  border-radius: 10px;
+  min-width: 0;
+}
+.us-plot:nth-child(2) {
+  color: #3865b0;
+}
+.us-plot:nth-child(3) {
+  color: #af5e0d;
+}
+.unit-series svg,
+.us-empty {
+  display: block;
+  width: 100%;
+  height: 80px;
+  aspect-ratio: auto;
+  margin: 6px 0;
+  cursor: default;
+  color: inherit;
+}
+.us-axis,
+.us-empty {
+  font-size: 11px;
+  color: #546c7d;
+}
+.us-empty {
+  display: grid;
+  place-items: center;
+}
+@container (max-width:740px) {
+  .us-plots {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .unit-series svg,
+  .us-empty {
+    height: 62px;
+  }
+}

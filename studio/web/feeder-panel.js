@@ -1,3 +1,4 @@
+import { createUnitSeries, unitKey } from "./unit-series.js";
 import { createView } from "./feeder-view.js";
 import { catalogs } from "./feeder-catalog.js";
 import { stations, storageState } from "./holds.js";
@@ -39,7 +40,7 @@ function measurements(id, d, network, actual) {
     // case_a.json 与 heterogeneous_feeders.py 按设备编号从 1 起依次记录。
     const index = batteryIndex(key);
     return (
-      "储能智能体 · " +
+      "储能设备 · " +
       storageState(actual?.battery_kw?.[index]) +
       " · 实发 " +
       unit(actual?.battery_kw?.[index], "kW") +
@@ -48,7 +49,7 @@ function measurements(id, d, network, actual) {
     );
   }
   if (d.kind === "PVSystem")
-    return "光伏智能体 · 含基态实发 " + unit(actual?.pv_kw, "kW");
+    return "光伏设备 · 含基态实发 " + unit(actual?.pv_kw, "kW");
   return "轨迹未提供此设备的独立量测";
 }
 // 同类馈线聚合单元只借用接线目录中的母线，绝不套用旧单机位置。
@@ -76,12 +77,14 @@ function unitReading(u, compact = false) {
     "Q " + unit(u.q_mvar, "Mvar", 5),
   ];
   if (!compact) {
+    fields.push("额定 " + unit(u.rated_mw, "MW", 4));
     if (u.kind === "battery")
       fields.push(
+        storageState(u.p_mw * 1000),
         "SOC " + pct(u.soc),
         "额定能量 " + unit(u.energy_mwh, "MWh", 3),
       );
-    else fields.push("光伏有功含基态");
+    else fields.push("光伏有功含基态", "可用 " + unit(u.available_mw, "MW", 4));
     fields.push(
       "爬坡上限 " + unit(u.ramp_mw_s, "MW/s", 3),
       u.ramp_limited == null
@@ -94,7 +97,66 @@ function unitReading(u, compact = false) {
   return fields.join(" · ");
 }
 
-export function feederPanel() {
+export function feederPanel(seek) {
+  const renderUnit = createUnitSeries($("unitSeries"), seek);
+  let frames, frameIndex, series, seriesKey;
+  function controller() {
+    if (frames?.meta?.source === "external-bus8") return network + " 站级策略";
+    if (frames?.meta?.matrix) return network + " 固定执行器";
+    return "未提供";
+  }
+  function historyForDevice() {
+    const desc = devices[chosen];
+    if (!["Storage", "PVSystem"].includes(desc?.kind)) return null;
+    const u = units?.get(chosen),
+      id = u?.id ?? chosen;
+    const bus = u?.bus ?? desc.parents?.[0]?.replace(/^Bus\./, "");
+    const key = unitKey(network, id);
+    if (seriesKey === key && series?.bus === bus) return series;
+    const siteIndex = stations.indexOf(network),
+      kind = desc.kind === "Storage" ? "battery" : "pv";
+    const singlePV =
+      Object.values(devices).filter((d) => d.kind === "PVSystem").length === 1;
+    const samples = frames.map((f) => {
+      if (u) {
+        const row = f.sites[siteIndex]?.devices?.find(
+          (d) => d.id === id && d.bus === bus && d.kind === kind,
+        );
+        return row ? { ...row, t: f.t } : { t: f.t };
+      }
+      if (f.aggregate || f.synthetic) return { t: f.t };
+      const actual = f.actual?.[network];
+      const j = batteryIndex(chosen);
+      const p =
+        kind === "battery"
+          ? actual?.battery_kw?.[j]
+          : singlePV
+            ? actual?.pv_kw
+            : null;
+      return {
+        t: f.t,
+        p_mw: Number.isFinite(p) ? p / 1000 : null,
+        soc: kind === "battery" ? actual?.soc_after?.[j] : null,
+      };
+    });
+    seriesKey = key;
+    series = {
+      station: network,
+      id,
+      bus,
+      kind,
+      controller: controller(),
+      timeUnit: "s",
+      samples,
+      source: frames[0].synthetic ? "synthetic" : "simulation",
+      roleLabel: u
+        ? "同类馈线聚合单元"
+        : frames[0].aggregate || frames[0].synthetic
+          ? "接线示意 · 无设备级量测"
+          : "设备",
+    };
+    return series;
+  }
   let units, signature;
   let network, devices, chosen, actual, aggregate, power;
   const view = createView($("feeder"), (id) => pick(id, false));
@@ -151,6 +213,8 @@ export function feederPanel() {
       Number.isFinite(kw) ? power(kw) + (aggregate ? " MW" : " kW") : "缺测";
     return {
       loading: actual?.thermal_coverage?.loading_pu,
+      controller: () =>
+        controller() === "未提供" ? "控制者未提供" : controller(),
       detail: (id) =>
         units?.has(id)
           ? unitReading(units.get(id), true)
@@ -159,34 +223,21 @@ export function feederPanel() {
             : demoReading(id),
       role(id) {
         const u = units?.get(id);
-        const prefix = u ? u.id + " · " : stationOnly ? "站级" : "";
-        if (devices[id].kind === "Storage") {
-          const kw = u
-            ? Number.isFinite(u.p_mw)
-              ? u.p_mw * 1000
-              : null
-            : stationOnly
-              ? site.battery
-              : actual?.battery_kw?.[batteryIndex(id)];
-          const state = storageState(kw);
-          return [
-            prefix + "储能" + state + " " + format(kw),
-            {
-              充电: "#2369ac",
-              放电: "#007969",
-              待机: "#576a7a",
-              缺测: "#576a7a",
-            }[state],
-          ];
-        }
-        return [
-          prefix +
-            "光伏 " +
-            (u
-              ? unit(u.p_mw, "MW", 3)
-              : format(stationOnly ? site.pv : actual?.pv_kw)),
-          "#ac5806",
-        ];
+        const battery = devices[id].kind === "Storage";
+        const type = battery ? "储能" : "光伏";
+        const name = u?.id ?? id.split(".").slice(1).join(".");
+        const kw = u
+          ? u.p_mw * 1000
+          : stationOnly
+            ? null
+            : battery
+              ? actual?.battery_kw?.[batteryIndex(id)]
+              : actual?.pv_kw;
+        const color = battery
+          ? ({ 充电: "#2369ac", 放电: "#007969" }[storageState(kw)] ??
+            "#576a7a")
+          : "#a95408";
+        return [type + " " + name + " · " + format(kw), color];
       },
     };
   }
@@ -206,7 +257,8 @@ export function feederPanel() {
     const reading = document.createElement("p");
     if (units?.has(chosen)) {
       const u = units.get(chosen);
-      title.textContent = label(d.kind) + "聚合单元 · " + u.id;
+      title.textContent =
+        (u.kind === "pv" ? "光伏" : "储能") + "聚合单元 · " + u.id;
       terminals.textContent =
         "接入母线 " + u.bus + (d.unplaced ? " · 目录缺少此母线，未定位" : "");
       reading.textContent = unitReading(u);
@@ -228,6 +280,7 @@ export function feederPanel() {
         ? measurements(chosen, d, network, actual)
         : demoReading(chosen);
     $("detail").replaceChildren(title, terminals, reading);
+    renderUnit(historyForDevice(), frameIndex);
   }
   function pick(id, focus) {
     if (!devices[id]) return;
@@ -267,8 +320,9 @@ export function feederPanel() {
   $("fit").onclick = () => view.fit();
   function open(name) {
     lastFrame = actual = aggregate = null;
+    if (network !== name) chosen = null;
     network = name;
-    units = signature = null;
+    units = signature = seriesKey = null;
   }
   function configure(name) {
     devices = unitCatalog(catalogs[name], units);
@@ -307,15 +361,26 @@ export function feederPanel() {
       };
       $("shortcut").append(b);
     }
-    chosen =
-      entries.find(([, d]) => d.kind === "Storage")?.[0] ?? entries[0][0];
+    chosen = Object.hasOwn(devices, chosen)
+      ? chosen
+      : (entries.find(([, d]) => d.kind === "Storage")?.[0] ?? entries[0][0]);
     view.open(name, devices);
+    view.select(chosen);
     list();
   }
   return {
     open,
-    close: () => view.close(),
-    update: (f, formatPower, sample = null, time = 0) => {
+    close: () => {
+      view.close();
+      renderUnit(null);
+      series = frames = null;
+    },
+    update: (f, formatPower, sample, time, timeline, index) => {
+      if (frames !== timeline) {
+        seriesKey = null;
+        frames = timeline;
+      }
+      frameIndex = index;
       if (
         f === lastFrame &&
         ((!weather && !sample) || (weather === sample && weatherTime === time))
@@ -324,7 +389,11 @@ export function feederPanel() {
       const rows = f.sites[stations.indexOf(network)].devices;
       units = rows ? new Map(rows.map((u) => ["Unit." + u.id, u])) : null;
       const next = rows
-        ? JSON.stringify(rows.map(({ id, bus, kind }) => [id, bus, kind]))
+        ? JSON.stringify(
+            rows
+              .map(({ id, bus, kind }) => [id, bus, kind])
+              .sort((a, b) => a[0].localeCompare(b[0])),
+          )
         : "legacy";
       if (signature !== next) {
         signature = next;

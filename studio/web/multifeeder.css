@@ -696,3 +696,22 @@ i {
     grid-template-columns: 1fr;
   }
 }
+.viewport .unit-marker {
+  position: absolute;
+  overflow: hidden;
+  white-space: nowrap;
+  color: white;
+  padding: 3px 5px;
+  border: 2px solid white;
+  box-shadow: 0 2px 6px #14334d40;
+  font-size: 12px;
+  line-height: 16px;
+}
+.viewport .unit-marker div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.viewport .unit-marker div:last-child {
+  font-size: 11px;
+  font-weight: 400;
+}

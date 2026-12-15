@@ -142,12 +142,13 @@ function terrain(c, selected, display) {
     tree(131, 12, 0.95, 2);
     tree(111, 25, 0.65, 0);
     if (bus) {
-      model("Load", 0, -27, 0.77, ["住宅", "商铺", "工厂"][Number(id)]);
+      if (!display.mode)
+        model("Load", 0, -27, 0.77, ["住宅", "商铺", "工厂"][Number(id)]);
       for (const s of [-1, 1]) {
         const color = s < 0 ? mint : amber;
         stroke(
           [
-            [s * 82, -43],
+            [display.mode ? 0 : s * 82, -43],
             [s * 65, 5],
           ],
           "white",
@@ -155,7 +156,7 @@ function terrain(c, selected, display) {
         );
         stroke(
           [
-            [s * 82, -43],
+            [display.mode ? 0 : s * 82, -43],
             [s * 65, 5],
           ],
           color,
@@ -385,8 +386,13 @@ export function draw(canvas, selected, select, time, frame, display) {
         display,
       );
       agentBadge(c, x + 81, y + 65, "光伏实发", site.pv, amber, display);
-      robot(c, x - 82, y - 64, color, 0.92, time);
-      robot(c, x + 82, y - 64, amber, 0.92, time);
+      if (display.mode) {
+        robot(c, x, y - 57, mint, 1.12, time);
+        chip(c, x, y + 6, "站级策略", ink);
+      } else {
+        robot(c, x - 82, y - 64, color, 0.92, time);
+        robot(c, x + 82, y - 64, amber, 0.92, time);
+      }
     } else {
       robot(c, x, y - 42, "#2467cb", 1.38, time);
       if (display.shiftLabel)

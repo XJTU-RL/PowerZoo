@@ -483,6 +483,10 @@ export class Scene {
   hit(x, y) {
     if (!this.frame) return;
     const p = this.world(x, y);
+    const unit = this.targets.find(
+      (t) => t.unit && Math.abs(t.at[0] - p[0]) < t.half && Math.abs(t.at[1] - p[1]) < t.height,
+    );
+    if (unit) return unit.id;
     const found = this.targets
       .filter((t) => distance(t.at, p) < t.r)
       .sort((a, b) => distance(a.at, p) - distance(b.at, p));
@@ -686,33 +690,47 @@ export class Scene {
           .map(([id, [x, y]]) => ({ x, y, d: devices[id], row: readings[id] })),
       );
     const priority = ([id]) =>
-      id === this.selected
-        ? 0
-        : devices[id].kind === "Line"
-          ? 3
-          : devices[id].kind === "Load"
-            ? 2
-            : 1;
+      ["Storage", "PVSystem"].includes(devices[id].kind)
+        ? -1
+        : id === this.selected
+          ? 0
+          : devices[id].kind === "Line"
+            ? 3
+            : devices[id].kind === "Load"
+              ? 2
+              : 1;
     for (const [id, [x, y]] of sorted.sort((a, b) => priority(a) - priority(b))) {
       const d = devices[id],
         row = readings[id];
-      const mark = (at, txt, color, fg, size) => {
+      const mark = (at, txt, color, fg, size, unit = false) => {
         const k = Math.min(
           this.extent > 2 ? 2.22 : this.extent > 1 ? 1.42 : 1.15,
           1.4 / (this.fit * this.zoom),
         );
         c.font = "bold " + (size ?? 13) + "px 'Segoe UI','Microsoft YaHei',sans-serif";
         const half = ((c.measureText(txt).width + 15) * k) / 2;
-        const overlap = occupied.some(
-          ([x, y, w]) => Math.abs(at[0] - x) < w + half && Math.abs(at[1] - y) < 23 * k,
-        );
+        const overlaps = ([u, v], onlyUnits = false) =>
+          occupied.some(
+            ([x, y, w, isUnit]) =>
+              (!onlyUnits || isUnit) && Math.abs(u - x) < w + half && Math.abs(v - y) < 25 * k,
+          );
+        if (unit && overlaps(at)) {
+          const origin = at;
+          for (let i = 1; i <= occupied.length * 2; i++) {
+            at = [origin[0], origin[1] + Math.ceil(i / 2) * (i % 2 ? 1 : -1) * 26 * k];
+            if (!overlaps(at)) break;
+          }
+          stroke([[x, y], at], color, 2, [3, 3]);
+        }
+        const overlap = overlaps(at);
         if (
           overlap &&
-          id !== this.selected &&
-          (this.extent > 2 || d.kind === "Load" || d.kind === "Line" || size === 11)
+          (overlaps(at, true) ||
+            (id !== this.selected &&
+              (this.extent > 2 || d.kind === "Load" || d.kind === "Line" || size === 11)))
         )
           return;
-        occupied.push([...at, half]);
+        occupied.push([...at, half, unit]);
         c.save();
         c.translate(...at);
         c.scale(k, k);
@@ -725,7 +743,7 @@ export class Scene {
           size,
         );
         c.restore();
-        this.targets.push({ id, at, r: 18 * k, half, height: 11 * k });
+        this.targets.push({ id, at, unit, r: 18 * k, half, height: 11 * k });
       };
       if (d.kind === "Bus") {
         const alarm = this.busAlerts.get(id);
@@ -788,7 +806,8 @@ export class Scene {
         continue;
       }
       if (row.enabled === false) {
-        mark([x, y + 16], "停用", "#697486");
+        const target = ["Storage", "PVSystem"].includes(d.kind);
+        mark([x, y + 16], target ? id + " · 停用" : "停用", "#697486", undefined, 13, target);
         continue;
       }
       const close = this.selected === id || this.zoom / this.extent > 1.8;
@@ -801,21 +820,39 @@ export class Scene {
           kindColor[category(row, this.threshold)],
         );
       if (d.kind === "Storage") {
-        const kw = -row.powers[0][0];
+        const kw = Number.isFinite(row.powers?.[0]?.[0]) ? -row.powers[0][0] : null;
         mark(
           [x, y + 22],
           "储能 " +
-            Math.round(row.soc * 100) +
-            "% " +
-            (Math.abs(kw) < 0.01 ? "待机" : kw > 0 ? "放电" : "充电") +
-            (close ? " · " + (row.soc * d.max_kwh).toFixed(1) + " kWh" : ""),
+            id.slice(8) +
+            " · " +
+            (Number.isFinite(row.soc) ? Math.round(row.soc * 100) + "% " : "SOC 缺测 ") +
+            (kw == null ? "功率缺测" : Math.abs(kw) < 0.01 ? "待机" : kw > 0 ? "放电" : "充电") +
+            (close && Number.isFinite(row.soc) && Number.isFinite(d.max_kwh)
+              ? " · " + (row.soc * d.max_kwh).toFixed(1) + " kWh"
+              : ""),
           "#096d6d",
+          undefined,
+          13,
+          true,
         );
       }
       if (d.kind === "PVSystem" && this.layers.environment && this.frame.field?.[id])
         mark([x, y + 44], Math.round(this.frame.field[id].sun) + " W/m²", "#264d6b");
       if (d.kind === "PVSystem")
-        mark([x, y + 25], "光伏 " + Math.round(-row.powers[0][0]) + " kW", "#3759ac");
+        mark(
+          [x, y + 25],
+          "光伏 " +
+            id.slice(9) +
+            " · " +
+            (Number.isFinite(row.powers?.[0]?.[0])
+              ? Math.round(-row.powers[0][0]) + " kW"
+              : "缺测"),
+          "#3759ac",
+          undefined,
+          13,
+          true,
+        );
       if (d.kind === "Generator")
         mark([x, y + 17], "风电 " + Math.round(-row.powers[0][0]) + " kW", "#186b89");
       if (d.kind === "Capacitor")

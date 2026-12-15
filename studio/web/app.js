@@ -1,3 +1,4 @@
+import { createUnitSeries } from "./unit-series.js";
 import { laboratory, physicalDetail } from "./lab.js";
 import { cockpit, syncControl } from "./control.js";
 import { weatherPlot } from "./weather.js";
@@ -314,6 +315,7 @@ async function openReplay(offline = false) {
     const data = await res.json();
     if (!res.ok) throw Error(data.error);
     manual = {
+      replay: data,
       model,
       frame,
       reference,
@@ -440,6 +442,7 @@ function show(which) {
   }
   const same = page === which;
   page = which;
+  if (which !== "detail") deviceSeries(null);
   const labels = {
     cockpit: "控制与算例校验",
     lab: "研究台",
@@ -1264,12 +1267,64 @@ function trial(id) {
     }
   };
 }
+const deviceSeries = createUnitSeries($("singleSeries"), (i) => {
+  if (!manual || frame.branch) return;
+  $("seek").value = i + 1;
+  $("seek").dispatchEvent(new Event("input"));
+});
+let previousSeries;
+function singleTelemetry(d, kind) {
+  if (!["Storage", "PVSystem"].includes(kind)) {
+    deviceSeries(null);
+    return;
+  }
+  const arm = manual && !frame.branch ? $("arm").value : null;
+  const records = arm ? manual.replay[arm] : [frame];
+  const index = arm ? Number($("seek").value) - 1 : 0;
+  if (previousSeries?.records !== records || previousSeries.id !== key) {
+    const scale = (x, factor) => (Number.isFinite(x) ? x * factor : null);
+    const controller = (f) =>
+      f.trace?.[key]?.applied != null
+        ? arm
+          ? $("arm").selectedOptions[0].text + " · 回放指令"
+          : "仿真指令"
+        : f.field?.[key]
+          ? "天气驱动"
+          : null;
+    const series = {
+      station: model.network,
+      id: key,
+      kind: kind === "Storage" ? "battery" : "pv",
+      bus: d.buses?.[0] ?? d.parents?.[0]?.replace(/^Bus\./, ""),
+      source: "simulation",
+      timeUnit: "s",
+      roleLabel: arm ? "单网设备 · 仿真回放" : "单网设备 · 当前帧",
+      samples: records.map((f) => {
+        const r = f.readings[key];
+        if (!r) return { t: f.seconds };
+        return {
+          t: f.seconds,
+          controller: controller(f),
+          p_mw: scale(r.powers?.[0]?.[0], -0.001),
+          q_mvar: scale(r.powers?.[0]?.[1], -0.001),
+          soc: r.soc,
+          energy_mwh: scale(d.max_kwh, 0.001),
+          rated_mw: scale(d.max_kw, 0.001),
+        };
+      }),
+    };
+    previousSeries = { records, id: key, series };
+  }
+  deviceSeries(previousSeries.series, index);
+}
+
 function detail() {
   const d = model.devices[key],
     r = frame.readings[key],
     ref = reference || previous,
     old = ref?.readings[key];
   const kind = displayKind(key, d);
+  singleTelemetry(d, kind);
   const editable = model.controls[key] && !frame.locked?.includes(key),
     tr = frame.trace[key];
   let html =

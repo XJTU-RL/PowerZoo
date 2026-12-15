@@ -24,7 +24,7 @@ import {
 } from "./holds.js";
 
 const $ = (id) => document.getElementById(id);
-const panel = feederPanel();
+const panel = feederPanel(seek);
 let inside = false,
   transmission = false;
 const gridView = gridMap(enter, refreshGrid);
@@ -627,6 +627,8 @@ function update() {
       power,
       display.weather?.[selected],
       reduced.matches ? 0 : zones.time(),
+      frames,
+      index,
     );
   } else {
     const delta = flowReading(f, 0).kind === "delta";

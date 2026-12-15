@@ -113,7 +113,7 @@ python -m studio --port 8771 --assets results/assets/microcity-1.0.0.json
 
 ### 配网运行功率和地图状态
 
-总览下方按站分别绘制储能和光伏实发。点击任一曲线可同步移动全部游标。各图纵轴独立，比较绝对功率请看刻度和读数。储能正值表示放电，负值表示充电，绝对值小于 0.000001 kW 时按待机显示，缺测留空或断线。总览机器人显示站级净状态，多个设备可能相互抵消。代表馈线上的站级标记指向同一份合计，不能相加。
+总览下方按站分别绘制储能和光伏实发。点击任一曲线可同步移动全部游标。各图纵轴独立，比较绝对功率请看刻度和读数。储能正值表示放电，负值表示充电，绝对值小于 0.000001 kW 时按待机显示，缺测留空或断线。总览机器人显示站级净状态，多个设备可能相互抵消。站内设备标记仅显示可定位到该设备的量测。只有站级合计时不进行分摊。
 
 有原生量测时，进入站内可看 PCC 有功进出、无功和最大负载率。点击母线查看电压，点击线路查看负载率。线路颜色按负载率分档，青色低于 80%，橙色为 80% 至不足 100%，红色为 100% 及以上。选中状态覆盖原色。负载率不含潮流方向。缺少支路端口有功、无功时不绘制支路潮流箭头。相对基线实交为正时，配网仍可能从主网进口。
 
@@ -138,6 +138,24 @@ python -m studio --port 8771 --assets results/assets/microcity-1.0.0.json
 - 可选导入同一扰动的 `step数值.csv`，无表头，列为秒和 Hz。核对文件名、5001 点时钟及上行延迟对应的系统请求。此检查不能证明数据来源。未导入时输入频率与 CSV 对应列为空。导入后仅展示原生无支援输入，不能用于评价策略闭环频率。
 - 站内仅按本次数据中的母线及站内编号定位储能和光伏聚合单元。光伏 P 含基态，Q 用 Mvar，SOC 用百分比展示。爬坡上限用 MW/s，指令变化超限标记不用于归因全部欠交。无独立母线电压时不展示热图。
 
+### 独立设备与控制者
+
+单网点击储能或光伏标记查看时序；多配网点击配网岛，再点击带有设备编号和母线的标签。设备清单可搜索编号和母线。点击曲线可跳到对应记录。单网在线操作只显示当前帧，离线回放显示整条已加载轨迹。
+
+设备身份由站点和设备 ID 共同确定。同母线的多个单元分别显示，不按数组顺序绑定。R5.6 的设备是同类馈线聚合单元，站级策略控制多台设备。总览机器人代表站级控制者，设备标签不代表独立智能体。没有设备级策略映射时不推断控制者。没有独立量测的接线示意保持缺测。
+
+其他地图可复用 [unit-series.js](web/unit-series.js) 和 [unit-series.css](web/unit-series.css)。在页面加载样式，用 `createUnitSeries(root, onSeek)` 创建渲染函数。调用 `render(series, index)` 更新游标，传入新对象重建曲线，传入 null 清空。onSeek 接收从 0 开始的帧下标。适配器提供以下字段。
+
+| 字段 | 含义 |
+|---|---|
+| station、id、bus、kind | 站名、站内编号、接入母线、battery 或 pv |
+| controller、roleLabel | 控制者、设备类别说明，可由单帧 controller 覆盖控制者 |
+| source | simulation 仿真、synthetic 合成、observed 文件声明实测、unknown 未提供。数据来源需独立核验 |
+| timeUnit、samples | 秒用 s 表示。样本按时间顺序排列，每帧含 t，缺测字段省略或为 null |
+| p_mw、q_mvar、soc、available_mw | 注入为正的有功和无功、0–1 电量比例、光伏可用出力。不得以装机替代可用出力 |
+| rated_mw、energy_mwh、ramp_mw_s | 额定功率、额定能量、爬坡上限，作为设定独立显示 |
+| ramp_limited | 布尔值表示指令变化是否超限，区别于按相邻帧计算的有功差分 |
+
 ### R5.6 站间订单转移与站内执行
 
 导入来源为 `external-bus8` 的矩阵文件。可选的 `step*.csv` 仅是无支援 Bus 8 外部输入，不能据此评价策略闭环频率。上层策略和站内模式分列展示。执行卡片按生效订单更新，旁边的「新派单」是本段发出的指令，下一段才生效。
@@ -147,6 +165,6 @@ python -m studio --port 8771 --assets results/assets/microcity-1.0.0.json
 - 站内模式 0 原比例、1 光伏优先、2 储能优先。分别对照储能目标与实发、光伏增量目标与实际增量。光伏总实发仍含基态。PCC 实交单列，不能用目标相加替代。
 - R5.6 CSV 以 transfer_action 取代旧出价位，另含输入来源、策略、合同基准、订单差额、模式与两项 MW 目标。通过 issued_s 区分无派单与规则派单。旧版 CSV 保持原格式。
 
-解析回归运行 `node --test tests/studio_holds.mjs tests/studio_zone_weather.mjs tests/studio_matrix.mjs tests/studio_grid.mjs`。
+解析回归运行 `node --test tests/studio_holds.mjs tests/studio_zone_weather.mjs tests/studio_matrix.mjs tests/studio_grid.mjs tests/studio_unit_series.mjs`。
 
 旧版站内采用研究三站的静态接线目录，生成方式见 [目录重建脚本](../scripts/cases/feeder_catalog.py)。位置是示意布局。IEEE34 和 IEEE13 展示相电压，IEEE37 按 AB、BC、CA 展示线电压。储能实发和执行后 SOC 按研究设备编号映射，光伏实发含基态。线路及变压器绕组显示轨迹中的负载率。合成演示不提供真实设备量测。仅支持既定接线的回放，不执行在线建模或重新求解。

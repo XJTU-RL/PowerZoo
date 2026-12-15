@@ -1363,3 +1363,5 @@ body.playback #lab {
 }
 nav { max-width: 96vw; overflow-x: auto; }
 nav button { white-space: nowrap; }
+
+#singleSeries {margin: 8px 12px; padding: 10px;}
