@@ -5,6 +5,7 @@ import { File } from "node:buffer";
 import { gzipSync } from "node:zlib";
 import {
   storageState,
+  flowReading,
   readHolds,
   demo,
   gap,
@@ -280,4 +281,30 @@ test("站级储能按实发区分充放、浮点残差与缺测", () => {
     "缺测",
     "缺测",
   ]);
+});
+
+test("粒子区分原生并网点进口与调节增量，缺测不替代", () => {
+  const frame = {
+    sites: [{ delivered: 45 }],
+    actual: { IEEE34: { pcc: [125, -8] } },
+  };
+  assert.deepEqual(flowReading(frame, 0), { kind: "pcc", kw: 125 });
+  frame.actual.IEEE34.pcc[0] = -32;
+  assert.equal(flowReading(frame, 0).kw, -32);
+  delete frame.actual;
+  assert.equal(flowReading(frame, 0).kw, null);
+  frame.aggregate = true;
+  assert.deepEqual(flowReading(frame, 0), { kind: "delta", kw: -45 });
+  frame.sites[0].delivered = -3;
+  assert.equal(flowReading(frame, 0).kw, 3);
+});
+
+test("合成电量随放电下降，示意电压按帧变化", () => {
+  const rows = demo();
+  assert.ok(rows[8].sites[0].soc < rows[0].sites[0].soc);
+  assert.equal(flowReading(rows[8], 0).kind, "delta");
+  assert.notEqual(
+    rows[0].demoVoltage("IEEE34", "800"),
+    rows[8].demoVoltage("IEEE34", "800"),
+  );
 });

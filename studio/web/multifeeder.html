@@ -25,18 +25,25 @@
           <canvas aria-label="主网与三个配网，亦可使用站点按钮选择"></canvas>
         </div>
         <div id="inside" hidden>
-          <canvas
-            id="feeder"
-            aria-label="站内设备沙盘，拖动平移，滚轮缩放"
-          ></canvas>
-          <div class="camera">
-            <button id="back">← 返回三站</button>
-            <b id="network"></b>
-            <button id="minus" aria-label="缩小">−</button>
-            <button id="plus" aria-label="放大">＋</button>
-            <button id="fit">全景</button>
+          <div class="viewport">
+            <canvas
+              id="feeder"
+              aria-label="站内设备沙盘，拖动平移，滚轮缩放"
+            ></canvas>
+            <div class="camera">
+              <button id="back">← 返回三站</button>
+              <b id="network"></b>
+              <button id="minus" aria-label="缩小">−</button>
+              <button id="plus" aria-label="放大">＋</button>
+              <button id="fit">全景</button>
+              <button id="heat" aria-pressed="true">电压热图</button>
+            </div>
           </div>
           <div id="telemetry">
+            <div id="cells"></div>
+            <div id="heatLegend" hidden>
+              <span class="ramp"></span> <span id="scaleCaption"></span>
+            </div>
             <b id="stationPower"></b>
             <div id="exchange"></div>
             <div id="thermalLegend" hidden>
@@ -79,6 +86,8 @@
               <tbody></tbody>
             </table>
             <p id="gapNote"></p>
+            <button id="particles" aria-pressed="true">功率粒子</button>
+            <p id="flowNote"></p>
           </div>
         </aside>
       </section>

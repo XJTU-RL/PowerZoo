@@ -3,6 +3,27 @@ import { layout } from "./scene.js";
 import { landscape, painter } from "./art.js";
 import { robot } from "./archipelago.js";
 
+function voltageHalo(c, x, y, pu, scale) {
+  const deviation = Math.min(1, Math.abs(pu - 1) / 0.05);
+  const target = pu < 1 ? [34, 96, 239] : [228, 51, 30];
+  const rgb = [12, 170, 101]
+    .map((v, i) => Math.round(v + (target[i] - v) * deviation))
+    .join(",");
+  const r = Math.max(14, Math.min(36, scale * 54));
+  const glow = c.createRadialGradient(x, y, 0, x, y, r);
+  glow.addColorStop(0, "rgba(" + rgb + ",0.88)");
+  glow.addColorStop(1, "rgba(" + rgb + ",0)");
+  c.fillStyle = glow;
+  c.fillRect(x - r, y - r, r * 2, r * 2);
+  c.beginPath();
+  c.arc(x, y, 5, 0, Math.PI * 2);
+  c.fillStyle = "rgb(" + rgb + ")";
+  c.fill();
+  c.lineWidth = 1.5;
+  c.strokeStyle = "white";
+  c.stroke();
+}
+
 function backdrop({ extent, pos }) {
   const image = document.createElement("canvas");
   image.width = 3200;
@@ -122,6 +143,11 @@ export function createView(canvas, onPick) {
       w / 2 + (x - cx) * scale,
       h / 2 + (y - cy) * scale,
     ];
+    if (telemetry?.voltages) {
+      for (const [id, pu] of telemetry.voltages) {
+        if (pos[id]) voltageHalo(c, ...screen(pos[id]), pu, scale);
+      }
+    }
     for (const id of ids) {
       const [x, y] = screen(pos[id]);
       const role = roles[devices[id].kind];

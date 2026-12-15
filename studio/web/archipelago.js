@@ -1,5 +1,5 @@
 // 站级控制关系示意。角色浮动是装饰，不编码功率或动作。
-import { storageState } from "./holds.js";
+import { storageState, flowReading } from "./holds.js";
 import { painter } from "./art.js";
 
 const islands = [
@@ -239,7 +239,68 @@ function readings(c, x, y, site, { power, unit }) {
   c.fillText("实交 " + power(site.delivered) + " " + unit, x + 65, y, 181);
 }
 
-export function draw(canvas, selected, select, time, sites, display) {
+// 仅在主网到 PCC 的可见线段绘制，不推算站内支路方向。
+function particles(c, x, y, reading, time) {
+  const { kind, kw } = reading;
+  if (!Number.isFinite(kw) || Math.abs(kw) < 1e-6) return;
+  const dx = x - 540,
+    dy = y - 122 - 237,
+    length = Math.hypot(dx, dy);
+  const start = dx === 0 ? 20 : 53,
+    end = length - (dx === 0 ? 22 : 85);
+  const count = Math.max(1, Math.round((end - start) / 52));
+  const color = kind === "pcc" ? "#0864ce" : "#7942ba";
+  c.save();
+  c.translate(540, 237);
+  c.rotate(Math.atan2(dy, dx));
+  for (let j = 0; j < count; j++) {
+    const t = ((j + 0.5 + time * 1.35) % count) / count;
+    c.save();
+    c.translate(start + (end - start) * (kw > 0 ? t : 1 - t), 0);
+    if (kw < 0) c.rotate(Math.PI);
+    c.fillStyle = color;
+    c.strokeStyle = "white";
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(9, 0);
+    c.lineTo(-6, -7);
+    c.lineTo(-3, 0);
+    c.lineTo(-6, 7);
+    c.closePath();
+    c.stroke();
+    c.fill();
+    c.restore();
+  }
+  c.restore();
+}
+
+function battery(c, x, y, soc, kw, time) {
+  if (!Number.isFinite(soc) || soc < 0 || soc > 1) return;
+  c.save();
+  c.translate(x, y);
+  c.fillStyle = ink;
+  c.beginPath();
+  c.roundRect(-151, -12, 77, 24, 6);
+  c.fill();
+  c.fillRect(-74, -5, 4, 10);
+  c.beginPath();
+  c.roundRect(-148, -9, 71 * soc, 18, 3);
+  c.clip();
+  c.fillStyle = soc <= 0.2 ? "#ffb148" : "#46e1b1";
+  c.fillRect(-148, -9, 71, 18);
+  if (storageState(kw) === "放电" || storageState(kw) === "充电") {
+    const phase = time % 1;
+    c.fillStyle = "#ffffffaa";
+    c.fillRect(-156 + (kw > 0 ? 1 - phase : phase) * (71 * soc + 8), -9, 8, 18);
+  }
+  c.restore();
+  c.font = "bold 16px system-ui";
+  c.textAlign = "center";
+  c.fillStyle = ink;
+  c.fillText("SOC " + (soc * 100).toFixed(1) + "%", x + 111, y, 100);
+}
+
+export function draw(canvas, selected, select, time, frame, display) {
   const state = states.get(canvas) || bind(canvas);
   const w = canvas.clientWidth,
     h = canvas.clientHeight;
@@ -290,7 +351,9 @@ export function draw(canvas, selected, select, time, sites, display) {
   );
   for (const { id, x, y, bus } of islands) {
     if (bus) {
-      const site = sites[id];
+      const site = frame.sites[id];
+      if (display.particles) particles(c, x, y, flowReading(frame, id), time);
+      battery(c, x, y + 132, site.soc, site.battery, time);
       readings(c, x, y + 170, site, display);
       const state = storageState(site.battery);
       const color =

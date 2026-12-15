@@ -9,16 +9,20 @@ const unit = (v, s, n = 2) =>
 const pct = (v) => (Number.isFinite(v) ? unit(v * 100, "%") : "缺测");
 const label = (k) => (k === "Generator" ? "占位机组" : (names[k] ?? k));
 const batteryIndex = (key) => Number(key.match(/(?:batt|lfc)(\d+)$/i)?.[1]) - 1;
+function busPhases(id, network, actual) {
+  const phases = network === "IEEE37" ? ["AB", "BC", "CA"] : ["A", "B", "C"];
+  const bus = id.toLowerCase().slice(4);
+  return phases
+    .map((ph, i) => [ph, actual?.voltage?.[bus + "." + (i + 1)]])
+    .filter(([, v]) => Number.isFinite(v));
+}
+
 function measurements(id, d, network, actual) {
   const key = id.toLowerCase();
   const load = actual?.thermal_coverage?.loading_pu;
   if (d.kind === "Bus") {
-    const phases = network === "IEEE37" ? ["AB", "BC", "CA"] : ["A", "B", "C"];
-    const bus = key.slice(4);
     return (
-      phases
-        .map((ph, i) => [ph, actual?.voltage?.[bus + "." + (i + 1)]])
-        .filter(([, v]) => Number.isFinite(v))
+      busPhases(id, network, actual)
         .map(([ph, v]) => ph + " " + unit(v, "pu", 4))
         .join(" · ") || "母线电压缺测"
     );
@@ -50,6 +54,51 @@ function measurements(id, d, network, actual) {
 export function feederPanel() {
   let network, devices, chosen, actual, aggregate, power;
   const view = createView($("feeder"), (id) => pick(id, false));
+  let heatEnabled = true;
+  const heat = $("heat");
+  heat.onclick = () => {
+    heatEnabled = !heatEnabled;
+    refreshMap();
+  };
+  function refreshMap() {
+    const levels = new Map();
+    if (!aggregate && (actual?.voltage || lastFrame.demoVoltage)) {
+      for (const [id, d] of Object.entries(devices)) {
+        if (d.kind !== "Bus") continue;
+        if (lastFrame.demoVoltage) {
+          const pu = lastFrame.demoVoltage(network, id.slice(4));
+          if (Number.isFinite(pu)) levels.set(id, pu);
+          continue;
+        }
+        for (const [, v] of busPhases(id, network, actual)) {
+          if (!levels.has(id) || Math.abs(v - 1) > Math.abs(levels.get(id) - 1))
+            levels.set(id, v);
+        }
+      }
+    }
+    heat.disabled = !levels.size;
+    const visible = heatEnabled && !heat.disabled;
+    heat.setAttribute("aria-pressed", String(visible));
+    heat.title = heat.disabled
+      ? "当前帧缺少母线电压"
+      : "按偏离 1 pu 最大的有效相着色";
+    $("heatLegend").hidden = !visible;
+    view.update({
+      ...telemetry(
+        lastFrame.sites[stations.indexOf(network)],
+        !!aggregate || !actual,
+      ),
+      voltages: visible ? levels : null,
+    });
+  }
+  function demoReading(id) {
+    if (!lastFrame?.demoVoltage || devices[id].kind !== "Bus")
+      return "无设备级量测";
+    return (
+      "合成电压示意 · " +
+      unit(lastFrame.demoVoltage(network, id.slice(4)), "pu", 4)
+    );
+  }
   function telemetry(site, stationOnly) {
     const format = (kw) =>
       Number.isFinite(kw) ? power(kw) + (aggregate ? " MW" : " kW") : "缺测";
@@ -58,7 +107,7 @@ export function feederPanel() {
       detail: (id) =>
         !stationOnly && actual
           ? measurements(id, devices[id], network, actual)
-          : "无设备级量测",
+          : demoReading(id),
       role(id) {
         const prefix = stationOnly ? "站级" : "";
         if (devices[id].kind === "Storage") {
@@ -111,7 +160,7 @@ export function feederPanel() {
     } else
       reading.textContent = actual
         ? measurements(chosen, d, network, actual)
-        : "静态接线示意 · 无设备级量测";
+        : demoReading(chosen);
     $("detail").replaceChildren(title, terminals, reading);
   }
   function pick(id, focus) {
@@ -205,9 +254,7 @@ export function feederPanel() {
         network + (f.aggregate ? " 代表馈线示意" : " 沙盘");
       actual = f.actual?.[network];
       aggregate = f.aggregate ? f.sites[stations.indexOf(network)] : null;
-      view.update(
-        telemetry(f.sites[stations.indexOf(network)], !!aggregate || !actual),
-      );
+      refreshMap();
       detail();
     },
   };

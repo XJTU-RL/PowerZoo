@@ -168,7 +168,8 @@ function frame(row, meta) {
     for (const id of stations) {
       const actual = row.actual?.[id];
       check(
-        actual == null || (typeof actual === "object" && !Array.isArray(actual)),
+        actual == null ||
+          (typeof actual === "object" && !Array.isArray(actual)),
         "站级遥测格式错误",
       );
       for (const key of ["battery_kw", "pv_kw", "pv_delta_kw", "soc_after"])
@@ -288,8 +289,21 @@ export async function readHolds(file) {
   return frames;
 }
 
+export function flowReading(frame, i) {
+  const pair = frame.actual?.[stations[i]]?.pcc;
+  if (!frame.aggregate && !frame.synthetic) {
+    return {
+      kind: "pcc",
+      kw: Array.isArray(pair) && Number.isFinite(pair[0]) ? pair[0] : null,
+    };
+  }
+  // 以主网到配网为正方向。减少进口只表示增量朝主网方向。
+  return { kind: "delta", kw: -frame.sites[i].delivered };
+}
+
 // 纯合成演示，无潮流求解。光伏实发包含基态功率。
 export function demo() {
+  const charge = [0.79, 0.58, 0.34];
   return Array.from({ length: 24 }, (_, i) => {
     const t = 20 + i;
     const demand = [0, 0, 4, 8, 10, 10, 8, 6, 4, 2, 0, 0][Math.floor(i / 2)];
@@ -300,8 +314,11 @@ export function demo() {
       );
       const battery = request >= 4 ? 4 : 0;
       const boost = request > battery ? 2 : 0;
+      // 仅供演示，等效 0.1 kWh，1 秒步长。
+      charge[j] -= battery / 360;
       return {
         request,
+        soc: charge[j],
         delivered: (battery + boost) * 0.98,
         battery,
         pv: 2 + boost,
@@ -310,6 +327,14 @@ export function demo() {
     return {
       t,
       sampleTime: t,
+      synthetic: true,
+      demoVoltage(network, bus) {
+        const offset = Array.from(network + bus).reduce(
+          (n, ch) => n + ch.charCodeAt(0),
+          0,
+        );
+        return 1 + 0.045 * Math.sin(offset * 0.71 + i * 0.24);
+      },
       hz: 60 - 0.09 * Math.exp(-(((i - 7) / 4) ** 2)),
       sites,
     };

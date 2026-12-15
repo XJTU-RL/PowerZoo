@@ -8,6 +8,7 @@ import {
   holdIndex,
   controllers,
   storageState,
+  flowReading,
 } from "./holds.js";
 
 const $ = (id) => document.getElementById(id);
@@ -146,21 +147,55 @@ function exchangeText(actual) {
   return "PCC " + active + " · " + reactive;
 }
 
+function updateCells(site, actual) {
+  const levels = Number.isFinite(site.soc)
+    ? [site.soc]
+    : Array.isArray(actual?.soc_after)
+      ? actual.soc_after
+      : [];
+  const root = $("cells");
+  if (root.childElementCount !== levels.length) {
+    root.replaceChildren(
+      ...levels.map(() => {
+        const label = document.createElement("span");
+        label.innerHTML = "<i><b></b></i><small></small>";
+        return label;
+      }),
+    );
+  }
+  levels.forEach((v, i) => {
+    const cell = root.children[i];
+    const valid = Number.isFinite(v) && v >= 0 && v <= 1;
+    cell.querySelector("i").hidden = !valid;
+    const fill = cell.querySelector("b");
+    fill.style.width = valid ? v * 100 + "%" : "0";
+    fill.style.backgroundColor = v <= 0.2 ? "#e99220" : "#008875";
+    cell.querySelector("small").textContent =
+      (Number.isFinite(site.soc) ? "站级" : "储能 " + (i + 1)) +
+      " SOC " +
+      (valid ? fmt(v * 100) + "%" : "缺测");
+  });
+}
+
 function stationOverlay(f, site) {
   const actual = f.actual?.[stations[selected]];
   const { power, unit } = display;
   const value = (kw) => (Number.isFinite(kw) ? power(kw) + " " + unit : "缺测");
-  const soc = Number.isFinite(site.soc)
-    ? " · SOC " + fmt(site.soc * 100) + "%"
-    : "";
+
   $("stationPower").textContent =
     "站级储能" +
     storageState(site.battery) +
     " " +
     value(site.battery) +
-    soc +
     " · 光伏实发 " +
     value(site.pv);
+  updateCells(site, actual);
+  $("scaleCaption").textContent =
+    " 0.95 · 1.00 · 1.05 pu　" +
+    (f.demoVoltage
+      ? "合成示意 · 未求解"
+      : (stations[selected] === "IEEE37" ? "线电压" : "相电压") +
+        " · 取偏离 1 最大的量测");
   const thermal = actual?.thermal_coverage?.loading_pu;
   $("thermalLegend").hidden = !thermal;
   $("exchange").textContent =
@@ -402,7 +437,20 @@ function update() {
   if (inside) {
     stationOverlay(f, s);
     panel.update(f, power);
-  } else draw(canvas, selected, enter, 0, f.sites, display);
+  } else {
+    const delta = flowReading(f, 0).kind === "delta";
+    $("flowNote").textContent = delta
+      ? "紫色箭头表示相对基线的调节方向，指向主网表示减少进口。绝对潮流未知。"
+      : "蓝色箭头表示 PCC 实际有功方向。零功率或缺测时不显示。";
+    draw(
+      canvas,
+      selected,
+      enter,
+      reduced.matches ? 0 : performance.now() / 1000,
+      f,
+      display,
+    );
+  }
 }
 function enter(key) {
   if (key === "grid") {
@@ -519,6 +567,7 @@ function install(data, label, start) {
   index = start;
   sample = start;
   display = presentation(data.meta);
+  display.particles = $("particles").getAttribute("aria-pressed") === "true";
   $("powerUnit").textContent = display.unit;
   $("gapLabel").textContent = data.meta ? "方向缺口" : "正欠交";
   $("gapNote").textContent = data.meta
@@ -593,6 +642,12 @@ $("csv").onclick = () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+$("particles").onclick = () => {
+  display.particles = !display.particles;
+  $("particles").setAttribute("aria-pressed", String(display.particles));
+  update();
+};
 $("reset").click();
 route();
 window.addEventListener("resize", () => {
@@ -601,11 +656,14 @@ window.addEventListener("resize", () => {
 });
 let last = 0;
 function animate(t) {
-  if (!inside && t - last > 50) {
-    draw(canvas, selected, enter, t / 1000, frames[index].sites, display);
+  if (!inside && !reduced.matches && t - last > 50) {
+    draw(canvas, selected, enter, t / 1000, frames[index], display);
     last = t;
   }
-  requestAnimationFrame(animate);
+  if (!reduced.matches) requestAnimationFrame(animate);
 }
-if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
-  requestAnimationFrame(animate);
+reduced.onchange = () => {
+  update();
+  if (!reduced.matches) requestAnimationFrame(animate);
+};
+if (!reduced.matches) requestAnimationFrame(animate);
