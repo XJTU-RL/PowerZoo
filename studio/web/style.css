@@ -1199,3 +1199,12 @@ body:has(aside:not([hidden])) #topoCard {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+.multiLink {
+  color: #08655e;
+  font: bold 13px system-ui;
+  padding: 8px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+nav { max-width: 96vw; overflow-x: auto; }
+nav button { white-space: nowrap; }

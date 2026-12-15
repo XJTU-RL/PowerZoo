@@ -1,0 +1,154 @@
+import { createView } from "./feeder-view.js";
+import { catalogs } from "./feeder-catalog.js";
+import { names } from "./scene.js";
+
+const $ = (id) => document.getElementById(id);
+const unit = (v, s, n = 2) =>
+  Number.isFinite(v) ? Number(v.toFixed(n)).toFixed(n) + " " + s : "缺测";
+const pct = (v) => (Number.isFinite(v) ? unit(v * 100, "%") : "缺测");
+const label = (k) => (k === "Generator" ? "占位机组" : (names[k] ?? k));
+function measurements(id, d, network, actual) {
+  const key = id.toLowerCase();
+  const load = actual?.thermal_coverage?.loading_pu;
+  if (d.kind === "Bus") {
+    const phases = network === "IEEE37" ? ["AB", "BC", "CA"] : ["A", "B", "C"];
+    const bus = key.slice(4);
+    return (
+      phases
+        .map((ph, i) => [ph, actual?.voltage?.[bus + "." + (i + 1)]])
+        .filter(([, v]) => Number.isFinite(v))
+        .map(([ph, v]) => ph + " " + unit(v, "pu", 4))
+        .join(" · ") || "母线电压缺测"
+    );
+  }
+  if (d.kind === "Line") return "负载率 " + pct(load?.[key]);
+  if (d.kind === "Transformer")
+    return (
+      Object.keys(load ?? {})
+        .filter((k) => k.startsWith(key + ":"))
+        .map((k) => "绕组 " + k.split(":")[1] + " " + pct(load[k]))
+        .join(" · ") || "绕组负载率缺测"
+    );
+  if (d.kind === "Storage") {
+    // case_a.json 与 heterogeneous_feeders.py 按设备编号从 1 起依次记录。
+    const index = Number(key.match(/(?:batt|lfc)(\d+)$/)?.[1]) - 1;
+    return (
+      "储能智能体 · 实发 " +
+      unit(actual?.battery_kw?.[index], "kW") +
+      " · 末端 SOC " +
+      pct(actual?.soc_after?.[index])
+    );
+  }
+  if (d.kind === "PVSystem")
+    return "光伏智能体 · 含基态实发 " + unit(actual?.pv_kw, "kW");
+  return "轨迹未提供此设备的独立量测";
+}
+export function feederPanel() {
+  let network, devices, chosen, actual;
+  const view = createView($("feeder"), (id) => pick(id, false));
+  function detail() {
+    const d = devices[chosen];
+    if (!d) return;
+    const title = document.createElement("b");
+    title.textContent = label(d.kind) + " · " + chosen;
+    const terminals = document.createElement("p");
+    terminals.textContent =
+      d.kind === "Bus"
+        ? "相邻元件 " +
+          Object.values(devices).filter((v) => v.parents?.includes(chosen))
+            .length
+        : "接入 " + (d.buses ?? d.parents ?? []).join(" → ");
+    const reading = document.createElement("p");
+    reading.textContent = actual
+      ? measurements(chosen, d, network, actual)
+      : "静态接线示意 · 无设备级量测";
+    $("detail").replaceChildren(title, terminals, reading);
+  }
+  function pick(id, focus) {
+    if (!devices[id]) return;
+    chosen = id;
+    if (focus) view.focus(id);
+    detail();
+    for (const b of $("devices").children)
+      b.setAttribute("aria-pressed", String(b.dataset.key === id));
+  }
+  function list() {
+    const q = $("search").value.trim().toLowerCase();
+    $("devices").replaceChildren();
+    for (const [id, d] of Object.entries(devices)) {
+      if ($("kind").value && d.kind !== $("kind").value) continue;
+      const buses = (d.parents ?? []).join(" → ");
+      if (![id, label(d.kind), buses].join(" ").toLowerCase().includes(q))
+        continue;
+      const b = document.createElement("button");
+      b.dataset.key = id;
+      b.textContent = label(d.kind) + " · " + id;
+      if (buses) {
+        const span = document.createElement("span");
+        span.textContent = buses;
+        b.append(span);
+      }
+      b.onclick = () => pick(id, true);
+      b.setAttribute("aria-pressed", String(id === chosen));
+      $("devices").append(b);
+    }
+    if (!$("devices").childElementCount)
+      $("devices").textContent = "没有匹配的设备";
+  }
+  $("kind").onchange = list;
+  $("search").oninput = list;
+  $("minus").onclick = () => view.zoom(0.8);
+  $("plus").onclick = () => view.zoom(1.25);
+  $("fit").onclick = () => view.fit();
+  function open(name) {
+    network = name;
+    devices = catalogs[name];
+    $("network").textContent = name + " 沙盘";
+    const entries = Object.entries(devices);
+    const counts = {};
+    for (const [, d] of entries) counts[d.kind] = (counts[d.kind] ?? 0) + 1;
+    $("inventoryTitle").textContent =
+      name +
+      " · " +
+      counts.Bus +
+      " 母线 / " +
+      (entries.length - counts.Bus) +
+      " 元件";
+    $("kind").replaceChildren(
+      new Option("全部类型", ""),
+      ...Object.entries(counts).map(
+        ([kind, n]) => new Option(label(kind) + " " + n, kind),
+      ),
+    );
+    $("search").value = "";
+    $("shortcut").replaceChildren();
+    for (const kind of ["Storage", "PVSystem"]) {
+      const b = document.createElement("button");
+      b.textContent =
+        (kind === "Storage" ? "储能" : "光伏") +
+        "智能体 · " +
+        (counts[kind] ?? 0) +
+        " 台";
+      b.onclick = () => {
+        $("search").value = "";
+        $("kind").value = kind;
+        list();
+        const first = $("devices").firstElementChild;
+        if (first) first.click();
+      };
+      $("shortcut").append(b);
+    }
+    chosen =
+      entries.find(([, d]) => d.kind === "Storage")?.[0] ?? entries[0][0];
+    view.open(name, devices);
+    list();
+  }
+  return {
+    open,
+    close: () => view.close(),
+    update: (f) => {
+      actual = f.actual?.[network];
+      detail();
+    },
+  };
+}

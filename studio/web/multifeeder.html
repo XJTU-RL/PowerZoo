@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>多配网协同调频 · PowerZoo Studio</title>
+    <link rel="stylesheet" href="/multifeeder.css" />
+    <link rel="icon" href="/logo.svg" />
+  </head>
+  <body>
+    <header>
+      <img src="/logo.svg" width="32" alt="" /><strong>PowerZoo Studio</strong>
+      <h1>多配网协同调频</h1>
+      <a href="/">单网分析 ↗</a><button id="reset">合成演示</button
+      ><button id="load">导入轨迹</button
+      ><input type="file" hidden id="file" accept=".gz,.jsonl" />
+    </header>
+    <main>
+      <div class="bar">
+        <b id="source"></b><span id="error" role="alert"></span
+        ><span id="hint">点击配网岛进入站内沙盘 · 站间连线表示控制关系</span>
+      </div>
+      <section>
+        <div class="map">
+          <canvas
+            aria-label="IEEE9 主网与三个配网，亦可使用站点按钮选择"
+          ></canvas>
+        </div>
+        <div id="inside" hidden>
+          <canvas
+            id="feeder"
+            aria-label="站内设备沙盘，拖动平移，滚轮缩放"
+          ></canvas>
+          <div class="camera">
+            <button id="back">← 返回三站</button>
+            <b id="network"></b>
+            <button id="minus" aria-label="缩小">−</button>
+            <button id="plus" aria-label="放大">＋</button>
+            <button id="fit">全景</button>
+          </div>
+        </div>
+        <aside>
+          <nav aria-label="选择控制范围"></nav>
+          <div id="inventory" hidden>
+            <h2 id="inventoryTitle"></h2>
+            <div id="shortcut"></div>
+            <div id="detail" aria-live="polite"></div>
+            <div class="filter">
+              <select id="kind" aria-label="设备类型"></select
+              ><input
+                id="search"
+                type="search"
+                placeholder="搜索编号或母线"
+                aria-label="搜索设备"
+              />
+            </div>
+            <div id="devices"></div>
+          </div>
+          <div id="summary">
+            <h2 id="role"></h2>
+            <p id="description"></p>
+            <div id="agents"></div>
+            <h3>三站功率对照 <small>kW</small></h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>配网</th>
+                  <th>请求</th>
+                  <th>PCC 实交</th>
+                  <th>正欠交</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+            <p>
+              正欠交按站取请求减实交的正部。PCC
+              实交包含网损等影响，与设备出力之和可能不同。
+            </p>
+          </div>
+        </aside>
+      </section>
+      <article>
+        <div class="tools">
+          <button id="play">▶ 播放</button
+          ><button id="prev" aria-label="上一帧">‹</button><b id="stamp"></b
+          ><button id="next" aria-label="下一帧">›</button
+          ><input type="range" id="scrub" min="0" aria-label="时间帧" /><button
+            id="csv"
+          >
+            导出 CSV
+          </button>
+        </div>
+        <div class="plots">
+          <div>
+            <h3 id="power"></h3>
+            <svg id="kw"></svg>
+          </div>
+          <div>
+            <h3 id="frequency"></h3>
+            <svg id="hz"></svg>
+          </div>
+        </div>
+      </article>
+    </main>
+    <script type="module" src="/multifeeder.js"></script>
+  </body>
+</html>
