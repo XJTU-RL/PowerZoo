@@ -1,7 +1,9 @@
 // 配置仅引用用户重新选择的本地文件，不请求路径、不缓存实验原件。
 import { fingerprint } from "./experiment-catalog.js";
 
-const schema = "powerzoo.studio.layout.v1";
+const schema = "powerzoo.studio.layout.v1",
+  withFiles = "powerzoo.studio.layout.v2";
+const kinds = ["decisions", "feeder"];
 function check(valid) {
   if (!valid) throw Error("对比配置格式或屏号无效");
 }
@@ -12,12 +14,13 @@ function fileLabel(ref) {
       !/[\\/]/.test(ref.name) &&
       Number.isSafeInteger(ref.size) &&
       ref.size > 0 &&
+      typeof ref.sha256 === "string" &&
       /^[a-f0-9]{64}$/.test(ref.sha256),
   );
 }
 function validate(doc) {
   check(
-    doc?.schema === schema &&
+    [schema, withFiles].includes(doc?.schema) &&
       Array.isArray(doc.runs) &&
       doc.runs.length >= 1 &&
       doc.runs.length <= 4,
@@ -31,6 +34,9 @@ function validate(doc) {
         !slots.has(run.slot),
     );
     slots.add(run.slot);
+    if (doc.schema === withFiles) {
+      for (const key of kinds) if (run[key] !== null) fileLabel(run[key]);
+    } else check(kinds.every((k) => !Object.hasOwn(run, k)));
     fileLabel(run.trace);
     if (run.frequency !== null) fileLabel(run.frequency);
   }
@@ -62,9 +68,26 @@ export async function packLayout(runs, { sample, pair, decision, view }) {
     if (!file) throw Error("请先载入本地实验轨迹");
     return { name: file.name, size: file.size, sha256: await digest(file) };
   }
-  const doc = { schema, sample, pair, decision, view, runs: [] };
-  for (const { slot, trace, frequency } of runs) {
+  const version = runs.some((run) => kinds.some((k) => run[k]))
+    ? withFiles
+    : schema;
+  const doc = { schema: version, sample, pair, decision, view, runs: [] };
+  for (const run of runs) {
+    const { slot, trace, frequency } = run;
+    const refs = {};
+    if (version === withFiles)
+      for (const k of kinds) {
+        const file = run[k];
+        if (
+          file &&
+          !/\.json$/i.test(file.name) &&
+          file.type !== "application/json"
+        )
+          throw Error("请将附件保存为 .json 后重新载入");
+        refs[k] = file ? await describe(file) : null;
+      }
     doc.runs.push({
+      ...refs,
       slot,
       trace: await describe(trace),
       frequency: frequency ? await describe(frequency) : null,
@@ -74,7 +97,7 @@ export async function packLayout(runs, { sample, pair, decision, view }) {
   return doc;
 }
 
-export async function resolveLayout(doc, { rows, inputs }) {
+export async function resolveLayout(doc, { rows, inputs, attachments = [] }) {
   validate(doc);
   const digest = digests();
   async function find(ref, files, slot) {
@@ -108,7 +131,10 @@ export async function resolveLayout(doc, { rows, inputs }) {
         frequency.sha256 !== expected.toLowerCase())
     )
       throw Error(file.name + " 与实验目录清单不符");
-    runs.push({ slot, file, csv });
+    const matched = {};
+    for (const key of kinds)
+      if (run[key]) matched[key] = await find(run[key], attachments, slot);
+    runs.push({ slot, file, csv, ...matched });
   }
   return runs.sort((a, b) => a.slot - b.slot);
 }
@@ -116,7 +142,7 @@ export async function resolveLayout(doc, { rows, inputs }) {
 export function layoutControls(root, save, restore) {
   root.innerHTML = `<div class="ec-tools"><button type="button">保存对比配置</button><button type="button">恢复对比配置</button>
   <input type="file" accept=".json" aria-label="对比配置" hidden>
-  <small>先添加原轨迹和频率文件，再恢复配置。只记录文件名、大小、指纹及对比位置。独立量测、天气与决策附件需重新导入。</small></div>
+  <small>先添加原轨迹、频率及配套决策和配网量测 JSON，再恢复配置。只保存文件引用和对比位置。天气与主网量测需另行导入。</small></div>
   <div role="status" class="layout-status"></div>`;
   const [write, read] = root.querySelectorAll("button"),
     input = root.querySelector("input"),
@@ -153,7 +179,17 @@ export function layoutControls(root, save, restore) {
         if (file.size > 64 * 1024) throw Error("配置超过 64 KiB");
         const doc = JSON.parse(await file.text());
         await restore(doc);
-        return "已恢复 " + doc.runs.length + " 屏，原件与配置指纹一致。";
+        const count = doc.runs.reduce(
+          (n, r) => n + kinds.filter((k) => r[k]).length,
+          0,
+        );
+        return (
+          "已恢复 " +
+          doc.runs.length +
+          " 屏" +
+          (count ? "及 " + count + " 份附件" : "") +
+          "，原件与配置指纹一致。"
+        );
       });
   };
 }

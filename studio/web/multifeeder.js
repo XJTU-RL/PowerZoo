@@ -4,12 +4,16 @@ import {
   resolveLayout,
 } from "./experiment-layout.js";
 import { isDeviceProtocol } from "./feeder-protocol.js";
-import { traceFiles } from "./feeder-flow.js";
+import { traceFiles, feederFile, bindFeederFile } from "./feeder-flow.js";
 import { createDecisionPair } from "./decision-pair.js";
 import { createMechanical } from "./mechanical.js";
 import { createCatalog, fingerprint } from "./experiment-catalog.js";
 import { createDiff, incompatibility } from "./experiment-diff.js";
-import { createDecisionView } from "./decision-view.js";
+import {
+  createDecisionView,
+  decisionFile,
+  bindDecisionFile,
+} from "./decision-view.js";
 import { comparisonBoard } from "./comparison-board.js";
 import { gridMap } from "./grid-map.js";
 import { readMatrix } from "./matrix.js";
@@ -1268,6 +1272,8 @@ function saveLayout() {
     slot: r.slot,
     trace: traceFiles.get(r.frames),
     frequency: inputFiles.get(r.frames),
+    decisions: decisionFile(r.frames),
+    feeder: feederFile(r.frames),
   }));
   return packLayout(runs, {
     sample,
@@ -1291,12 +1297,20 @@ async function restoreLayout(doc) {
   pause();
   const files = await resolveLayout(doc, catalog);
   const prepared = [];
-  for (const { slot, file, csv } of files) {
+  for (const { slot, file, csv, decisions, feeder } of files) {
     const data = await readExperiment(file, csv);
     if (csv && !data.meta?.matrix) throw Error("此轨迹不接受外部频率文件");
     for (const peer of prepared) {
       const reason = incompatibility(peer.data, data);
       if (reason) throw Error(reason);
+    }
+    try {
+      if (decisions) await bindDecisionFile(decisions, data, traceDigest);
+      if (feeder) await bindFeederFile(feeder, data);
+    } catch (err) {
+      throw Error(
+        String.fromCharCode(65 + slot) + " 屏附件校验失败 · " + err.message,
+      );
     }
     prepared.push({ data, slot, file, csv });
   }

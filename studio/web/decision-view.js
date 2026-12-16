@@ -340,6 +340,26 @@ function entries(root, rows) {
   }
 }
 
+const recordsByTrace = new WeakMap();
+export const decisionFile = (frames) => recordsByTrace.get(frames)?.file;
+export async function bindDecisionFile(
+  file,
+  frames,
+  traceDigest,
+  current = () => true,
+) {
+  check(file.size <= 16 * 1024 * 1024, "文件超过 16 MiB");
+  const raw = JSON.parse(await file.text());
+  if (!current()) return null;
+  const digest =
+    raw && Object.hasOwn(raw, "trace_sha256")
+      ? await traceDigest?.(frames)
+      : null;
+  if (!current()) return null;
+  const parsed = parseDecisions(raw, frames, digest);
+  recordsByTrace.set(frames, { file, parsed });
+  return parsed;
+}
 // 其他回放器可替换决策快照、派单索引和控制者映射，无须改动面板。
 export function createDecisionView(
   root,
@@ -369,6 +389,7 @@ export function createDecisionView(
   button(header, "导入决策记录", () => input.click());
   const clear = button(header, "清除记录", () => {
     revision++;
+    recordsByTrace.delete(frames);
     external = null;
     agent.replaceChildren();
     message.textContent = "";
@@ -465,6 +486,14 @@ export function createDecisionView(
     );
     showRecords();
   }
+  function populate(parsed) {
+    external = parsed;
+    agent.replaceChildren();
+    for (const id of parsed.agents.keys()) agent.add(new Option(id, id));
+    const id = controllerAt(frames[index], selected, unitId);
+    if (parsed.agents.has(id)) agent.value = id;
+    chooseAgent();
+  }
   agent.onchange = chooseAgent;
   input.onchange = async () => {
     const file = input.files[0];
@@ -472,22 +501,15 @@ export function createDecisionView(
     if (!file) return;
     const token = ++revision;
     try {
-      check(file.size <= 16 * 1024 * 1024, "文件超过 16 MiB");
-      const raw = JSON.parse(await file.text());
-      if (token !== revision) return;
-      const digest =
-        raw && Object.hasOwn(raw, "trace_sha256")
-          ? await traceDigest?.(frames)
-          : null;
-      if (token !== revision) return;
-      const parsed = parseDecisions(raw, frames, digest);
-      external = parsed;
-      agent.replaceChildren();
-      for (const id of parsed.agents.keys()) agent.add(new Option(id, id));
-      const id = controllerAt(frames[index], selected, unitId);
-      if (parsed.agents.has(id)) agent.value = id;
+      const parsed = await bindDecisionFile(
+        file,
+        frames,
+        traceDigest,
+        () => token === revision,
+      );
+      if (!parsed || token !== revision) return;
+      populate(parsed);
       message.textContent = "";
-      chooseAgent();
     } catch (err) {
       if (token === revision)
         message.textContent = "决策导入失败，保留原记录。" + err.message;
@@ -501,7 +523,8 @@ export function createDecisionView(
       id !== unitId ||
       controllerAt(data[i], key, id) !==
         controllerAt(frames?.[index], selected, unitId);
-    if (data !== frames) {
+    const changed = data !== frames;
+    if (changed) {
       frames = data;
       external = null;
       revision++;
@@ -534,6 +557,10 @@ export function createDecisionView(
       info.textContent = "当前轨迹未提供分层决策";
       note.textContent =
         "可导入同一实验的 powerzoo.decisions.v1 文件，按执行帧时间查看原始决策。";
+    }
+    if (changed && recordsByTrace.has(frames)) {
+      populate(recordsByTrace.get(frames).parsed);
+      return;
     }
     const linked = controllerAt(frames[i], key, id);
     if (selectionChanged && external?.agents.has(linked)) {

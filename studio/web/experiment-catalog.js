@@ -285,7 +285,8 @@ export function createCatalog(
     pageLabel = element(footer, "small"),
     next = element(footer, "button", "", "下一页");
   const rows = [],
-    inputs = [];
+    inputs = [],
+    attachments = [];
   let page = 0,
     generation = 0,
     scanning = false,
@@ -310,7 +311,7 @@ export function createCatalog(
     const pages = Math.ceil(results.length / size);
     page = Math.max(0, Math.min(page, pages - 1));
     list.replaceChildren();
-    note.textContent = `匹配 ${results.length} / ${rows.length} 条轨迹 · ${inputs.length} 份频率文件 · 跳过 ${skipped} 项`;
+    note.textContent = `匹配 ${results.length} / ${rows.length} 条轨迹 · ${inputs.length} 份频率文件 · ${attachments.length} 份 JSON 可供配置匹配 · ${skipped} 项未列为轨迹或频率`;
     footer.hidden = pages <= 1;
     prev.disabled = page === 0;
     next.disabled = page + 1 >= pages;
@@ -460,6 +461,11 @@ export function createCatalog(
       const lookup = await manifests(selection);
       for (const file of selection) {
         if (token !== generation) return;
+        if (
+          (/\.json$/i.test(file.name) || file.type === "application/json") &&
+          file.size <= limit
+        )
+          attachments.push(file);
         if (frequencyName.test(file.name) && file.size <= 1024 * 1024)
           inputs.push(file);
         else if (accept(file)) {
@@ -507,7 +513,7 @@ export function createCatalog(
   clear.onclick = () => {
     generation++;
     scanning = false;
-    rows.length = inputs.length = skipped = 0;
+    rows.length = inputs.length = attachments.length = skipped = 0;
     search.value = status.textContent = "";
     resetFilters();
   };
@@ -534,6 +540,7 @@ export function createCatalog(
     return {
       rows: rows.slice(),
       inputs: inputs.slice(),
+      attachments: attachments.slice(),
       current: () => token === generation,
     };
   };

@@ -14,6 +14,29 @@ const sources = {
 };
 const bindings = new WeakMap();
 export const traceFiles = new WeakMap();
+export const feederFile = (frames) => bindings.get(frames)?.file;
+export async function bindFeederFile(file, data, current = () => true) {
+  if (file.size > 64 * 1024 * 1024) throw Error("量测文件超过 64 MiB");
+  const doc = JSON.parse(await file.text());
+  const rows = parseFeederReadings(doc, data, catalogs);
+  const trace = traceFiles.get(data);
+  if (
+    doc.trace_sha256 &&
+    (!trace || (await fingerprint(trace)) !== doc.trace_sha256.toLowerCase())
+  )
+    throw Error("轨迹指纹不符");
+  if (!current()) return false;
+  bindings.set(data, {
+    file,
+    rows,
+    label:
+      sources[doc.source] +
+      " · " +
+      file.name +
+      (doc.trace_sha256 ? " · 指纹匹配" : " · 来源未核验"),
+  });
+  return true;
+}
 export function flowControls($, refresh) {
   let frames,
     revision = 0;
@@ -39,25 +62,8 @@ export function flowControls($, refresh) {
     input.value = "";
     if (!file || !data) return;
     try {
-      if (file.size > 64 * 1024 * 1024) throw Error("量测文件超过 64 MiB");
-      const doc = JSON.parse(await file.text());
-      const rows = parseFeederReadings(doc, data, catalogs);
-      const trace = traceFiles.get(data);
-      if (
-        doc.trace_sha256 &&
-        (!trace ||
-          (await fingerprint(trace)) !== doc.trace_sha256.toLowerCase())
-      )
-        throw Error("轨迹指纹不符");
-      if (ticket !== revision) return;
-      bindings.set(data, {
-        rows,
-        label:
-          sources[doc.source] +
-          " · " +
-          file.name +
-          (doc.trace_sha256 ? " · 指纹匹配" : " · 来源未核验"),
-      });
+      if (!(await bindFeederFile(file, data, () => ticket === revision)))
+        return;
       show();
       refresh();
     } catch (e) {
