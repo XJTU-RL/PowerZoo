@@ -1,4 +1,4 @@
-import { isDeviceProtocol } from "./feeder-protocol.js";
+import { feederProfile } from "./feeder-protocol.js";
 import { stations } from "./holds.js";
 
 const finite = Number.isFinite;
@@ -142,7 +142,7 @@ export function createMechanical(root) {
     previous = frames;
     slot = index;
     selection = selected;
-    root.hidden = !isDeviceProtocol(frames?.meta?.protocol);
+    root.hidden = !feederProfile(frames?.meta).mechanical;
     if (root.hidden) return;
     const sites = frames[index]?.sites;
     const snapshots = stations.map((_, i) =>

@@ -1,4 +1,8 @@
 // 色阶用于显示，物理电压告警和额定判断仍由原始量测决定。
+export function livePhases(r) {
+  return Object.entries(r.voltage ?? {})
+    .filter(([n, v]) => Number.isFinite(v) && ["低压", "高压", "正常"].includes(r.status?.[n]));
+}
 export const analyses = {
   loading: { name: "线路负载率" },
   voltage: {
@@ -9,8 +13,7 @@ export const analyses = {
     colors: ["#88319d", "#3357ac", "#067a72", "#ab640b", "#bb322e"],
     rank: (v) => Math.abs(v - 1),
     value: (r) =>
-      Object.entries(r.voltage)
-        .filter(([n, v]) => Number.isFinite(v) && ["低压", "高压", "正常"].includes(r.status[n]))
+      livePhases(r)
         .map(([, v]) => v)
         .sort((a, b) => Math.abs(b - 1) - Math.abs(a - 1))[0],
   },

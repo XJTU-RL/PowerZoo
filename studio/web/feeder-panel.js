@@ -1,4 +1,10 @@
-import { isDeviceProtocol, hasTerminal } from "./feeder-protocol.js";
+export { unitSample } from "./feeder-protocol.js";
+import {
+  feederProfile,
+  hasTerminal,
+  unitCatalog,
+  unitSample,
+} from "./feeder-protocol.js";
 import { flowControls, feederFlow } from "./feeder-flow.js";
 import { switchState } from "./mechanical.js";
 import { createUnitSeries, unitKey, preferenceLabel } from "./unit-series.js";
@@ -54,25 +60,6 @@ function measurements(id, d, network, actual) {
     return "光伏设备 · 含基态实发 " + unit(actual?.pv_kw, "kW");
   return "轨迹未提供此设备的独立量测";
 }
-// 同类馈线聚合单元只借用接线目录中的母线，绝不套用旧单机位置。
-function unitCatalog(base, units) {
-  if (!units) return base;
-  const catalog = Object.fromEntries(
-    Object.entries(base).filter(
-      ([, d]) => d.kind !== "Storage" && d.kind !== "PVSystem",
-    ),
-  );
-  for (const [id, u] of units) {
-    const parent = "Bus." + u.bus;
-    catalog[id] = {
-      kind: u.kind === "battery" ? "Storage" : "PVSystem",
-      parents: [parent],
-      unplaced: base[parent]?.kind !== "Bus",
-    };
-  }
-  return catalog;
-}
-
 export function hasFeederDevice(network, site, id) {
   if (!site || !Object.hasOwn(catalogs, network) || typeof id !== "string")
     return false;
@@ -80,25 +67,6 @@ export function hasFeederDevice(network, site, id) {
     ? new Map(site.devices.map((d) => ["Unit." + d.id, d]))
     : null;
   return Object.hasOwn(unitCatalog(catalogs[network], units), id);
-}
-
-// 合并视图以端口读回绘曲线，原始执行设定另存；两者不得互相补缺。
-export function unitSample(row, t, protocol) {
-  if (!row) return { t };
-  if (!hasTerminal(protocol)) return { ...row, t };
-  return {
-    ...row,
-    t,
-    set_p_mw: row.p_mw,
-    set_q_mvar: row.q_mvar,
-    p_mw: row.terminal_p_mw ?? null,
-    q_mvar: row.terminal_q_mvar ?? null,
-    controller: isDeviceProtocol(protocol)
-      ? "设备策略（未记录独立 ID）"
-      : row.agent_id === null
-        ? "规则执行"
-        : (row.agent_id ?? "控制者缺测"),
-  };
 }
 
 function unitReading(u, compact = false) {
@@ -142,13 +110,13 @@ export function feederPanel(
   let frames, frameIndex, series, seriesKey;
   let mechanical = new Map();
   function controller(id = chosen) {
-    if (isDeviceProtocol(frames?.meta?.protocol))
+    if (feederProfile(frames?.meta).mechanical)
       return mechanical.has(id) ? "机械控制" : "设备策略";
-    if (frames?.meta?.protocol === "r57") {
+    if (feederProfile(frames?.meta).agentPreference) {
       const u = units?.get(id);
       return preferenceLabel(u);
     }
-    if (frames?.meta?.source === "external-bus8") return network + " 站级策略";
+    if (feederProfile(frames?.meta).external) return network + " 站级策略";
     if (frames?.meta?.matrix) return network + " 固定执行器";
     return "未提供";
   }
@@ -193,7 +161,9 @@ export function feederPanel(
       bus,
       kind,
       protocol: frames.meta?.protocol,
-      controller: frames.meta?.protocol === "r57" ? null : controller(),
+      controller: feederProfile(frames.meta).agentPreference
+        ? null
+        : controller(),
       timeUnit: "s",
       samples,
       source: frames[0].synthetic ? "synthetic" : "simulation",
@@ -349,7 +319,7 @@ export function feederPanel(
     return {
       controller: (id) => {
         const u = units?.get(id);
-        if (frames.meta?.protocol === "r57" && u?.agent_id)
+        if (feederProfile(frames.meta).agentPreference && u?.agent_id)
           return (
             (u.active === true
               ? "可选 "
@@ -412,7 +382,7 @@ export function feederPanel(
         (u.kind === "pv" ? "光伏" : "储能") + "聚合单元 · " + u.id;
       terminals.textContent =
         "接入母线 " + u.bus + (d.unplaced ? " · 目录缺少此母线，未定位" : "");
-      if (frames?.meta?.protocol === "r57")
+      if (feederProfile(frames?.meta).agentPreference)
         terminals.textContent += " · " + controller();
       reading.textContent = unitReading(u);
     } else if (mechanical.has(chosen)) {
@@ -503,7 +473,7 @@ export function feederPanel(
   function configure(name, site) {
     devices = unitCatalog(catalogs[name], units);
     mechanical = new Map();
-    if (isDeviceProtocol(frames.meta?.protocol)) {
+    if (feederProfile(frames.meta).mechanical) {
       const keys = Object.keys(devices);
       const register = (kind, prefix, names) => {
         let marker = false;

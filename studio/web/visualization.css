@@ -1,0 +1,146 @@
+.viewing-experiment > header,
+.viewing-experiment > main > :not(#researchMap) {
+  display: none !important;
+}
+#researchMap {
+  color: #143950;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  padding-top: 16px;
+}
+#researchMap [role="alert"] {
+  color: #982d35;
+}
+#researchMap [role="alert"]:empty {
+  display: none;
+}
+.viz-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  background: #fff;
+  padding: 10px 14px;
+  border-radius: 14px;
+  margin-bottom: 8px;
+}
+.viz-tools strong {
+  font-size: 17px;
+}
+.viz-tools label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.viz-tools select {
+  min-width: 0;
+  max-width: 240px;
+  border-radius: 9px;
+  padding: 7px 10px;
+  border: 1px solid #c8dae2;
+  color: #17405b;
+  background: #fff;
+}
+.viz-tools button[data-k="load"],
+.viz-time button[data-k="play"] {
+  background: #086e68;
+  color: #fff;
+}
+.viz-tools [data-k="seek"] {
+  flex: 1;
+  min-width: 120px;
+  accent-color: #08796d;
+}
+.viz-maps {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.viz-maps.dual {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.viz-pane {
+  background: white;
+  border-radius: 18px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.viz-pane .viewport {
+  flex-grow: 0;
+  background: #d8ecf3;
+}
+.viz-pane canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+.viz-pane .flow-hud {
+  max-height: 115px;
+  overflow: hidden;
+}
+.viz-label,
+.viz-weather {
+  padding: 10px 15px;
+  background: #d4f4eb;
+  color: #105751;
+  font-size: 15px;
+  font-weight: 650;
+}
+.viz-pane + .viz-pane .viz-label {
+  background: #daeafe;
+  color: #1f4f8e;
+}
+.viz-weather {
+  font-size: 13px;
+  background: #f0f7fd;
+  color: #225774;
+}
+.viz-pane dl {
+  display: grid;
+  grid-template-columns: minmax(100px, auto) minmax(0, 1fr);
+  font-variant-numeric: tabular-nums;
+  gap: 1px 12px;
+  margin: 8px 16px;
+  font-size: 13px;
+}
+.viz-pane dd,
+.viz-pane dt {
+  margin: 0;
+  border-bottom: 1px solid #e9eff1;
+  padding: 6px 0;
+}
+.viz-pane dt {
+  color: #506a7a;
+}
+.viz-pane dd {
+  font-weight: 550;
+  max-height: 120px;
+  overflow: auto;
+}
+@media (max-width: 900px) {
+  .viz-maps.dual {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .viz-tools {
+    gap: 6px;
+    padding: 8px;
+  }
+  .viz-tools label {
+    max-width: 100%;
+  }
+  .viz-tools select {
+    max-width: 65vw;
+  }
+  .viz-tools button {
+    font-size: 13px;
+  }
+  .viz-time [data-k="seek"] {
+    flex-basis: 100%;
+  }
+}

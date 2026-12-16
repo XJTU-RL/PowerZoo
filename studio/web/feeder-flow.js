@@ -37,6 +37,8 @@ export async function bindFeederFile(file, data, current = () => true) {
   });
   return true;
 }
+export const feederReadings = (frames, frame, network) =>
+  bindings.get(frames)?.rows.get(feederTime(frame))?.[network] ?? {};
 export function flowControls($, refresh) {
   let frames,
     revision = 0;
@@ -90,7 +92,7 @@ export function flowControls($, refresh) {
       show();
     }
     return {
-      rows: bindings.get(frames)?.rows.get(feederTime(frame))?.[network] ?? {},
+      rows: feederReadings(frames, frame, network),
       flow: $("flowLayer").getAttribute("aria-pressed") === "true",
       values: $("valueLayer").getAttribute("aria-pressed") === "true",
     };
@@ -216,54 +218,5 @@ export function feederFlow(devices, units, actual, stationOnly, side) {
   return { ...side, rows, extra, loading, branches };
 }
 
-export function direction(path, p, phase) {
-  if (!ok(p) || p === 0) return null;
-  const segments = path.slice(1).map(([x, y], i) => {
-    const [a, b] = path[i],
-      dx = x - a,
-      dy = y - b;
-    return { a, b, dx, dy, len: Math.hypot(dx, dy) };
-  });
-  const length = segments.reduce((sum, s) => sum + s.len, 0);
-  let remaining = length * (p > 0 ? phase : 1 - phase);
-  for (const { a, b, dx, dy, len } of segments) {
-    if (len && remaining <= len)
-      return [
-        a + (dx * remaining) / len,
-        b + (dy * remaining) / len,
-        Math.atan2(dy, dx) + (p < 0 ? Math.PI : 0),
-      ];
-    remaining -= len;
-  }
-  return null;
-}
-
-export function drawFlows(c, edges, screen, data) {
-  if (!data?.flow) return;
-  for (const { id, path, port = 0 } of edges) {
-    const row = data.rows.get(id),
-      p = row?.powers[port]?.[0];
-    if (!row || row.closed === false) continue;
-    const arrow = direction(
-      path.map(screen),
-      p,
-      0.27 + 0.46 * ((data.time * 1.2) % 1),
-    );
-    if (!arrow) continue;
-    c.save();
-    c.translate(arrow[0], arrow[1]);
-    c.rotate(arrow[2]);
-    c.beginPath();
-    c.moveTo(-6, -5);
-    c.lineTo(3, 0);
-    c.lineTo(-6, 5);
-    c.lineCap = "round";
-    c.lineWidth = 6;
-    c.strokeStyle = "#163958";
-    c.stroke();
-    c.lineWidth = 3;
-    c.strokeStyle = p > 0 ? "#ffcf53" : "#76ffdf";
-    c.stroke();
-    c.restore();
-  }
-}
+// 保留旧版引入路径。
+export { direction, drawFlows } from "./map-layers.js";

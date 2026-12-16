@@ -1,4 +1,4 @@
-import { isDeviceProtocol } from "./feeder-protocol.js";
+import { feederProfile, preferenceAt } from "./feeder-protocol.js";
 import { stations, controllers } from "./holds.js";
 import {
   policyName,
@@ -167,7 +167,7 @@ export function decisionSnapshot(frames, index, selected, unitId) {
     };
   }
   const unit = site?.devices?.find((u) => u.id === unitId);
-  if (isDeviceProtocol(meta.protocol)) {
+  if (feederProfile(meta).windowed) {
     const sum = (key) =>
       sites.every((s) => finite(s.raw[key]))
         ? sites.reduce((sum, s) => sum + s.raw[key], 0)
@@ -193,10 +193,7 @@ export function decisionSnapshot(frames, index, selected, unitId) {
           ["下拍增量下界", measure(sum("lower_mw"), "MW")],
           ["下拍增量上界", measure(sum("upper_mw"), "MW")],
         ];
-    execution.push([
-      "设备偏好",
-      f.device >= 30.6 ? "沿用 30.6 s 选择" : "选择前",
-    ]);
+    execution.push(["设备偏好", preferenceAt(meta, f.device)]);
     return {
       title: site ? stations[i] : "三站合计",
       policy: meta.policyLabel ?? meta.arm + " · " + meta.plan,
@@ -208,11 +205,7 @@ export function decisionSnapshot(frames, index, selected, unitId) {
             ["生效订单", mw(scope(sites, "request"))],
             [
               "上层偏好",
-              f.issued == null
-                ? "未派单"
-                : f.issued >= 30.6
-                  ? "沿用 30.6 s 选择"
-                  : "选择前",
+              f.issued == null ? "未派单" : preferenceAt(meta, f.issued),
             ],
           ],
         ],
@@ -231,26 +224,25 @@ export function decisionSnapshot(frames, index, selected, unitId) {
   const issued = finite(f.issued)
     ? frames[Math.round(f.issued / meta.hold_s)]?.decision
     : null;
-  const role =
-    meta.protocol === "r57"
-      ? meta.controller.lower
-      : meta.source === "external-bus8"
-        ? "站级分配"
-        : "固定执行器";
+  const role = feederProfile(meta).agentPreference
+    ? meta.controller.lower
+    : feederProfile(meta).external
+      ? "站级分配"
+      : "固定执行器";
   const upper = [
     ["系统请求", mw(f.systemRequest)],
     ["上报", mw(scope(sites, "offer"))],
     ["生效分配", mw(scope(sites, "request"))],
   ];
-  if (meta.protocol === "r57")
+  if (feederProfile(meta).agentPreference)
     upper.push(["分配潜变量 z", issued?.z == null ? "无" : show(issued.z)]);
-  else if (meta.source === "external-bus8")
+  else if (feederProfile(meta).external)
     upper.push(["订单转移", transferLabel(f)]);
   else upper.push(["出价掩码", show(issued?.bid)]);
   const lower = [];
   if (site?.raw.mode != null) lower.push(["本拍模式", modeName(site.raw.mode)]);
   if (unit) {
-    const terminal = meta.protocol === "r57";
+    const terminal = feederProfile(meta).terminal;
     lower.push(
       ["设备", stations[i] + " / " + unit.id],
       ["控制者", terminal ? preferenceLabel(unit) : role],
@@ -280,13 +272,13 @@ export function decisionSnapshot(frames, index, selected, unitId) {
       ["设备单元", String(devices.length)],
       ["指令超爬坡上限", limited + " / " + devices.length],
     );
-    if (meta.protocol === "r57") {
+    if (feederProfile(meta).agentPreference) {
       lower.push(["有功分配偏好", deviceTeam({ devices })]);
     }
   }
   const delivery = [];
   // 端口读回对应当前执行，不能解释为稍后到账的 PCC 交付。
-  if (unit && meta.protocol === "r57")
+  if (unit && feederProfile(meta).terminal)
     lower.push(
       ["设备端口 P", measure(unit.terminal_p_mw, "MW")],
       ["设备端口 Q", measure(unit.terminal_q_mvar, "Mvar")],
@@ -341,6 +333,8 @@ function entries(root, rows) {
 }
 
 const recordsByTrace = new WeakMap();
+export const agentRecord = (frames, index, id) =>
+  recordsByTrace.get(frames)?.parsed.agents.get(id)?.get(index);
 export const decisionFile = (frames) => recordsByTrace.get(frames)?.file;
 export async function bindDecisionFile(
   file,

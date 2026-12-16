@@ -1,15 +1,30 @@
+import { adaptMeteredRuns } from "./visualization-data.js";
+import { weatherAt } from "./zone-weather.js";
+import { visualization } from "./visualization.js";
+import { createPlaybackClock } from "./playback-clock.js";
+import {
+  feederProfile,
+  preferenceAt,
+  frequencyLabel,
+  protocolLabel,
+} from "./feeder-protocol.js";
 import {
   layoutControls,
   packLayout,
   resolveLayout,
 } from "./experiment-layout.js";
-import { isDeviceProtocol } from "./feeder-protocol.js";
-import { traceFiles, feederFile, bindFeederFile } from "./feeder-flow.js";
+import {
+  traceFiles,
+  feederFile,
+  bindFeederFile,
+  feederReadings,
+} from "./feeder-flow.js";
 import { createDecisionPair } from "./decision-pair.js";
 import { createMechanical } from "./mechanical.js";
 import { createCatalog, fingerprint } from "./experiment-catalog.js";
 import { createDiff, incompatibility } from "./experiment-diff.js";
 import {
+  agentRecord,
   createDecisionView,
   decisionFile,
   bindDecisionFile,
@@ -134,7 +149,7 @@ const keys = ["overview", "grid", "0", "1", "2"];
 let selected = "grid",
   frames,
   index,
-  timer,
+  playbackTimes,
   source,
   sample,
   display,
@@ -144,8 +159,10 @@ const fmt = (v, d = 2) =>
 
 // 源轨迹和导出 CSV 始终用 kW，只有屏幕读数按轨迹版本换算。
 function presentation(meta) {
+  const capabilities = feederProfile(meta);
   if (!meta)
     return {
+      capabilities,
       grid: "IEEE9",
       order: "请求",
       unit: "kW",
@@ -153,6 +170,20 @@ function presentation(meta) {
       shortfall: (s) => Math.max(0, s.request - s.delivered),
     };
   return {
+    capabilities,
+    deviceLevel: capabilities.terminal,
+    mode: capabilities.operatingBounds
+      ? (site) => "损耗 " + fmt(site.raw.loss_mw, 2) + " MW"
+      : capabilities.agentPreference
+        ? deviceTeam
+        : capabilities.transfer
+          ? (site) => modeName(site.raw.mode)
+          : null,
+    shiftLabel: capabilities.agentPreference
+      ? continuousLabel
+      : capabilities.transfer
+        ? transferLabel
+        : null,
     grid: meta.frequency_source === "coi" ? "三机等值" : "IEEE9",
     controller: meta.matrix
       ? policyName(meta.arm, meta.source, meta)
@@ -316,17 +347,9 @@ function timeline(meta) {
   if (!meta) return;
   const { start_s, stop_s } = meta.event;
   const times = [meta.start_s ?? 0, start_s, stop_s, meta.duration_s];
-  if (isDeviceProtocol(meta.protocol)) {
+  if (feederProfile(meta).windowed) {
     root.hidden = true;
-    $("origin").textContent =
-      (meta.protocol === "r510"
-        ? "R5.10 · 冻结互换 · " + meta.policyLabel
-        : "R5.9 · " + meta.arm + " · " + meta.plan) +
-      " · " +
-      meta.step_mw +
-      " MW · 工况 " +
-      meta.case +
-      " · external-bus8 无支援外部输入 · 执行 29.9–59.8 s，到账窗口 [30, 60) s";
+    $("origin").textContent = protocolLabel(meta);
     return;
   }
   ["稳态", "扰动", "恢复"].forEach((name, i) => {
@@ -340,20 +363,10 @@ function timeline(meta) {
     button.onclick = () => seekSample(sampleAt(times[i]));
     root.append(button);
   });
-  const labels = [
-    meta.source === "external-bus8"
-      ? (meta.protocol === "r57" ? "R5.7" : "R5.6") +
-        " · external-bus8 外部输入 · 无闭环频率"
-      : meta.matrix
-        ? "R5.5 · 固定输入诊断 · 无闭环频率"
-        : meta.frequency_source === "bus8"
-          ? "原生 Bus8"
-          : "三机等值 COI",
-    display.controller,
-  ];
-  if (meta.protocol === "r57")
+  const labels = [protocolLabel(meta), display.controller];
+  if (feederProfile(meta).agentPreference)
     labels.push("下层 " + meta.controller.lower, meta.arm);
-  else if (meta.source === "external-bus8") labels.push(meta.arm);
+  else if (feederProfile(meta).external) labels.push(meta.arm);
   else if (meta.matrix) labels.push(meta.arm, "底层执行器固定");
   if (Number.isInteger(meta.case)) labels.push("工况 " + meta.case);
   if (meta.electrical_step_s)
@@ -375,9 +388,7 @@ function stationOverlay(f, site) {
   const value = (kw) => (Number.isFinite(kw) ? power(kw) + " " + unit : "缺测");
 
   $("stationPower").textContent =
-    (frames.meta?.source === "external-bus8"
-      ? display.mode(site) + " · "
-      : "") +
+    (feederProfile(frames.meta).external ? display.mode(site) + " · " : "") +
     (display.deviceLevel && site.devices.some((d) => d.agent_id)
       ? "仅指有功分配偏好，设备仍可出力 · "
       : "") +
@@ -475,9 +486,9 @@ function sitePlots() {
       ramp.textContent = stationContext(i);
       flow.textContent =
         (frames.meta?.matrix
-          ? (display.r59 ? "本拍能力 " : "上报 ") +
+          ? (display.capabilities.operatingBounds ? "本拍能力 " : "上报 ") +
             power(site.offer) +
-            (frames.meta.source === "external-bus8"
+            (feederProfile(frames.meta).external
               ? " · " + display.mode(site)
               : " · 出价位 " + (site.bid ?? "缺测")) +
             " · "
@@ -613,16 +624,16 @@ function update() {
   $("role").textContent = grid
     ? model + " · " + (controller || "慢层调度")
     : stations[selected] + " · Bus " + [8, 6, 5][selected];
-  $("description").textContent = isDeviceProtocol(meta?.protocol)
+  $("description").textContent = feederProfile(meta).windowed
     ? meta.step_mw +
       " MW 扰动 · " +
       (meta.policyLabel ?? "方案 " + meta.plan) +
       "。设备指令和 OpenDSS 端口读回分列。能力为当前拍记录。"
-    : meta?.source === "external-bus8"
+    : feederProfile(meta).external
       ? meta.step_mw +
         " MW 扰动 · " +
         meta.arm +
-        (meta.protocol === "r57"
+        (feederProfile(meta).agentPreference
           ? "。下层 " +
             meta.controller.lower +
             " · 设备端口为 OpenDSS 仿真读回。"
@@ -642,7 +653,7 @@ function update() {
   const rows = meta?.matrix
     ? [
         ["备用容量", fmt(meta.contract_mw) + " MW"],
-        ["派单 / 执行周期", "0.2 s / 0.1 s"],
+        ["派单 / 执行周期", meta.dispatch_s + " s / " + meta.hold_s + " s"],
         [
           "执行对应系统请求",
           f.systemRequest == null ? "缺测" : power(f.systemRequest) + " MW",
@@ -702,16 +713,7 @@ function update() {
   const { request, delivered } = plots;
   $("power").innerHTML =
     `${grid ? "三站合计" : stations[selected]}　<i>${display.order} ${power(request[index])}</i>　<em>PCC 实交 ${power(delivered[index])}</em>${meta && !grid ? "　缺口 " + power(shortfall(s)) : ""} ${unit}`;
-  const location =
-    meta?.source === "external-bus8"
-      ? "external-bus8 · 无支援外部输入 · 非闭环"
-      : meta?.matrix
-        ? "无支援输入 · 非闭环"
-        : meta
-          ? meta.frequency_source === "bus8"
-            ? "原生 Bus8"
-            : "三机等值 · 惯量中心 COI"
-          : "主网采样频率";
+  const location = frequencyLabel(meta);
   $("frequency").textContent =
     location +
     " " +
@@ -731,9 +733,9 @@ function update() {
     }
     display.renderTransfer?.(f, selected);
     if (meta.matrix)
-      $("dispatch").textContent = isDeviceProtocol(meta.protocol)
+      $("dispatch").textContent = feederProfile(meta).windowed
         ? "按协议对齐订单、执行与到账。能力取本拍记录。" +
-          (f.device < 30.6 ? "策略选择前" : "30.6 s 选择的偏好持续生效。")
+          preferenceAt(meta, f.device, "策略选择前")
         : dispatchText(f, time);
     const stamp = (v) => (v == null ? "无" : fmt(v, 3) + " s");
     const label = meta.arm === "droop" ? "本地测频" : "派单";
@@ -867,7 +869,9 @@ function back() {
 $("back").onclick = back;
 $("gridBack").onclick = () => enter("overview");
 window.addEventListener("keydown", (e) => {
-  if ((inside || transmission) && e.key === "Escape") back();
+  if (e.key !== "Escape") return;
+  if (!$("researchMap").hidden) research.close();
+  else if (inside || transmission) back();
 });
 window.addEventListener("popstate", route);
 function select(key) {
@@ -889,10 +893,13 @@ names.forEach((name, i) => {
   button.onclick = () => enter(keys[i]);
   document.querySelector("#workspace nav").append(button);
 });
+const playbackClock = createPlaybackClock({
+  move,
+  onPlaying: (playing) =>
+    ($("play").textContent = playing ? "Ⅱ 暂停" : "▶ 播放"),
+});
 function pause() {
-  cancelAnimationFrame(timer);
-  timer = null;
-  $("play").textContent = "▶ 播放";
+  playbackClock.pause();
 }
 function move(i) {
   sample = Math.max(0, Math.min(+$("scrub").max, i));
@@ -910,26 +917,11 @@ function seek(i) {
   seekSample(frames.meta ? sampleAt(frames[i].t) : i);
 }
 function play() {
-  if (sample === +$("scrub").max) move(0);
-  const origin = sample,
-    start = performance.now();
-  const interval =
-    (1000 * (frames.meta?.measurement_s ?? 1)) / Number($("speed").value);
-  $("play").textContent = "Ⅱ 暂停";
-  function tick(now) {
-    const target = origin + Math.floor(Math.max(0, now - start) / interval);
-    if (target !== sample) move(target);
-    if (sample === +$("scrub").max) return pause();
-    timer = requestAnimationFrame(tick);
-  }
-  timer = requestAnimationFrame(tick);
+  playbackClock.play(playbackTimes, sample, Number($("speed").value));
 }
-$("play").onclick = () => (timer ? pause() : play());
+$("play").onclick = () => (playbackClock.playing ? pause() : play());
 $("speed").onchange = () => {
-  if (timer) {
-    pause();
-    play();
-  }
+  if (playbackClock.playing) play();
 };
 $("prev").onclick = () => seekSample(sample - 1);
 $("next").onclick = () => seekSample(sample + 1);
@@ -957,16 +949,6 @@ function makePeer(file, data, slot) {
     label,
     display: presentation(data.meta),
   };
-  peer.display.deviceLevel = data.meta?.protocol === "r57";
-  if (data.meta?.source === "external-bus8") {
-    peer.display.mode = peer.display.deviceLevel
-      ? deviceTeam
-      : (s) => modeName(s.raw.mode);
-    peer.display.shiftLabel = peer.display.deviceLevel
-      ? continuousLabel
-      : transferLabel;
-  }
-  if (isDeviceProtocol(data.meta?.protocol)) configure59(peer.display);
   return peer;
 }
 async function loadExperiment(file, slot = 0, frequency = null) {
@@ -995,17 +977,14 @@ async function loadExperiment(file, slot = 0, frequency = null) {
     refreshGrid();
   }
 }
-function configure59(style) {
-  style.r59 = true;
-  style.deviceLevel = true;
-  style.mode = (site) => "损耗 " + fmt(site.raw.loss_mw, 2) + " MW";
-  style.shiftLabel = null;
-}
 function install(data, label, start, filename = label) {
   revision++;
   pause();
   gridView.reset();
   frames = data;
+  playbackTimes = data.trace
+    ? data.trace.map(([t]) => t)
+    : data.map((f) => f.t);
   zones.reset(!!data[0].synthetic);
   source = label;
   index = start;
@@ -1025,23 +1004,12 @@ function install(data, label, start, filename = label) {
   $("csv").textContent = data.meta ? "导出 CSV（kW）" : "导出 CSV";
   $("matrixTools").hidden = !data.meta?.matrix;
   display.renderTransfer = transferPanel($("transfer"), data, seek);
-  display.deviceLevel = data.meta?.protocol === "r57";
-  display.mode = display.deviceLevel
-    ? deviceTeam
-    : display.renderTransfer
-      ? (site) => modeName(site.raw.mode)
-      : null;
-  $("unitCsv").hidden =
-    !display.deviceLevel && !isDeviceProtocol(data.meta?.protocol);
-  display.shiftLabel = display.deviceLevel
-    ? continuousLabel
-    : display.renderTransfer
-      ? transferLabel
-      : null;
-  if (isDeviceProtocol(data.meta?.protocol)) configure59(display);
-  $("reportHead").textContent = display.r59 ? "能力" : "上报";
+  $("unitCsv").hidden = !display.deviceLevel;
+  $("reportHead").textContent = display.capabilities.operatingBounds
+    ? "能力"
+    : "上报";
   $("inputStatus").textContent =
-    (display.r59 || display.renderTransfer ? "external-bus8 · " : "") +
+    (display.capabilities.external ? data.meta.source + " · " : "") +
     "无支援输入缺测 · 未产生策略闭环频率";
   $("peak").hidden = $("statistics").hidden = !data.trace;
   setNadir(data);
@@ -1062,7 +1030,7 @@ function setNadir(data) {
     );
     const [time, hz] = data.trace[low];
     $("nadir").textContent =
-      (isDeviceProtocol(data.meta.protocol)
+      (feederProfile(data.meta.protocol).windowed
         ? "窗口输入"
         : data.meta.matrix
           ? "输入"
@@ -1092,10 +1060,10 @@ $("inputFile").onchange = async (e) => {
     data.trace = trace;
     inputFiles.set(data, file);
     $("inputStatus").textContent =
-      (display.r59 || display.renderTransfer ? "external-bus8 · " : "") +
+      (display.capabilities.external ? data.meta.source + " · " : "") +
       file.name +
       " · 无支援输入，仅供对照，来源未核验" +
-      (data.meta.protocol === "r510" ? " · 未核验输入指纹" : "");
+      (display.capabilities.frozenSwap ? " · 未核验输入指纹" : "");
     $("error").textContent = "";
     setNadir(data);
     plots = null;
@@ -1122,9 +1090,7 @@ $("file").onchange = async (e) => {
 };
 $("reset").onclick = () => install(demo(), "合成演示 · 未求解", 8);
 $("csv").onclick = () => {
-  const r59 = isDeviceProtocol(frames.meta?.protocol);
-  const metered = frames.meta?.protocol === "r57" || r59;
-  const r56 = !metered && frames.meta?.source === "external-bus8";
+  const { mechanical, terminal: metered, transfer } = display.capabilities;
   const rows = [
     (frames.meta?.matrix
       ? "source,execution_s,input_sample_s,no_support_input_hz,station,allocation_kw,pcc_delta_kw,"
@@ -1132,11 +1098,11 @@ $("csv").onclick = () => {
       (frames.meta
         ? "directional_gap_kw,battery_kw,pv_kw,pv_delta_kw,residual_kw,soc_after"
         : "positive_gap_kw,battery_kw,pv_kw") +
-      (r59
+      (mechanical
         ? ",issued_s,receive_s,system_request_kw,offer_kw,pcc_delta_mvar,q_used,input_source,policy,plan,loss_mw,tap_request,tap_ops,cap_request,cap_ops,rejected,raw_violation,vmin,vmax"
         : metered
           ? ",issued_s,receive_s,system_request_kw,offer_kw,pcc_delta_mvar,q_used,input_source,policy,contract_base_mw,order_delta_mw,battery_set_mw,pv_delta_set_mw"
-          : r56
+          : transfer
             ? ",issued_s,receive_s,system_request_kw,offer_kw,pcc_delta_mvar,q_used,input_source,policy,transfer_action,contract_base_mw,order_delta_mw,mode,battery_target_mw,pv_target_mw"
             : frames.meta?.matrix
               ? ",issued_s,receive_s,system_request_kw,offer_kw,bid_bit,pcc_delta_mvar,q_used"
@@ -1168,10 +1134,10 @@ $("csv").onclick = () => {
                 f.receive,
                 f.systemRequest,
                 s.offer,
-                ...(r56 || metered ? [] : [s.bid]),
+                ...(transfer || metered ? [] : [s.bid]),
                 s.raw.delivered_mvar,
                 s.raw.q_used,
-                ...(r59
+                ...(mechanical
                   ? [
                       frames.meta.source,
                       frames.meta.arm,
@@ -1195,7 +1161,7 @@ $("csv").onclick = () => {
                         s.raw.battery_mw,
                         s.raw.pv_delta_mw,
                       ]
-                    : r56
+                    : transfer
                       ? [
                           frames.meta.source,
                           frames.meta.arm,
@@ -1233,7 +1199,7 @@ $("unitCsv").onclick = () => {
     "ramp_mw_s",
     "ramp_limited",
   ];
-  if (display.r59)
+  if (display.capabilities.operatingBounds)
     fields.push("target_mvar", "cap_mw", "next_lower_mw", "next_upper_mw");
   const phases = ["A", "B", "C", "AB", "BC", "CA"];
   const rows = [
@@ -1435,7 +1401,7 @@ window.addEventListener("resize", () => {
 });
 let last = 0;
 function animate(t) {
-  if (!inside && !reduced.matches && t - last > 50) {
+  if ($("researchMap").hidden && !inside && !reduced.matches && t - last > 50) {
     if (transmission) gridView.paint(t / 1000);
     else draw(canvas, selected, enter, t / 1000, frames[index], display);
     board.animate(t / 1000);
@@ -1448,3 +1414,34 @@ reduced.onchange = () => {
   if (!reduced.matches) requestAnimationFrame(animate);
 };
 if (!reduced.matches) requestAnimationFrame(animate);
+
+let research;
+function showResearch(kind) {
+  research ??= visualization($("researchMap"), pause, {
+    available: () => feederProfile(frames.meta).terminal,
+    read: () => {
+      const pair = differences.selection();
+      const runs = pair
+        ? pair.map((slot) => board.runs.find((r) => r.slot === slot))
+        : board.runs;
+      return {
+        network: stations[selected],
+        device: inside ? panel.selection() : null,
+        index,
+        data: adaptMeteredRuns(runs, {
+          agentAt: agentRecord,
+          branchAt: feederReadings,
+          weatherAt: (timeline, name, t) =>
+            timeline === frames
+              ? zones.sampleAt(name, weatherElapsed(t, timeline[0].t))
+              : null,
+        }),
+      };
+    },
+  });
+  research.open(kind);
+}
+$("openResearch").onclick = () => showResearch();
+$("openAdapter").onclick = () => showResearch("file");
+const initialView = new URLSearchParams(location.search).get("view");
+if (["recording", "example"].includes(initialView)) showResearch(initialView);

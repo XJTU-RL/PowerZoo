@@ -90,9 +90,11 @@ def browser_check(work, viewer):
     if __package__:
         from .check_studio_feeder_map import check as feeder_check
         from .check_studio_paired_plot import check as plot_check
+        from .check_studio_visualization import check as visualization_check
     else:
         from check_studio_feeder_map import check as feeder_check
         from check_studio_paired_plot import check as plot_check
+        from check_studio_visualization import check as visualization_check
 
     command = [
         sys.executable,
@@ -153,6 +155,7 @@ def browser_check(work, viewer):
                 expect(page.locator("#layoutControls")).to_be_visible()
                 feeder_check(browser, base + "multifeeder", monitor=monitor)
                 plot_check(browser, base + "multifeeder", monitor=monitor)
+                visualization_check(browser, base + "multifeeder", monitor=monitor)
                 assert not errors, errors
                 print("VIEWER_CHROME_OK")
         finally:
@@ -264,6 +267,10 @@ for module in ("studio.adapters", "powerzoo.api", "powerzoo.core", "powerzoo.bac
 for route, filename in ASSETS.items():
     path = (WEB / filename).resolve()
     assert path.is_relative_to(root / "studio") and path.is_file() and path.stat().st_size, route
+from powerzoo.contracts.visualization import validate_visualization
+import json
+example = json.loads((WEB / ASSETS["/visualization.json"]).read_text(encoding="utf-8"))
+assert validate_visualization(example) is example
 print("VIEWER_ASSETS", len(ASSETS))
 assert connect("auto") is None
 with LocalServer(0, None, ()) as server:

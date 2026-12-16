@@ -104,8 +104,18 @@ export function createPairedPlot(root, seek, format) {
     width = svg.clientWidth;
     if (!data || width <= left + 32) return;
     row = data.rows[metric.selectedIndex];
+    const quantity =
+      row.unit === "pu"
+        ? "电压"
+        : row.unit === "%"
+          ? "比例"
+          : row.unit
+            ? "功率"
+            : "指标";
+    root.querySelector("strong").textContent = quantity + "时序";
     range.options[2].disabled = !row.peak?.delta;
-    if (range.value === "peak" && !row.peak?.delta) range.value = "event";
+    if (range.value === "peak" && !row.peak?.delta)
+      range.value = data.allOnly ? "all" : "event";
     start = range.value === "event" ? data.first : 0;
     end = range.value === "event" ? data.last : data.times.length - 1;
     if (range.value === "peak") {
@@ -126,7 +136,9 @@ export function createPairedPlot(root, seek, format) {
     const grid = (v, y) =>
       `<path d="M${left} ${y}h${w}" stroke="${v === 0 ? "#a2bac2" : "#dce7eb"}"/><text x="${left - 8}" y="${y + 4}" text-anchor="end">${axis(v)}</text>`;
     let markup =
-      '<text x="6" y="76">功率</text><text x="6" y="200" fill="#a23b64">差值</text>' +
+      '<text x="6" y="76">' +
+      quantity +
+      '</text><text x="6" y="200" fill="#a23b64">差值</text>' +
       grid(hi, 18) +
       grid(lo, 126) +
       grid(limit, 156) +
@@ -210,10 +222,14 @@ export function createPairedPlot(root, seek, format) {
       if (!data) return;
       const old = metric.value;
       metric.replaceChildren(
-        ...data.rows.map((r) => new Option(r.name + " · " + r.unit, r.key)),
+        ...data.rows.map(
+          (r) => new Option(r.unit ? r.name + " · " + r.unit : r.name, r.key),
+        ),
       );
       if (data.rows.some((r) => r.key === old)) metric.value = old;
-      range.options[1].disabled = data.first < 0;
+      range.options[1].hidden = !!data.allOnly;
+      range.options[1].disabled = data.first < 0 || !!data.allOnly;
+      if (data.allOnly && range.value === "event") range.value = "all";
       if (data.first < 0) range.value = "all";
       svg.setAttribute("aria-valuemin", data.times[0]);
       svg.setAttribute("aria-valuemax", data.times.at(-1));

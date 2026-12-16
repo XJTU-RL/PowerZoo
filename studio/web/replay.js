@@ -1,3 +1,4 @@
+import { createPlaybackClock } from "./playback-clock.js";
 // 只读双轨回放。时间轴只能选择已结算的区间，永远不发送手动控制。
 const $ = (id) => document.getElementById(id);
 const x = (i, n) => 2 + (220 * i) / Math.max(1, n - 1);
@@ -48,8 +49,14 @@ export function playback(data, display, select, exit) {
     : "检查点 " + meta.checkpoint_label + " · " + meta.split;
   $("source").title = "参数 SHA-256 " + meta.parameter_digest + " / 场景 " + meta.scenario_sha256;
 
-  let i = 0,
-    timer = null;
+  let i = 0;
+  // 单网压缩回放沿用每个结算区间 1.6 秒的展示节奏。
+  const times = candidate.map((_, j) => j * 1.6);
+  const clock = createPlaybackClock({
+    move: (j) => render(j, j !== 0),
+    onPlaying: (playing) => ($("play").textContent = playing ? "暂停" : "播放"),
+  });
+  const pause = clock.pause;
   $("seek").max = n;
   $("arm").value = "candidate";
   const actions = $("actions");
@@ -75,11 +82,6 @@ export function playback(data, display, select, exit) {
       batteries.length ? energy.toFixed(1) : "—",
     ];
   };
-  function pause() {
-    clearInterval(timer);
-    timer = null;
-    $("play").textContent = "播放";
-  }
   function render(next, animate = false) {
     i = next;
     if (i === n - 1) pause();
@@ -135,10 +137,7 @@ export function playback(data, display, select, exit) {
     display(active[i], other[i], animate);
   }
   function play() {
-    pause();
-    if (i === n - 1) render(0);
-    $("play").textContent = "暂停";
-    timer = setInterval(() => render(i + 1, true), 1600 / parseFloat($("playSpeed").value));
+    clock.play(times, i, parseFloat($("playSpeed").value));
   }
   $("back").onclick = () => {
     pause();
@@ -148,9 +147,9 @@ export function playback(data, display, select, exit) {
     pause();
     render(i + 1, true);
   };
-  $("play").onclick = () => (timer ? pause() : play());
+  $("play").onclick = () => (clock.playing ? pause() : play());
   $("playSpeed").onchange = () => {
-    if (timer) play();
+    if (clock.playing) play();
   };
   $("arm").onchange = $("rival").onchange = $("restoreArm").onclick = () => render(i);
   $("score").classList.remove("original");

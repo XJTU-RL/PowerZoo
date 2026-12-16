@@ -1,4 +1,4 @@
-import { isDeviceProtocol, hasTerminal } from "./feeder-protocol.js";
+import { feederProfile, hasTerminal } from "./feeder-protocol.js";
 // 统一视图只消费已换算为注入正方向的设备量测。键不依赖拓扑布局或列表顺序。
 export function preferenceLabel(row) {
   if (row?.agent_id === null) return "规则执行";
@@ -126,7 +126,7 @@ function chart(
 function terminalPanel(root, series, onSeek) {
   const box = node(root, "div", "us-terminal");
   const target = node(box, "div", "");
-  const bounds = isDeviceProtocol(series.protocol)
+  const bounds = feederProfile(series.protocol).operatingBounds
     ? node(box, "div", "us-limits")
     : null;
   const set = node(box, "div", "");
@@ -245,7 +245,7 @@ export function createUnitSeries(root, onSeek) {
           : chart(plots, series, "available_mw", "可用出力", "MW", 1, onSeek),
       ];
       if (terminal) curves.push(...terminal.curves(plots));
-      if (isDeviceProtocol(series.protocol))
+      if (feederProfile(series.protocol).operatingBounds)
         for (const [field, label] of [
           ["cap_mw", "1 秒增量目标上限"],
           ["next_lower_mw", "下拍增量下界"],
@@ -258,7 +258,7 @@ export function createUnitSeries(root, onSeek) {
         const row = samples[i];
         description.textContent =
           identity +
-          (series.protocol === "r57"
+          (feederProfile(series.protocol).agentPreference
             ? preferenceLabel(row)
             : (row?.controller ?? controller ?? "未提供"));
         terminal?.update(row);

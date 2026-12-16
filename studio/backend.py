@@ -11,6 +11,13 @@ from .contracts import PROTOCOL, load_recording, pair
 
 WEB = Path(__file__).with_name("web")
 ASSETS = {
+    "/visualization.json": "../examples/visualization.json",
+    "/map-layers.js": "map-layers.js",
+    "/playback-clock.js": "playback-clock.js",
+    "/visualization-data.js": "visualization-data.js",
+    "/visualization-contract.js": "visualization-contract.js",
+    "/visualization.js": "visualization.js",
+    "/visualization.css": "visualization.css",
     "/experiment-layout.js": "experiment-layout.js",
     "/feeder-protocol.js": "feeder-protocol.js",
     "/feeder-topology.js": "feeder-topology.js",

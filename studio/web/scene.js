@@ -1,6 +1,7 @@
+import { activePower, direction, flowArrow, nearest, pickBranch, voltageHalo } from "./map-layers.js";
 import { lightAt, illuminate } from "./lighting.js";
 import { automaticBuses } from "./topology.js";
-import { busAlert, measure, phases } from "./analysis.js";
+import { analyses, busAlert, measure, phases } from "./analysis.js";
 import { painter, landscape } from "./art.js";
 
 const distance = ([a, b], [x, y]) => Math.hypot(x - a, y - b);
@@ -278,18 +279,6 @@ function label(c, [x, y], text, bg, ink = "white", size = 13) {
   c.textBaseline = "middle";
   c.fillText(text, x, y + 0.4);
 }
-function nearest(p, a, b) {
-  const dx = b[0] - a[0],
-    dy = b[1] - a[1];
-  const t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy);
-  return distance(p, mix(a, b, Math.min(1, Math.max(0, t))));
-}
-function segment(path, t) {
-  const i = t < 0.5 ? 0 : 1;
-  const [a, b] = path.slice(i, i + 2);
-  return [...mix(a, b, t * 2 - i), Math.atan2(b[1] - a[1], b[0] - a[0])];
-}
-
 // 天气只改变布景与粒子，不触发物理解算。
 function atmosphere(c, clock, w, extent) {
   c.save();
@@ -370,6 +359,7 @@ export class Scene {
       names: true,
       reasons: true,
       flow: true,
+      heat: false,
       green: true,
       environment: true,
       phase: false,
@@ -495,15 +485,7 @@ export class Scene {
       (t) => t.half && Math.abs(t.at[0] - p[0]) < t.half && Math.abs(t.at[1] - p[1]) < t.height,
     );
     // 扩展的文字热区不得抢占支路的点选位置。
-    return (
-      this.wires
-        .map((w) => ({
-          id: w.id,
-          d: Math.min(nearest(p, w.path[0], w.path[1]), nearest(p, w.path[1], w.path[2])),
-        }))
-        .filter((w) => w.d < 12)
-        .sort((a, b) => a.d - b.d)[0]?.id ?? badge?.id
-    );
+    return pickBranch(p, this.wires, 12) ?? badge?.id;
   }
   gestures(hover, select) {
     const el = this.canvas,
@@ -746,6 +728,8 @@ export class Scene {
         this.targets.push({ id, at, unit, r: 18 * k, half, height: 11 * k });
       };
       if (d.kind === "Bus") {
+        if (this.layers.heat && row.voltage && row.status)
+          voltageHalo(c, x, y - 42, analyses.voltage.value(row), this.fit * this.zoom, true);
         const alarm = this.busAlerts.get(id);
         const explain = alarm && this.layers.reasons;
         const m = measure(this.metric, row);
@@ -927,48 +911,35 @@ export class Scene {
     }
     if (this.frame.weather) atmosphere(c, this.clock, this.frame.weather, this.extent);
     if (this.layers.flow)
-      for (const {
-        id,
-        path: [a, b],
-      } of this.leads) {
+      for (const { id, path } of this.leads) {
         if (this.badges.get(id)?.kind === "SVG") continue;
         if (!["Storage", "Generator", "PVSystem"].includes(this.model.devices[id].kind)) continue;
-        const p = this.frame.readings[id].powers?.[0]?.[0];
+        const p = activePower(this.frame.readings[id]);
         if (!(Math.abs(p) > 0.01)) continue;
         const t = (this.clock * (0.4 + Math.min(1, Math.abs(p) / 400))) % 1;
-        const [x, y] = mix(a, b, p > 0 ? t : 1 - t);
+        const point = direction(path, p, t);
+        if (!point) continue;
+        const [x, y] = point;
         oval(x, y, 5, 5, "#137369");
         oval(x, y, 3, 3, "#fff7a1");
       }
     if (this.layers.flow && !this.impact)
       for (const { id, path, port } of this.wires) {
         const row = this.frame.readings[id],
-          kw = row.powers?.[port ?? 0][0];
+          kw = activePower(row, port);
         if (!row.closed || !(Math.abs(kw) > 0.01)) continue;
         const count = Math.max(1, Math.floor(distance(path[0], path[2]) / 68));
         const speed = 0.17 + 0.46 * Math.min(1, Math.sqrt(Math.abs(kw) / 2200));
         for (let i = 0; i < count; i++) {
-          let t = ((this.clock * speed + i) / count) % 1;
-          if (kw < 0) t = 1 - t;
-          const [x, y, a] = segment(path, 0.1 + 0.8 * t);
+          const t = ((this.clock * speed + i) / count) % 1;
           if (
             port == null &&
             this.model.devices[id].kind === "Transformer" &&
             Math.abs(t - 0.5) < 0.19
           )
             continue;
-          c.save();
-          c.translate(x, y);
-          c.rotate(a + (kw < 0 ? Math.PI : 0));
-          if (this.extent > 2 && this.zoom < 2) c.scale(1.55, 1.55);
-          const arrow = [
-            [-5, -4],
-            [3, 0],
-            [-5, 4],
-          ];
-          stroke(arrow, "#234c61", 5);
-          stroke(arrow, "#fffde3", 3.1);
-          c.restore();
+          const scale = this.extent > 2 && this.zoom < 2 ? 1.55 : 1;
+          flowArrow(c, path, kw, 0.1 + 0.8 * t, "#fffde3", scale);
         }
       }
     if (this.model.wind && this.frame.readings["Generator.wind"].enabled !== false) {

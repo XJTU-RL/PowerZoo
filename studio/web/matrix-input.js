@@ -1,10 +1,10 @@
-import { isDeviceProtocol } from "./feeder-protocol.js";
+import { feederProfile } from "./feeder-protocol.js";
 import { readInput59 } from "./matrix59.js";
 import { matrixOrder } from "./matrix.js";
 import { stations } from "./holds.js";
 // 无支援输入只供对照，绝不从执行功率反推闭环频率。
 export async function readInput(file, frames) {
-  if (isDeviceProtocol(frames.meta?.protocol)) return readInput59(file, frames);
+  if (feederProfile(frames.meta).windowed) return readInput59(file, frames);
   const {
     step_mw: step,
     nominal_hz,
@@ -49,8 +49,8 @@ export async function readInput(file, frames) {
 }
 
 export function policyName(policy, source, meta) {
-  if (isDeviceProtocol(meta?.protocol)) return meta.policyLabel ?? meta.arm;
-  if (meta?.protocol === "r57")
+  if (feederProfile(meta).windowed) return meta.policyLabel ?? meta.arm;
+  if (feederProfile(meta).agentPreference)
     return (
       {
         original: "原比例",
@@ -60,7 +60,7 @@ export function policyName(policy, source, meta) {
         cross: "跨层信用 PPO",
       }[meta.controller.upper] ?? "上层分配"
     );
-  if (source === "external-bus8") {
+  if (feederProfile({ source }).transfer) {
     const name = policy.split("-")[0];
     return (
       {
@@ -165,10 +165,8 @@ export function continuousLabel(frame) {
 }
 
 export function transferPanel(root, frames, seek) {
-  const r57 = frames.meta?.protocol === "r57";
-  root.hidden =
-    frames.meta?.source !== "external-bus8" ||
-    isDeviceProtocol(frames.meta?.protocol);
+  const { agentPreference, transfer } = feederProfile(frames.meta);
+  root.hidden = !(agentPreference || transfer);
   root.replaceChildren();
   if (root.hidden) return null;
   const title = document.createElement("div");
@@ -176,7 +174,7 @@ export function transferPanel(root, frames, seek) {
   const heading = document.createElement("strong");
   const jump = document.createElement("button");
   const caption = document.createElement("small");
-  caption.textContent = r57
+  caption.textContent = agentPreference
     ? "订单差额 = 分配 − 合同基准 · 读回为设备端口合计 · 单位 MW"
     : "订单差额 = 分配 − 合同基准 · 半量和全量均以可转量为准 · 单位 MW";
   title.append(heading, jump, caption);
@@ -222,8 +220,10 @@ export function transferPanel(root, frames, seek) {
         v < -1e-9 ? "#ac5317" : "#067568";
       label.textContent =
         v == null ? "未派单" : (v >= 0.00005 ? "+" : "") + mw(v);
-      mode.textContent = r57 ? deviceTeam(site) : modeName(site.raw.mode);
-      if (r57) {
+      mode.textContent = agentPreference
+        ? deviceTeam(site)
+        : modeName(site.raw.mode);
+      if (agentPreference) {
         const total = (kind) => {
           const rows = site.devices.filter((d) => d.kind === kind);
           return rows.length && rows.every((d) => Number.isFinite(d.target_mw))
@@ -267,7 +267,8 @@ export function transferPanel(root, frames, seek) {
   });
   return (frame, selected) => {
     heading.textContent =
-      "执行中 · " + (r57 ? continuousLabel(frame) : transferLabel(frame));
+      "执行中 · " +
+      (agentPreference ? continuousLabel(frame) : transferLabel(frame));
     renderers.forEach((render, i) => render(frame.sites[i], selected));
   };
 }

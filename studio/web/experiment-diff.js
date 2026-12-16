@@ -1,4 +1,4 @@
-import { isDeviceProtocol, hasTerminal } from "./feeder-protocol.js";
+import { feederProfile, hasTerminal } from "./feeder-protocol.js";
 import { stations } from "./holds.js";
 
 const valid = Number.isFinite;
@@ -167,7 +167,7 @@ export function powerChannels(frames, selected, unitId) {
     add(name + " 分配", (f) => mw(f.sites[j].request));
     add(name + " 储能", (f) => mw(f.sites[j].battery));
     add(name + " 光伏", (f) => mw(f.sites[j].pv));
-    if (isDeviceProtocol(frames.meta?.protocol))
+    if (feederProfile(frames.meta).operatingBounds)
       add(name + " 网损", (f) => f.sites[j].raw.loss_mw);
   });
   if (!grid) {
@@ -195,7 +195,7 @@ export function powerChannels(frames, selected, unitId) {
         measure("p_mw", "设定有功", "MW");
         measure("q_mvar", "设定无功", "Mvar");
       }
-      if (isDeviceProtocol(frames.meta?.protocol))
+      if (feederProfile(frames.meta).operatingBounds)
         measure("target_mvar", "无功指令", "Mvar");
     }
   }

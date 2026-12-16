@@ -256,6 +256,7 @@ export function zonePanel(update) {
       install(next, time);
       if (demo) load();
     },
+    sampleAt: (name, t) => weatherAt(data, name, manual ?? t),
     time: () => now,
     render(t, selected) {
       if (!data) {

@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="/mechanical.css" />
     <link rel="stylesheet" href="/decision-pair.css" />
     <link rel="stylesheet" href="/feeder-topology.css" />
+    <link rel="stylesheet" href="/visualization.css" />
     <link rel="icon" href="/logo.svg" />
   </head>
   <body>
@@ -20,6 +21,7 @@
       <img src="/logo.svg" width="32" alt="" /><strong>PowerZoo Studio</strong>
       <h1>多配网协同调频</h1>
       <a href="/">单网分析 ↗</a><button id="showCatalog">实验中心</button
+      ><button id="openResearch">通用实验回放</button
       ><button id="showDecisions">智能体决策 ↓</button
       ><button id="weatherJump">分区天气 ↓</button
       ><button id="reset">合成演示</button><button id="load">导入轨迹</button
@@ -28,6 +30,10 @@
     <main>
       <details id="catalog">
         <summary>实验目录与多算法对比</summary>
+        <div class="exp-catalog">
+          <button id="openAdapter">导入通用网络与量测</button>
+          <a href="/visualization.json" download>下载双网样例</a>
+        </div>
         <div id="catalogBody"></div>
         <div id="layoutControls" class="exp-catalog"></div>
       </details>
@@ -285,6 +291,7 @@
           <div id="zoneCards"></div>
         </div>
       </article>
+      <div id="researchMap" hidden></div>
     </main>
     <script type="module" src="/multifeeder.js"></script>
   </body>

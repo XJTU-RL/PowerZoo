@@ -6,6 +6,8 @@
 
 先读 [规格](SPEC.md) 和 [交接表](PROGRESS.md)。源码根目录下运行 `python -m studio --port 8767`，浏览器打开 http://127.0.0.1:8767/ 。手动模式需要 PowerZoo 的运行环境。`python -m envs.distribution_sandbox` 仍可用。
 
+[通用实验回放与协议](VISUALIZATION.md)支持自定义网络、设备量测、控制者追踪和双算法联动。调频实验的原有工作区见[实验中心](EXPERIMENTS.md)。
+
 ## 单独开发和分发
 
 ```powershell

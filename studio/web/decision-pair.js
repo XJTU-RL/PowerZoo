@@ -1,4 +1,4 @@
-import { isDeviceProtocol, hasTerminal } from "./feeder-protocol.js";
+import { feederProfile, hasTerminal, preferenceAt } from "./feeder-protocol.js";
 import { createPairedPlot } from "./paired-plot.js";
 import {
   csvCell,
@@ -27,9 +27,9 @@ function extract(frames, index, n, id) {
   if (!u) return null;
   const meta = frames.meta;
   let preference = "缺测";
-  if (meta?.protocol === "r57") preference = preferenceLabel(u);
-  else if (isDeviceProtocol(meta?.protocol))
-    preference = f.device >= 30.6 ? "沿用 30.6 s 选择" : "偏好选择前";
+  if (feederProfile(meta).agentPreference) preference = preferenceLabel(u);
+  else if (feederProfile(meta).windowed)
+    preference = preferenceAt(meta, f.device, "偏好选择前");
   else if (site.raw?.mode != null)
     preference = "站级 · " + modeName(site.raw.mode);
   else if (site.bid != null) preference = "站级出价位 " + site.bid;

@@ -424,7 +424,7 @@ export function draw(canvas, selected, select, time, frame, display) {
           c,
           x,
           y + 6,
-          display.r59
+          display.capabilities.operatingBounds
             ? "设备控制"
             : display.deviceLevel
               ? site.devices.some((d) => d.agent_id === undefined)

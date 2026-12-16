@@ -1,30 +1,9 @@
 import { createFeederTopology } from "./feeder-topology.js";
-import { drawFlows } from "./feeder-flow.js";
+import { drawFlows, voltageHalo, pickBranch } from "./map-layers.js";
 // 分站静态接线图。线路颜色表示负载率，选中时以蓝色突出。
 import { stationSky } from "./zone-art.js";
 import { layout } from "./scene.js";
 import { landscape, painter } from "./art.js";
-
-function voltageHalo(c, x, y, pu, scale) {
-  const deviation = Math.min(1, Math.abs(pu - 1) / 0.05);
-  const target = pu < 1 ? [34, 96, 239] : [228, 51, 30];
-  const rgb = [12, 170, 101]
-    .map((v, i) => Math.round(v + (target[i] - v) * deviation))
-    .join(",");
-  const r = Math.max(14, Math.min(36, scale * 54));
-  const glow = c.createRadialGradient(x, y, 0, x, y, r);
-  glow.addColorStop(0, "rgba(" + rgb + ",0.88)");
-  glow.addColorStop(1, "rgba(" + rgb + ",0)");
-  c.fillStyle = glow;
-  c.fillRect(x - r, y - r, r * 2, r * 2);
-  c.beginPath();
-  c.arc(x, y, 5, 0, Math.PI * 2);
-  c.fillStyle = "rgb(" + rgb + ")";
-  c.fill();
-  c.lineWidth = 1.5;
-  c.strokeStyle = "white";
-  c.stroke();
-}
 
 function backdrop({ extent, pos }) {
   const image = document.createElement("canvas");
@@ -38,16 +17,6 @@ function backdrop({ extent, pos }) {
     extent > 2,
   );
   return image;
-}
-
-function distance(x, y, [a, b], [u, v]) {
-  const dx = u - a,
-    dy = v - b;
-  const t = Math.max(
-    0,
-    Math.min(1, ((x - a) * dx + (y - b) * dy) / (dx * dx + dy * dy || 1)),
-  );
-  return Math.hypot(x - a - t * dx, y - b - t * dy);
 }
 
 function tag(c, x, y, text, color, maxWidth = Infinity) {
@@ -118,6 +87,13 @@ export function createView(canvas, onPick, onCamera = () => {}) {
   let telemetry,
     hover,
     originY = 0;
+  const events = new AbortController();
+  function listen(type, handler, options = {}) {
+    canvas.addEventListener(type, handler, {
+      ...options,
+      signal: events.signal,
+    });
+  }
   const viewport = canvas.parentElement;
   const hud = viewport.querySelector(".flow-hud");
   const topology = createFeederTopology(viewport, (id) => onPick(id, true), {
@@ -126,9 +102,9 @@ export function createView(canvas, onPick, onCamera = () => {}) {
       hover = id;
       paint();
     },
-    brief: (id) => telemetry?.detail(id) ?? "",
+    brief: (id) => telemetry?.detail?.(id) ?? "",
   });
-  canvas.addEventListener("pointerleave", () => topology.hover(null));
+  listen("pointerleave", () => topology.hover(null));
   const buttons = new Map();
   function clearMarkers() {
     for (const b of buttons.values()) b.remove();
@@ -140,7 +116,7 @@ export function createView(canvas, onPick, onCamera = () => {}) {
     b.type = "button";
     b.dataset.id = id;
     b.dataset.station = network;
-    b.dataset.bus = devices[id].parents[0].replace(/^Bus\./, "");
+    b.dataset.bus = (devices[id].parents?.[0] ?? id).replace(/^Bus\./, "");
     b.append(
       document.createElement("div"),
       document.createElement("div"),
@@ -172,18 +148,20 @@ export function createView(canvas, onPick, onCamera = () => {}) {
     const camera = viewport.querySelector(".camera");
     const top = Math.max(
       viewport.closest(".comparing") ? 64 : 8,
-      camera.offsetTop + camera.offsetHeight + 6,
+      camera ? camera.offsetTop + camera.offsetHeight + 6 : 0,
     );
     const topo = topology.place(top);
-    hud.style.top = top + "px";
-    hud.style.maxWidth = Math.max(90, topo.x - 16) + "px";
+    if (hud) {
+      hud.style.top = top + "px";
+      hud.style.maxWidth = Math.max(90, topo.x - 16) + "px";
+    }
     const reserved = [
       topo,
       {
-        x: hud.offsetLeft,
+        x: hud?.offsetLeft ?? 0,
         y: top,
-        width: hud.offsetWidth,
-        height: hud.offsetHeight,
+        width: hud?.offsetWidth ?? 0,
+        height: hud?.offsetHeight ?? 0,
       },
     ];
     const cols = markerCols(w);
@@ -203,7 +181,9 @@ export function createView(canvas, onPick, onCamera = () => {}) {
       ? Math.max(...reserved.map((r) => r.y + r.height)) + 3
       : top;
     const markerTop = docked ? mapTop + Math.ceil(w * 0.6) : top;
+    const weatherSpace = docked && telemetry?.weather ? 56 : 0;
     const needed =
+      weatherSpace +
       markerTop +
       stride * Math.ceil((buttons.size + (docked ? 0 : blocked)) / cols) +
       10;
@@ -252,12 +232,17 @@ export function createView(canvas, onPick, onCamera = () => {}) {
           : load >= 0.8
             ? "#d97809"
             : "#008372";
-      if (telemetry?.rows.get(id)?.closed === false) c.setLineDash([7, 7]);
-      stroke(path, active ? "#0062e8" : color, active ? 6 : 3);
-      c.setLineDash([]);
+      const open = telemetry?.rows.get(id)?.closed === false;
+      stroke(
+        path,
+        active ? "#0062e8" : color,
+        active ? 6 : 3,
+        open ? [7, 7] : [],
+      );
     }
     ids.forEach((id, i) => {
-      const d = devices[id];
+      const d = devices[id],
+        row = telemetry?.rows.get(id);
       if (d.kind === "Line") return;
       const [x, y] = pos[id];
       c.save();
@@ -269,11 +254,14 @@ export function createView(canvas, onPick, onCamera = () => {}) {
       shadow(0, 0, d.kind === "Bus" ? 12 : 36, 10);
       if (id === selected || id === hover) oval(0, 0, 42, 16, "#1577ff88");
       if (d.kind === "RegControl") tag(c, 0, 0, "调压", "#735a9c");
-      else if (d.kind === "Generator") tag(c, 0, 0, "占位机组", "#637282");
+      else if (d.kind === "Generator")
+        tag(c, 0, 0, row ? "机组" : "占位机组", "#637282");
+      else if (d.kind === "Capacitor" && typeof row?.state !== "boolean")
+        tag(c, 0, 0, "电容", "#644697");
       else
         device(
           { ...d, profile: d.profile || profiles[i % 4] },
-          { powers: [[telemetry?.rows.get(id)?.powers[0]?.[0] ?? NaN]] },
+          { powers: [[row?.powers?.[0]?.[0] ?? NaN]], state: row?.state },
           i,
         );
       c.restore();
@@ -302,7 +290,13 @@ export function createView(canvas, onPick, onCamera = () => {}) {
       }
       anchors.push({ id, x, y: y - Math.min(28, scale * 21) });
     }
-    const slots = markerSlots(anchors, w, h, markerTop, reserved);
+    const slots = markerSlots(
+      anchors,
+      w,
+      h - weatherSpace,
+      markerTop,
+      reserved,
+    );
     for (const r of reserved)
       markers.push({ ...r, x: r.x + r.width / 2, y: r.y + r.height / 2 });
     for (const [index, anchor] of anchors.entries()) {
@@ -311,7 +305,7 @@ export function createView(canvas, onPick, onCamera = () => {}) {
       button.hidden = !slot;
       if (!slot) continue;
       const { id, x, y, width, height, point } = slot;
-      const [text, color] = telemetry?.role(id) ??
+      const [text, color] = telemetry?.role?.(id) ??
         roles[devices[id].kind] ?? ["机械组", "#644697"];
       const active = id === selected;
       const ink = active ? "#135ac1" : color;
@@ -324,7 +318,14 @@ export function createView(canvas, onPick, onCamera = () => {}) {
       button.children[1].textContent =
         telemetry?.values === false ? "" : (info ?? "");
       button.children[1].hidden = !info || !telemetry?.values;
-      button.title = [text, info, context].filter(Boolean).join(" · ");
+      button.title = [
+        text,
+        info,
+        context,
+        devices[id].groupMarker && telemetry?.detail?.(id),
+      ]
+        .filter(Boolean)
+        .join(" · ");
       button.lastElementChild.textContent = context;
 
       button.setAttribute("aria-pressed", String(active));
@@ -368,7 +369,7 @@ export function createView(canvas, onPick, onCamera = () => {}) {
           id === selected
         )
           continue;
-        const pair = telemetry.rows.get(id)?.powers[port];
+        const pair = telemetry.rows.get(id)?.powers?.[port];
         const rate = telemetry.loading?.[id.toLowerCase()];
         const parts = [];
         if (Number.isFinite(pair?.[0])) parts.push(pair[0].toFixed(1) + " kW");
@@ -401,8 +402,10 @@ export function createView(canvas, onPick, onCamera = () => {}) {
     if (pos[selected] && !buttons.has(selected)) {
       const [x, y] = screen(pos[selected]);
       const point = devices[selected].kind === "Line" ? y - 32 * scale : y;
-      const text = telemetry
-        ? selected + " · " + telemetry.detail(selected).split(" · 端口 2")[0]
+      const text = telemetry?.detail
+        ? selected +
+          " · " +
+          (telemetry.detail(selected) ?? "").split(" · 端口 2")[0]
         : selected;
       c.font = "bold 13px system-ui,sans-serif";
       const half = Math.min(w / 2 - 2, c.measureText(text).width / 2 + 8);
@@ -466,19 +469,11 @@ export function createView(canvas, onPick, onCamera = () => {}) {
         hit = id;
       }
     }
-    if (hit) return hit;
-    for (const { id, path } of [...graph.wires, ...graph.leads]) {
-      for (let i = 1; i < path.length; i++) {
-        const d = distance(x, y, path[i - 1], path[i]);
-        if (d < best && d * scale <= 7) {
-          best = d;
-          hit = id;
-        }
-      }
-    }
-    return hit;
+    return (
+      hit ?? pickBranch([x, y], [...graph.wires, ...graph.leads], 7 / scale)
+    );
   }
-  canvas.addEventListener(
+  listen(
     "wheel",
     (e) => {
       e.preventDefault();
@@ -490,18 +485,18 @@ export function createView(canvas, onPick, onCamera = () => {}) {
     },
     { passive: false },
   );
-  canvas.addEventListener("pointerdown", (e) => {
+  listen("pointerdown", (e) => {
     if (!graph || e.button !== 0) return;
     canvas.setPointerCapture(e.pointerId);
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, cx, cy };
   });
-  canvas.addEventListener("pointermove", (e) => {
+  listen("pointermove", (e) => {
     if (!graph) return;
     if (!drag) {
       const hit = pick(e.offsetX, e.offsetY);
       canvas.style.cursor = hit ? "pointer" : "grab";
       topology.hover(hit);
-      canvas.title = hit ? hit + " · " + (telemetry?.detail(hit) ?? "") : "";
+      canvas.title = hit ? hit + " · " + (telemetry?.detail?.(hit) ?? "") : "";
       return;
     }
     if (drag.id !== e.pointerId) return;
@@ -515,8 +510,8 @@ export function createView(canvas, onPick, onCamera = () => {}) {
     paint();
     sendCamera();
   });
-  canvas.addEventListener("pointercancel", () => (drag = null));
-  canvas.addEventListener("pointerup", (e) => {
+  listen("pointercancel", () => (drag = null));
+  listen("pointerup", (e) => {
     if (drag?.id !== e.pointerId) return;
     const click = !drag.moved;
     drag = null;
@@ -531,15 +526,20 @@ export function createView(canvas, onPick, onCamera = () => {}) {
   const observer = new ResizeObserver(paint);
   observer.observe(canvas);
   return {
-    open(network, catalog) {
+    open(
+      network,
+      catalog,
+      layoutName = network.replace(/^IEEE(\d+)$/, "$1Bus"),
+    ) {
       clearMarkers();
+      markers = [];
       telemetry = null;
       devices = Object.fromEntries(
         Object.entries(catalog).filter(([, d]) => !d.unplaced),
       );
       selected = hover = drag = null;
       topology.open(network, devices);
-      graph = layout(devices, network.replace("IEEE", "") + "Bus");
+      graph = layout(devices, layoutName);
       terrain = backdrop(graph);
       ids = Object.keys(graph.pos).sort(
         (a, b) => graph.pos[a][1] - graph.pos[b][1],
@@ -550,8 +550,8 @@ export function createView(canvas, onPick, onCamera = () => {}) {
       fit();
     },
     update(data) {
-      telemetry = data;
-      topology.measure(data);
+      telemetry = { rows: new Map(), loading: {}, ...data };
+      topology.measure(telemetry);
       paint();
     },
     select(id) {
@@ -566,6 +566,7 @@ export function createView(canvas, onPick, onCamera = () => {}) {
       return { cx, cy, scale, home };
     },
     destroy() {
+      events.abort();
       topology.destroy();
       observer.disconnect();
       clearMarkers();

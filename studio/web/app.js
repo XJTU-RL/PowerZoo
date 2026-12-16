@@ -566,6 +566,7 @@ function layers() {
       names: "名称与运行状态",
       reasons: "异常母线 · 相别与原因",
       flow: "有功流向",
+      heat: "电压热图",
       green: "街区与景观",
       environment: "局地云影与光伏辐照",
       phase: "分相电压 · pu",
