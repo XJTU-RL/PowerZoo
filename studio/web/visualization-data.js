@@ -320,10 +320,9 @@ export function comparison(data, network, id, a, b) {
       (r) => (finite(r?.loading_pu) ? r.loading_pu * 100 : null),
     ],
   ];
-  const readings = (i) =>
-    runs[i].frames.map((f) => f.networks[network].readings[id]);
-  const x = readings(a),
-    y = readings(b);
+  const readings = runs.map((run) =>
+    run.frames.map((f) => f.networks[network].readings[id]),
+  );
   if (data.catalogs.get(network)[id].parents.length > 1) {
     fields.push(
       ["p2", "端口 2 流入 P", "kW", (r) => r?.powers?.[1]?.[0]],
@@ -331,7 +330,7 @@ export function comparison(data, network, id, a, b) {
     );
   }
   const phases = new Set();
-  for (const list of [x, y])
+  for (const list of readings)
     for (const r of list)
       for (const k of Object.keys(r?.voltage_pu ?? {})) phases.add(k);
   for (const phase of phases)
@@ -343,13 +342,27 @@ export function comparison(data, network, id, a, b) {
     ]);
   const weights = times.map(() => 1);
   const rows = [];
-  for (const [key, name, unit, read] of fields) {
-    const left = x.map(read),
-      values = y.map(read);
-    if (!left.some(finite) && !values.some(finite)) continue;
-    const { peak } = pairedStats(left, values, weights);
-    rows.push({ key, name, unit, left, values, peak });
+  function channel(key, name, unit, columns) {
+    if (!columns.some((values) => values.some(finite))) return;
+    const left = columns[a],
+      values = columns[b];
+    rows.push({
+      key,
+      name,
+      unit,
+      left,
+      values,
+      columns,
+      peak: pairedStats(left, values, weights).peak,
+    });
   }
+  for (const [key, name, unit, read] of fields)
+    channel(
+      key,
+      name,
+      unit,
+      readings.map((list) => list.map(read)),
+    );
   // 两侧控制者可能不同，保留各自文件中的记录，不用设备功率估算信用。
   for (const [key, name] of [
     ["reward", "奖励"],
@@ -363,17 +376,7 @@ export function comparison(data, network, id, a, b) {
           ? s.agents[agent][key]
           : null;
       });
-    const left = valuesFor(runs[a]),
-      values = valuesFor(runs[b]);
-    if (!left.some(finite) && !values.some(finite)) continue;
-    rows.push({
-      key,
-      name,
-      unit: "",
-      left,
-      values,
-      peak: pairedStats(left, values, weights).peak,
-    });
+    channel(key, name, "", runs.map(valuesFor));
   }
   return rows.length
     ? { times, first: 0, last: times.length - 1, rows, allOnly: true }

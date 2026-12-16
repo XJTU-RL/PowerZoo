@@ -1,3 +1,4 @@
+import { createRunSummary } from "./run-summary.js";
 import {
   adaptRecording,
   adaptVisualization,
@@ -140,7 +141,7 @@ export function visualization(root, pauseHost, host) {
  <div class="viz-tools viz-layers"></div>
  <div class="viz-maps"></div>
  <p>端口功率按流入元件为正。光储标签及曲线按向母线注入为正。奖励和信用沿用文件定义，不能单凭功率差推断贡献。</p>
- <div data-k="pair"></div><p data-k="unitTitle" hidden></p><div data-k="unit"></div>
+ <div data-k="pair"></div><div data-k="summary" hidden></div><p data-k="unitTitle" hidden></p><div data-k="unit"></div>
  </div>`;
   const el = (k) => root.querySelector('[data-k="' + k + '"]');
   const body = root.querySelector(".viz-body"),
@@ -183,6 +184,18 @@ export function visualization(root, pauseHost, host) {
     root.querySelector(".viz-layers").append(btn);
   }
   const paired = createPairedPlot(el("pair"), seek, fmt);
+  const summary = createRunSummary(el("summary"), (run, i, key) => {
+    clock.pause();
+    if (+b.value !== run) {
+      b.value = run;
+      mount();
+    }
+    paired.select(key, "all");
+    seek(i);
+  });
+  el("pair").addEventListener("change", () =>
+    summary.select(paired.selection()?.metric),
+  );
   const unit = createUnitSeries(el("unit"), seek);
   function render(i) {
     index = i;
@@ -201,6 +214,7 @@ export function visualization(root, pauseHost, host) {
       );
     unit(series, i);
     paired.paint(i);
+    summary.paint(i);
   }
   function seek(i) {
     clock.pause();
@@ -214,15 +228,24 @@ export function visualization(root, pauseHost, host) {
     el("unitTitle").hidden = !series;
     el("unitTitle").textContent = "单设备量测 · " + data.runs[+a.value].id;
     render(index);
-    paired.load(
-      data.runs.length > 1 ? comparison(data, n, id, +a.value, +b.value) : null,
+    const channels =
+      data.runs.length > 1 ? comparison(data, n, id, +a.value, +b.value) : null;
+    paired.load(channels, index);
+    summary.load(
+      channels,
+      data.runs,
+      n,
+      id,
+      +a.value,
+      +b.value,
       index,
+      paired.selection()?.metric,
     );
   }
   function camera(origin, state) {
     for (const { view } of panes) if (view !== origin) view.camera(state);
   }
-  function openNetwork() {
+  function openNetwork(preferred) {
     const catalog = data.catalogs.get(network.value);
     const ids = Object.keys(catalog);
     device.replaceChildren(...ids.map((id) => opt(id, id)));
@@ -233,7 +256,10 @@ export function visualization(root, pauseHost, host) {
         data.layoutName === "feeder" ? undefined : data.layoutName,
       );
     pick(
-      ids.find((id) => catalog[id].kind === "Storage") ??
+      (typeof preferred === "string" && Object.hasOwn(catalog, preferred)
+        ? preferred
+        : null) ??
+        ids.find((id) => catalog[id].kind === "Storage") ??
         ids.find((id) => catalog[id].kind === "PVSystem") ??
         ids[0],
     );
@@ -251,11 +277,9 @@ export function visualization(root, pauseHost, host) {
         : [data.runs[0]];
     maps.classList.toggle("dual", runs.length > 1);
     panes = runs.map((run) => makePane(maps, run, pick, camera));
-    const id = device.value;
-    openNetwork();
-    if (id && data.catalogs.get(network.value)[id]) pick(id);
+    openNetwork(device.value);
   }
-  function install(next) {
+  function install(next, pair) {
     clock.pause();
     data = next;
     index = 0;
@@ -272,7 +296,8 @@ export function visualization(root, pauseHost, host) {
     for (const select of [a, b])
       select.replaceChildren(...data.runs.map((r, i) => opt(r.id, i)));
     b.parentElement.hidden = data.runs.length === 1;
-    b.selectedIndex = Math.min(1, data.runs.length - 1);
+    a.selectedIndex = pair?.[0] ?? 0;
+    b.selectedIndex = pair?.[1] ?? Math.min(1, data.runs.length - 1);
     mount();
   }
   async function load(kind, source) {
@@ -345,7 +370,7 @@ export function visualization(root, pauseHost, host) {
     clock.pause();
     try {
       const snapshot = host.read();
-      install(snapshot.data);
+      install(snapshot.data, snapshot.pair);
       if (snapshot.network) {
         network.value = snapshot.network;
         openNetwork();

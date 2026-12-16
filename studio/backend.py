@@ -11,6 +11,7 @@ from .contracts import PROTOCOL, load_recording, pair
 
 WEB = Path(__file__).with_name("web")
 ASSETS = {
+    "/run-summary.js": "run-summary.js",
     "/visualization.json": "../examples/visualization.json",
     "/map-layers.js": "map-layers.js",
     "/playback-clock.js": "playback-clock.js",

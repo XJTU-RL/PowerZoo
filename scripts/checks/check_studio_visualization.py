@@ -1,5 +1,6 @@
 """用内置合成双网和单网录制验证通用回放，不依赖实验目录。"""
 
+import csv
 from threading import Thread
 
 from playwright.sync_api import expect, sync_playwright
@@ -31,8 +32,19 @@ def check(browser, url, *, monitor=None):
     expect(first.locator("dl")).to_contain_text("SOC 51.9722%")
     expect(first.locator(".viz-weather")).to_contain_text("云量 11%")
     expect(root.locator(".pp-legend")).to_contain_text("对照 − 基准 -5 kW")
+    summary = control("summary")
+    expect(summary.locator("tbody tr")).to_have_count(2)
+    expect(summary).to_contain_text("共同有效 3 / 3 帧")
+    with page.expect_download() as download:
+        summary.get_by_text("导出全部指标 CSV").click()
+    with download.value.path().open(encoding="utf-8-sig") as stream:
+        records = list(csv.DictReader(stream))
+    peer = next(r for r in records if r["metric"] == "p" and r["run"] == "B")
+    assert float(peer["peak_signed_delta"]) == -5
+    assert float(peer["peak_execution_s"]) == 1
     metric = root.get_by_label("曲线指标", exact=True)
     metric.select_option("credit")
+    expect(summary).to_contain_text("共同有效 2 / 3 帧")
     expect(root.locator(".pp-legend")).to_contain_text("基准 0")
     metric.select_option("p")
     control("network").select_option("East")
@@ -88,6 +100,11 @@ def check(browser, url, *, monitor=None):
     expect(control("network")).to_have_value("13Bus")
     expect(root.get_by_role("alert")).to_be_hidden()
     expect(control("device")).to_have_value("Storage.batt1")
+    expect(summary.locator("tbody tr")).to_have_count(3)
+    summary.locator("tbody tr").nth(2).get_by_role("button").click()
+    expect(control("comparison")).to_have_value("2")
+    expect(summary.locator(".rs-peer")).to_contain_text("IPPO")
+    control("seek").press("Home")
     expect(control("seek")).to_have_value("0")
     expect(panes).to_have_count(2)
     control("next").click()

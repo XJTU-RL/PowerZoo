@@ -1421,13 +1421,12 @@ function showResearch(kind) {
     available: () => feederProfile(frames.meta).terminal,
     read: () => {
       const pair = differences.selection();
-      const runs = pair
-        ? pair.map((slot) => board.runs.find((r) => r.slot === slot))
-        : board.runs;
+      const runs = board.runs;
       return {
         network: stations[selected],
         device: inside ? panel.selection() : null,
         index,
+        pair: pair?.map((slot) => runs.findIndex((r) => r.slot === slot)),
         data: adaptMeteredRuns(runs, {
           agentAt: agentRecord,
           branchAt: feederReadings,
