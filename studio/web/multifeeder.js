@@ -15,7 +15,7 @@ import {
   bindDecisionFile,
 } from "./decision-view.js";
 import { comparisonBoard } from "./comparison-board.js";
-import { gridMap } from "./grid-map.js";
+import { gridMap, readGridFile } from "./grid-map.js";
 import { readMatrix } from "./matrix.js";
 import {
   readInput,
@@ -27,7 +27,13 @@ import {
   continuousLabel,
   deviceTeam,
 } from "./matrix-input.js";
-import { zonePanel } from "./zone-panel.js";
+import {
+  zonePanel,
+  readWeatherFile,
+  exampleWeather,
+  validatePreview,
+  weatherElapsed,
+} from "./zone-panel.js";
 import { feederPanel, hasFeederDevice } from "./feeder-panel.js";
 import { draw } from "./archipelago.js";
 import {
@@ -596,7 +602,10 @@ function update() {
     meta = frames.meta;
   const { grid: model, controller, power, unit, shortfall } = display;
   const [time, reading] = frames.trace?.[sample] ?? [f.sampleTime, f.hz];
-  display.weather = zones.render((meta ? time : f.t) - frames[0].t, selected);
+  display.weather = zones.render(
+    weatherElapsed(meta ? time : f.t, frames[0].t),
+    selected,
+  );
   $("stamp").textContent = fmt(meta ? time : f.t, 3) + " s";
   $("scrub").value = sample;
   $("prev").disabled = sample === 0;
@@ -1268,12 +1277,20 @@ function downloadCsv(rows, name) {
 }
 const catalogSnapshot = createCatalog($("catalogBody"), loadExperiment);
 function saveLayout() {
+  const weather = zones.snapshot();
   const runs = board.runs.map((r) => ({
     slot: r.slot,
     trace: traceFiles.get(r.frames),
     frequency: inputFiles.get(r.frames),
     decisions: decisionFile(r.frames),
     feeder: feederFile(r.frames),
+    ...(r.slot === 0
+      ? {
+          weather: weather.file,
+          example: weather.example,
+          grid: gridView.file(),
+        }
+      : {}),
   }));
   return packLayout(runs, {
     sample,
@@ -1287,15 +1304,39 @@ function saveLayout() {
           : "overview",
       device: inside ? panel.selection() : null,
       plot: renderPair.selection(),
+      asset: $("asset").value,
+      generator: $("genMetric").value,
+      weatherMetric: weather.metric,
+      preview: weather.manual,
     },
   });
 }
 async function restoreLayout(doc) {
   const catalog = catalogSnapshot(),
     prior = board.runs,
+    gridRev = gridView.revision(),
+    zoneRev = zones.revision(),
     ticket = ++revision;
   pause();
-  const files = await resolveLayout(doc, catalog);
+  const files = await resolveLayout(doc, catalog, exampleWeather);
+  const { grid, weather } = files[0];
+  const gridInput = grid ? await readGridFile(grid) : null;
+  const weatherInput = weather
+    ? await readWeatherFile(
+        weather,
+        !!doc.runs.find((r) => r.slot === 0).weather.example,
+      )
+    : null;
+  const { asset, generator, weatherMetric, preview = null } = doc.view ?? {};
+  validatePreview(weatherInput, preview);
+  for (const [id, v] of [
+    ["asset", asset],
+    ["genMetric", generator],
+    ["zoneMetric", weatherMetric],
+  ]) {
+    if (v !== undefined && ![...$(id).options].some((o) => o.value === v))
+      throw Error("配置的主网元件或曲线指标无效");
+  }
   const prepared = [];
   for (const { slot, file, csv, decisions, feeder } of files) {
     const data = await readExperiment(file, csv);
@@ -1331,13 +1372,24 @@ async function restoreLayout(doc) {
       : device !== null
   )
     throw Error("所选设备不在对应配网");
-  if (!catalog.current() || ticket !== revision || prior !== board.runs)
+  if (
+    !catalog.current() ||
+    ticket !== revision ||
+    prior !== board.runs ||
+    gridRev !== gridView.revision() ||
+    zoneRev !== zones.revision()
+  )
     throw Error("目录或回放已切换");
   const peers = others.map((r) => makePeer(r.file, r.data, r.slot));
   install(data, "配置回放 · " + file.name, 0, file.name);
   if (csv)
     $("inputStatus").textContent =
       csv.name + " · 无支援外部输入，仅供对照 · 与配置指纹一致";
+  if (asset) gridView.choose(asset);
+  if (generator) $("genMetric").value = generator;
+  if (weatherMetric) $("zoneMetric").value = weatherMetric;
+  if (gridInput) gridView.reset(gridInput);
+  if (weatherInput) zones.reset(false, weatherInput, preview);
   if (peers.length) board.set([board.runs[0], ...peers]);
   history.replaceState(
     null,

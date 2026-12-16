@@ -76,8 +76,38 @@ function chart(svg, rows, key, end) {
   };
 }
 
+export async function exampleWeather() {
+  const response = await fetch("/zone-weather.json");
+  if (!response.ok) throw Error("内置天气文件不可用");
+  return new File([await response.blob()], "zone-weather.json", {
+    type: "application/json",
+  });
+}
+export async function readWeatherFile(file, example = false) {
+  if (file.size > 16 * 1024 * 1024) throw Error("天气文件超过 16 MiB");
+  const data = parseWeather(JSON.parse(await file.text()));
+  if (example && data.source !== "synthetic")
+    throw Error("内置天气须为合成情景");
+  const end = Math.max(
+    ...Object.values(data.stations).map((s) => s.samples.at(-1).t_s),
+  );
+  return { file, data, example, end };
+}
+// 首帧可能在非零秒。去除时刻相减的舍入误差，保留样本边界。
+export function weatherElapsed(t, origin) {
+  return Number((t - origin).toFixed(9));
+}
+export function validatePreview(source, time) {
+  if (
+    time !== null &&
+    !(source && Number.isFinite(time) && time >= 0 && time <= source.end)
+  )
+    throw Error("独立天气预览时刻越界");
+}
+
 export function zonePanel(update) {
   let data,
+    source,
     manual = null,
     now = 0,
     end = 0,
@@ -153,9 +183,10 @@ export function zonePanel(update) {
       };
     });
   }
-  function install(next) {
-    data = next;
-    manual = null;
+  function install(next, previewTime = null) {
+    source = next;
+    data = source?.data;
+    manual = previewTime;
     $("zoneError").textContent = "";
     $("zoneBody").hidden = $("zoneOff").disabled = !data;
     $("zoneSource").textContent =
@@ -165,9 +196,7 @@ export function zonePanel(update) {
       $("zoneCards").replaceChildren();
       return;
     }
-    end = Math.max(
-      ...Object.values(data.stations).map((s) => s.samples.at(-1).t_s),
-    );
+    end = source.end;
     $("zoneRange").max = end;
     $("zoneSource").textContent =
       (data.source === "observed"
@@ -183,12 +212,12 @@ export function zonePanel(update) {
   async function load(file) {
     const token = ++revision;
     try {
-      if (file && file.size > 16 * 1024 * 1024) throw Error("文件超过 16 MiB");
-      const text = file
-        ? await file.text()
-        : await (await fetch("/zone-weather.json")).text();
+      const next = await readWeatherFile(
+        file ?? (await exampleWeather()),
+        !file,
+      );
       if (token !== revision) return;
-      install(parseWeather(JSON.parse(text)));
+      install(next);
       update();
     } catch (err) {
       if (token === revision)
@@ -215,9 +244,16 @@ export function zonePanel(update) {
   $("zoneSync").onclick = () => preview(null);
   $("zoneRange").oninput = (e) => preview(+e.target.value);
   return {
-    reset(demo) {
+    snapshot: () => ({
+      file: source?.file,
+      example: source?.example,
+      manual,
+      metric: metric.value,
+    }),
+    revision: () => revision,
+    reset(demo, next = null, time = null) {
       revision++;
-      install(null);
+      install(next, time);
       if (demo) load();
     },
     time: () => now,

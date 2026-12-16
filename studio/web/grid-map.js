@@ -137,6 +137,11 @@ function terrain(c) {
   for (const i of [1, 2, 3]) stroke([generators[i], nodes[i]], navy, 5);
 }
 
+export async function readGridFile(file) {
+  if (file.size > 16 * 1024 * 1024) throw Error("主网文件超过 16 MiB");
+  return { file, data: parseGrid(JSON.parse(await file.text())) };
+}
+
 export function gridMap(
   enter,
   update,
@@ -146,6 +151,7 @@ export function gridMap(
     c = canvas.getContext("2d"),
     bg = document.createElement("canvas");
   let dataset = null,
+    sourceFile = null,
     rev = 0,
     chosen = "G1",
     current,
@@ -366,19 +372,18 @@ export function gridMap(
     e.target.value = "";
     if (!file) return;
     try {
-      if (file.size > 16 * 1024 * 1024) throw Error("主网文件超过 16 MiB");
-      const next = parseGrid(JSON.parse(await file.text()));
+      const next = await readGridFile(file);
       if (token !== rev) return;
-      dataset = next;
-      $("gridError").textContent = "";
+      reset(next);
       update();
     } catch (err) {
       if (token === rev) $("gridError").textContent = err.message;
     }
   };
-  function reset() {
+  function reset(source = null) {
     rev++;
-    dataset = null;
+    dataset = source?.data ?? null;
+    sourceFile = source?.file ?? null;
     $("gridError").textContent = "";
   }
   $("gridClear").onclick = () => {
@@ -387,6 +392,8 @@ export function gridMap(
   };
   return {
     reset,
+    file: () => sourceFile,
+    revision: () => rev,
     paint,
     choose(id) {
       select.value = chosen = id;

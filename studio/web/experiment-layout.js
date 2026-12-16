@@ -2,8 +2,15 @@
 import { fingerprint } from "./experiment-catalog.js";
 
 const schema = "powerzoo.studio.layout.v1",
-  withFiles = "powerzoo.studio.layout.v2";
+  withFiles = "powerzoo.studio.layout.v2",
+  withContext = "powerzoo.studio.layout.v3";
 const kinds = ["decisions", "feeder"];
+const primary = ["weather", "grid"];
+const allKinds = [...kinds, ...primary];
+function keysFor(version, slot) {
+  if (version === schema) return [];
+  return version === withContext && slot === 0 ? allKinds : kinds;
+}
 function check(valid) {
   if (!valid) throw Error("对比配置格式或屏号无效");
 }
@@ -20,7 +27,7 @@ function fileLabel(ref) {
 }
 function validate(doc) {
   check(
-    [schema, withFiles].includes(doc?.schema) &&
+    [schema, withFiles, withContext].includes(doc?.schema) &&
       Array.isArray(doc.runs) &&
       doc.runs.length >= 1 &&
       doc.runs.length <= 4,
@@ -34,9 +41,16 @@ function validate(doc) {
         !slots.has(run.slot),
     );
     slots.add(run.slot);
-    if (doc.schema === withFiles) {
-      for (const key of kinds) if (run[key] !== null) fileLabel(run[key]);
-    } else check(kinds.every((k) => !Object.hasOwn(run, k)));
+    const allowed = keysFor(doc.schema, run.slot);
+    for (const key of allKinds) {
+      if (!allowed.includes(key)) check(!Object.hasOwn(run, key));
+      else if (run[key] !== null) fileLabel(run[key]);
+    }
+    if (run.weather && Object.hasOwn(run.weather, "example"))
+      check(
+        run.weather.example === true &&
+          run.weather.name === "zone-weather.json",
+      );
     fileLabel(run.trace);
     if (run.frequency !== null) fileLabel(run.frequency);
   }
@@ -68,24 +82,28 @@ export async function packLayout(runs, { sample, pair, decision, view }) {
     if (!file) throw Error("请先载入本地实验轨迹");
     return { name: file.name, size: file.size, sha256: await digest(file) };
   }
-  const version = runs.some((run) => kinds.some((k) => run[k]))
-    ? withFiles
-    : schema;
+  const version = runs.some((run) => primary.some((k) => run[k]))
+    ? withContext
+    : runs.some((run) => kinds.some((k) => run[k]))
+      ? withFiles
+      : schema;
   const doc = { schema: version, sample, pair, decision, view, runs: [] };
   for (const run of runs) {
     const { slot, trace, frequency } = run;
     const refs = {};
-    if (version === withFiles)
-      for (const k of kinds) {
-        const file = run[k];
-        if (
-          file &&
-          !/\.json$/i.test(file.name) &&
-          file.type !== "application/json"
-        )
-          throw Error("请将附件保存为 .json 后重新载入");
-        refs[k] = file ? await describe(file) : null;
-      }
+    if (slot !== 0 && primary.some((k) => run[k]))
+      throw Error("天气和主网量测仅支持 A 屏");
+    for (const k of keysFor(version, slot)) {
+      const file = run[k];
+      if (
+        file &&
+        !/\.json$/i.test(file.name) &&
+        file.type !== "application/json"
+      )
+        throw Error("请将附件保存为 .json 后重新载入");
+      refs[k] = file ? await describe(file) : null;
+      if (k === "weather" && file && run.example) refs[k].example = true;
+    }
     doc.runs.push({
       ...refs,
       slot,
@@ -97,7 +115,11 @@ export async function packLayout(runs, { sample, pair, decision, view }) {
   return doc;
 }
 
-export async function resolveLayout(doc, { rows, inputs, attachments = [] }) {
+export async function resolveLayout(
+  doc,
+  { rows, inputs, attachments = [] },
+  exampleWeather,
+) {
   validate(doc);
   const digest = digests();
   async function find(ref, files, slot) {
@@ -132,8 +154,13 @@ export async function resolveLayout(doc, { rows, inputs, attachments = [] }) {
     )
       throw Error(file.name + " 与实验目录清单不符");
     const matched = {};
-    for (const key of kinds)
-      if (run[key]) matched[key] = await find(run[key], attachments, slot);
+    for (const key of keysFor(doc.schema, slot)) {
+      if (!run[key]) continue;
+      const builtin = key === "weather" && run[key].example;
+      if (builtin && !exampleWeather) throw Error("未提供内置天气文件");
+      const candidates = builtin ? [await exampleWeather()] : attachments;
+      matched[key] = await find(run[key], candidates, slot);
+    }
     runs.push({ slot, file, csv, ...matched });
   }
   return runs.sort((a, b) => a.slot - b.slot);
@@ -142,7 +169,7 @@ export async function resolveLayout(doc, { rows, inputs, attachments = [] }) {
 export function layoutControls(root, save, restore) {
   root.innerHTML = `<div class="ec-tools"><button type="button">保存对比配置</button><button type="button">恢复对比配置</button>
   <input type="file" accept=".json" aria-label="对比配置" hidden>
-  <small>先添加原轨迹、频率及配套决策和配网量测 JSON，再恢复配置。只保存文件引用和对比位置。天气与主网量测需另行导入。</small></div>
+  <small>先添加原轨迹、频率、决策和量测 JSON，再恢复配置。主网与分区天气仅绑定 A 屏，内置合成天气自动核对。配置不含原始量测。</small></div>
   <div role="status" class="layout-status"></div>`;
   const [write, read] = root.querySelectorAll("button"),
     input = root.querySelector("input"),
@@ -180,7 +207,7 @@ export function layoutControls(root, save, restore) {
         const doc = JSON.parse(await file.text());
         await restore(doc);
         const count = doc.runs.reduce(
-          (n, r) => n + kinds.filter((k) => r[k]).length,
+          (n, r) => n + allKinds.filter((k) => r[k]).length,
           0,
         );
         return (
