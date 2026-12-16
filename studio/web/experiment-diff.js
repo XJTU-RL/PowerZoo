@@ -1,3 +1,4 @@
+import { isDeviceProtocol, hasTerminal } from "./feeder-protocol.js";
 import { stations } from "./holds.js";
 
 const valid = Number.isFinite;
@@ -166,11 +167,11 @@ export function powerChannels(frames, selected, unitId) {
     add(name + " 分配", (f) => mw(f.sites[j].request));
     add(name + " 储能", (f) => mw(f.sites[j].battery));
     add(name + " 光伏", (f) => mw(f.sites[j].pv));
-    if (frames.meta?.protocol === "r59")
+    if (isDeviceProtocol(frames.meta?.protocol))
       add(name + " 网损", (f) => f.sites[j].raw.loss_mw);
   });
   if (!grid) {
-    const terminal = ["r57", "r59"].includes(frames.meta?.protocol);
+    const terminal = hasTerminal(frames.meta?.protocol);
     const ids = new Set();
     for (const f of frames)
       for (const u of f.sites[n].devices ?? []) ids.add(u.id);
@@ -194,7 +195,7 @@ export function powerChannels(frames, selected, unitId) {
         measure("p_mw", "设定有功", "MW");
         measure("q_mvar", "设定无功", "Mvar");
       }
-      if (frames.meta?.protocol === "r59")
+      if (isDeviceProtocol(frames.meta?.protocol))
         measure("target_mvar", "无功指令", "Mvar");
     }
   }
@@ -317,12 +318,8 @@ function deviceNavigator(root, locate, pause) {
       box.hidden = !rows.length;
       const old = metric.value;
       const names = {
-        P: ["r57", "r59"].includes(a?.frames.meta?.protocol)
-          ? "端口有功 P"
-          : "执行有功 P",
-        Q: ["r57", "r59"].includes(a?.frames.meta?.protocol)
-          ? "端口无功 Q"
-          : "执行无功 Q",
+        P: hasTerminal(a?.frames.meta?.protocol) ? "端口有功 P" : "执行有功 P",
+        Q: hasTerminal(a?.frames.meta?.protocol) ? "端口无功 Q" : "执行无功 Q",
       };
       metric.replaceChildren(
         ...Array.from(

@@ -1,3 +1,4 @@
+import { isDeviceProtocol, hasTerminal } from "./feeder-protocol.js";
 // 统一视图只消费已换算为注入正方向的设备量测。键不依赖拓扑布局或列表顺序。
 export function preferenceLabel(row) {
   if (row?.agent_id === null) return "规则执行";
@@ -125,8 +126,9 @@ function chart(
 function terminalPanel(root, series, onSeek) {
   const box = node(root, "div", "us-terminal");
   const target = node(box, "div", "");
-  const bounds =
-    series.protocol === "r59" ? node(box, "div", "us-limits") : null;
+  const bounds = isDeviceProtocol(series.protocol)
+    ? node(box, "div", "us-limits")
+    : null;
   const set = node(box, "div", "");
   const meter = node(box, "div", "");
   const phases =
@@ -215,7 +217,7 @@ export function createUnitSeries(root, onSeek) {
         "us-meta",
         "量测来源 · " + sourceText + " ｜ P、Q 以注入为正",
       );
-      const terminal = ["r57", "r59"].includes(series.protocol)
+      const terminal = hasTerminal(series.protocol)
         ? terminalPanel(root, series, onSeek)
         : null;
       const plots = node(root, "div", "us-plots");
@@ -243,7 +245,7 @@ export function createUnitSeries(root, onSeek) {
           : chart(plots, series, "available_mw", "可用出力", "MW", 1, onSeek),
       ];
       if (terminal) curves.push(...terminal.curves(plots));
-      if (series.protocol === "r59")
+      if (isDeviceProtocol(series.protocol))
         for (const [field, label] of [
           ["cap_mw", "1 秒增量目标上限"],
           ["next_lower_mw", "下拍增量下界"],

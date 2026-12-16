@@ -1,3 +1,4 @@
+import { isDeviceProtocol, hasTerminal } from "./feeder-protocol.js";
 import { createPairedPlot } from "./paired-plot.js";
 import {
   csvCell,
@@ -27,12 +28,12 @@ function extract(frames, index, n, id) {
   const meta = frames.meta;
   let preference = "缺测";
   if (meta?.protocol === "r57") preference = preferenceLabel(u);
-  else if (meta?.protocol === "r59")
+  else if (isDeviceProtocol(meta?.protocol))
     preference = f.device >= 30.6 ? "沿用 30.6 s 选择" : "偏好选择前";
   else if (site.raw?.mode != null)
     preference = "站级 · " + modeName(site.raw.mode);
   else if (site.bid != null) preference = "站级出价位 " + site.bid;
-  const metered = ["r57", "r59"].includes(meta?.protocol);
+  const metered = hasTerminal(meta?.protocol);
   return {
     bus: u.bus,
     kind: u.kind,
@@ -152,9 +153,7 @@ export function devicePairCSV(a, b, selected, unitId) {
 }
 
 export function devicePlotData(frames, focused) {
-  const prefix = ["r57", "r59"].includes(frames.meta?.protocol)
-    ? "端口"
-    : "设定";
+  const prefix = hasTerminal(frames.meta?.protocol) ? "端口" : "设定";
   const names = { P: prefix + "有功 P", Q: prefix + "无功 Q" };
   const weights = frames.map((f) => weight(f, frames.meta));
   return {

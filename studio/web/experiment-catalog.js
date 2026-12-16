@@ -1,3 +1,4 @@
+import { swapLabel } from "./matrix59.js";
 // 目录只做索引。完整性、计量口径及频率匹配由加载器在实际使用前校验。
 const limit = 64 * 1024 * 1024;
 const headerBytes = 64 * 1024;
@@ -27,7 +28,9 @@ export async function manifests(files) {
   const directories = new Map();
   for (const file of files) {
     if (
-      !["design.json", "results.json", "test.json"].includes(file.name) ||
+      !["design.json", "results.json", "test.json", "panel.json"].includes(
+        file.name,
+      ) ||
       file.size > 4 * 1024 * 1024
     )
       continue;
@@ -46,7 +49,9 @@ export async function manifests(files) {
   }
   return (file) => {
     const map = directories.get(pathOf(file).slice(0, -file.name.length));
-    const test = map?.get("test.json");
+    const test = map?.get(
+      file.name.startsWith("swap-") ? "panel.json" : "test.json",
+    );
     const entry =
       map?.get("results.json")?.[file.name.replace(/\.jsonl?(\.gz)?$/i, "")] ??
       (Array.isArray(test) ? test.find((e) => e?.file === file.name) : null);
@@ -129,8 +134,27 @@ export async function inspectTrace(file) {
   }
   // R5.9 的协议标记在大数组之后，目录仅索引头部，完整读取时再核验。
   const sitePos = text.search(/,\s*"sites"\s*:\s*\[\s*\[/);
-  if (sitePos > 0 && text.includes('"scenario"') && text.includes('"label"')) {
+  if (sitePos > 0 && !text.slice(0, sitePos).includes('"rows"')) {
     const head = JSON.parse(text.slice(0, sitePos) + "}");
+    if (head.protocol === "r510") {
+      const algorithm = swapLabel(head);
+      if (
+        !algorithm ||
+        head.source !== "external-bus8" ||
+        !Array.isArray(head.action) ||
+        !head.metrics
+      )
+        return null;
+      return {
+        format: "R5.10",
+        source: "外部 Bus8 · 非闭环",
+        algorithm,
+        seed: head.seed,
+        scenario: head.case,
+        step: head.step,
+        frequency: "step" + head.step + ".csv",
+      };
+    }
     const scenario = /^p(\d+)-c(\d+)$/.exec(head.scenario);
     const label = /^(both|pair|physics|random)-(\d+)$/.exec(head.label);
     if (
@@ -324,13 +348,14 @@ export function createCatalog(
       const entry = row.manifest?.entry;
       const design = row.manifest?.design;
       if (entry) {
+        const stats = entry.metrics ?? entry;
         const metrics = [
           ["mean_mw", "均值"],
           ["shortfall_mw", "欠交"],
           ["peak_mw", "峰值"],
         ]
-          .filter(([k]) => Number.isFinite(entry[k]))
-          .map(([k, n]) => n + " " + entry[k].toFixed(4) + " MW");
+          .filter(([k]) => Number.isFinite(stats[k]))
+          .map(([k, n]) => n + " " + stats[k].toFixed(4) + " MW");
         if (metrics.length)
           element(info, "small", "ec-stats", "清单 · " + metrics.join(" · "));
       }
@@ -402,7 +427,12 @@ export function createCatalog(
               " · " +
               row.file.name +
               (csv ? " · " + pathOf(csv) : "") +
-              (entry ? " · 轨迹与清单一致" : "");
+              (entry ? " · 轨迹与清单一致" : "") +
+              (row.format === "R5.10" && csv
+                ? typeof expected === "string"
+                  ? " · 频率指纹与清单一致"
+                  : " · 已核对时钟与订单，频率指纹未核验"
+                : "");
           } catch (e) {
             status.textContent = "载入失败 · " + e.message;
           } finally {

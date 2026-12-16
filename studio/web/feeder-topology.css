@@ -1,0 +1,133 @@
+.feeder-topology {
+  position: absolute;
+  top: 68px;
+  right: 8px;
+  width: clamp(158px, 32%, 242px);
+  max-width: calc(100% - 16px);
+  background: #fffffff2;
+  border: 1px solid #a2c7d4;
+  border-radius: 12px;
+  overflow: hidden;
+  color: #16394e;
+  box-shadow: 0 4px 12px #23446126;
+  z-index: 2;
+}
+.feeder-topology .ft-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  height: 32px;
+  padding: 3px 6px;
+}
+.feeder-topology strong {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.feeder-topology button {
+  background: #d6f1ed;
+  color: #065957;
+  font-size: 11px;
+  padding: 4px 6px;
+}
+.feeder-topology svg {
+  aspect-ratio: 320 / 214;
+  background: #f2f8fa;
+  cursor: default;
+  width: 100%;
+  height: auto;
+}
+.feeder-topology [data-topo="meta"] {
+  padding: 3px 6px;
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.feeder-topology [data-topo="meta"].is-active {
+  color: #075c70;
+  font-weight: 600;
+}
+.feeder-topology.collapsed {
+  width: fit-content;
+}
+.feeder-topology.collapsed :is(svg, [data-topo="meta"]) {
+  display: none;
+}
+.feeder-topology :is(.topo-bus, .topo-branch) {
+  cursor: pointer;
+}
+.feeder-topology .topo-hit {
+  stroke: transparent;
+  stroke-width: 10;
+}
+.feeder-topology .topo-hit-node {
+  fill: transparent;
+}
+.feeder-topology :is(.topo-xfmr, .topo-switch) {
+  fill: white;
+  stroke: #345c76;
+  stroke-width: 1.5;
+}
+.feeder-topology .topo-load-stub {
+  fill: none;
+  stroke: #688296;
+  stroke-width: 1.4;
+}
+.feeder-topology .topo-der-pip {
+  fill: #73569e;
+}
+.feeder-topology .is-pv {
+  fill: #bf630a;
+}
+.feeder-topology .is-storage {
+  fill: #008075;
+}
+.feeder-topology .topo-source-ring {
+  stroke: #008075;
+  stroke-width: 2;
+  fill: none;
+}
+.feeder-topology .topo-node {
+  fill: #183750;
+  stroke: white;
+  stroke-width: 1.2;
+}
+.feeder-topology .topo-node.is-source {
+  fill: #008075;
+}
+.feeder-topology .topo-label {
+  font: 700 10px system-ui;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 3px;
+  fill: #183750;
+  pointer-events: none;
+}
+.feeder-topology .topo-hi {
+  pointer-events: none;
+}
+.feeder-topology .is-hover {
+  color: #c96600;
+}
+.feeder-topology .is-selected {
+  color: #125ac2;
+}
+.feeder-topology :is(.topo-hi-ring, .topo-hi-pulse) {
+  fill: #ffffffb8;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.feeder-topology .topo-hi-line {
+  stroke: currentColor;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+.feeder-topology :is(.topo-hi-dot, .topo-pill-bg) {
+  fill: currentColor;
+}
+.feeder-topology .topo-pill-text {
+  font: 700 9px system-ui;
+  fill: white;
+}

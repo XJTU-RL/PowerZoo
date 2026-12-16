@@ -715,3 +715,52 @@ i {
   font-size: 11px;
   font-weight: 400;
 }
+.flow-hud {
+  position: absolute;
+  left: 8px;
+  white-space: pre-line;
+  background: #113852ed;
+  color: white;
+  font: 600 12px/1.55 system-ui;
+  font-variant-numeric: tabular-nums;
+  padding: 8px 10px;
+  border-radius: 12px;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+.flow-hud::first-line {
+  color: #8effdf;
+}
+.flow-tools {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  padding: 9px;
+  background: #f4fafb;
+  color: #34596b;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.flow-tools button {
+  font-size: 12px;
+  padding: 7px 9px;
+}
+.flow-tools button[aria-pressed="true"] {
+  background: #086f69;
+  color: #fff;
+}
+.flow-tools small {
+  font-size: 12px;
+}
+.flow-tools div {
+  width: 100%;
+}
+.viewport .camera {
+  max-width: calc(100% - 20px);
+  flex-wrap: wrap;
+}
+.viewport .unit-marker div:nth-child(2) {
+  font-size: 11px;
+  font-weight: 500;
+}

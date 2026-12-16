@@ -1,4 +1,4 @@
-// R5.9 只归档扰动窗口内的执行与到账。时标和站序由协议规定，
+// R5.9 / R5.10 只归档扰动窗口内的执行与到账。时标和站序由协议规定，
 // 不把单次联合偏好当作每次派单，也不从分配总量反推系统请求。
 import { stations } from "./holds.js";
 
@@ -14,7 +14,7 @@ const start = 299,
   offset = start * stride;
 const finite = Number.isFinite;
 function check(ok, why) {
-  if (!ok) throw Error("R5.9 " + why);
+  if (!ok) throw Error("R5.9 / R5.10 " + why);
 }
 function vector(a, n) {
   return Array.isArray(a) && a.length === n && a.every(finite);
@@ -23,11 +23,43 @@ function kw(value) {
   check(finite(value) && finite(value * 1000), "功率无效");
   return value * 1000;
 }
-function metadata(data) {
-  check(
-    data?.protocol === "r59" && data.source === "external-bus8",
-    "轨迹来源无效",
-  );
+export function swapLabel(data) {
+  const { arm, seed, upper, lower } = data;
+  if (
+    typeof arm !== "string" ||
+    !/^[01]{2}$/.test(arm) ||
+    !Number.isSafeInteger(seed) ||
+    seed < 0 ||
+    ![1, 4].includes(data.case) ||
+    ![32, 33, 34].includes(data.step)
+  )
+    return null;
+  const origin = (bit) => (bit === "0" ? "random-" : "both-") + seed;
+  if (upper !== origin(arm[0]) || lower !== origin(arm[1])) return null;
+  const mode = (bit) => (bit === "0" ? "基线" : "改革");
+  return arm + " · 主网" + mode(arm[0]) + " / 设备" + mode(arm[1]);
+}
+function identity(data) {
+  if (data.protocol === "r510") {
+    const label = swapLabel(data);
+    check(
+      label && vector(data.metrics?.returns, 3),
+      "分层策略、工况或站点回报无效",
+    );
+    return {
+      arm: data.arm,
+      seed: data.seed,
+      upper: data.upper,
+      lower: data.lower,
+      policyLabel: label + " · 种子 " + data.seed,
+      scenario: "p" + data.step + "-c" + data.case,
+      step_mw: data.step,
+      case: data.case,
+      metrics: data.metrics,
+      returns: data.metrics.returns,
+    };
+  }
+  check(data.protocol === "r59", "无效协议");
   const parts =
     typeof data.scenario === "string" &&
     /^p(30|32|34|35)-c(1|4)$/.exec(data.scenario);
@@ -42,6 +74,21 @@ function metadata(data) {
       typeof digest === "string" && /^[0-9a-f]{64}$/.test(digest),
       "策略或输入指纹无效",
     );
+  check(vector(data.returns, 3), "站点回报无效");
+  return {
+    arm: data.label,
+    plan: data.plan,
+    step_mw: Number(parts[1]),
+    case: Number(parts[2]),
+    scenario: data.scenario,
+    policy: data.policy,
+    demand: data.demand,
+    returns: data.returns,
+  };
+}
+function metadata(data) {
+  check(data?.source === "external-bus8", "轨迹来源无效");
+  const fields = identity(data);
   check(
     Array.isArray(data.action) &&
       data.action.length === 22 &&
@@ -58,20 +105,12 @@ function metadata(data) {
       [0, 1].includes(data.action[i][0]) && data.action[i][1] === 0,
       "电容偏好无效",
     );
-  check(vector(data.returns, 3), "站点回报无效");
   return {
-    protocol: "r59",
+    ...fields,
+    protocol: data.protocol,
     matrix: true,
     source: data.source,
-    arm: data.label,
-    plan: data.plan,
-    step_mw: Number(parts[1]),
-    case: Number(parts[2]),
-    scenario: data.scenario,
     action: data.action,
-    policy: data.policy,
-    demand: data.demand,
-    returns: data.returns,
     start_s: start / 10,
     duration_s: (start + count) / 10,
     hold_s: 0.1,
@@ -251,12 +290,15 @@ export async function readInput59(file, frames) {
     "请选择对应的 step" + meta.step_mw + ".csv",
   );
   const bytes = await file.arrayBuffer();
-  check(globalThis.crypto?.subtle, "请通过 localhost 或 HTTPS 校验输入");
-  const hash = Array.from(
-    new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
-    (v) => v.toString(16).padStart(2, "0"),
-  ).join("");
-  check(hash === meta.demand, "无支援输入 SHA-256 与回放不一致");
+  // R5.10 原件不含输入指纹。目录可通过 design.json 校验，单独加载仍核对时钟和订单。
+  if (meta.protocol !== "r510") {
+    check(globalThis.crypto?.subtle, "请通过 localhost 或 HTTPS 校验输入");
+    const hash = Array.from(
+      new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+      (v) => v.toString(16).padStart(2, "0"),
+    ).join("");
+    check(hash === meta.demand, "无支援输入 SHA-256 与回放不一致");
+  }
   const lines = new TextDecoder().decode(bytes).trim().split(/\r?\n/);
   check(lines.length === 5001, "原始输入须含 5001 个频率点");
   const trace = lines.map((line, i) => {

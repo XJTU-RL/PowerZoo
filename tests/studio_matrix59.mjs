@@ -159,3 +159,71 @@ test("30.6 秒设备先使用新偏好，下一拍才执行新上层派单", () 
     /30.6/,
   );
 });
+
+import { readMatrix } from "../studio/web/matrix.js";
+import { inspectTrace, manifests } from "../studio/web/experiment-catalog.js";
+
+function swap() {
+  const { data, csv } = fixture();
+  const { sites, action, source, returns } = data;
+  return {
+    csv,
+    data: {
+      protocol: "r510",
+      arm: "10",
+      upper: "both-123",
+      lower: "random-123",
+      seed: 123,
+      case: 4,
+      step: 33,
+      action,
+      source,
+      metrics: { mean_mw: 0, returns },
+      sites,
+    },
+  };
+}
+test("R5.10 目录和回放保留上下层来源，外部频率独立核对订单", async () => {
+  const { csv, data } = swap();
+  const file = new File([JSON.stringify(data)], "swap-10-123-p33-c4.json");
+  const entry = await inspectTrace(file);
+  assert.equal(entry.format, "R5.10");
+  assert.equal(entry.algorithm, "10 · 主网改革 / 设备基线");
+  assert.equal(entry.frequency, "step33.csv");
+  const frames = await readMatrix(file);
+  assert.equal(frames.meta.protocol, "r510");
+  assert.deepEqual(frames.meta.returns, data.metrics.returns);
+  assert.equal(frames.meta.metrics.mean_mw, 0);
+  assert.equal(frames.meta.source, "external-bus8");
+  assert.equal(frames[0].hz, null);
+  const input = new File([csv], entry.frequency);
+  assert.equal((await readInput59(input, frames)).length, 1501);
+  frames[2].sites[0].request = 0;
+  await assert.rejects(readInput59(input, frames), /订单/);
+  const record = {
+    file: file.name,
+    metrics: data.metrics,
+    sha256: "a".repeat(64),
+  };
+  const lookup = await manifests([
+    file,
+    new File([JSON.stringify([record])], "panel.json"),
+  ]);
+  assert.deepEqual(lookup(file).entry, record);
+});
+test("R5.10 策略位、来源种子、统计和端口字段须匹配", () => {
+  const { data } = swap();
+  for (const patch of [
+    { arm: "11" },
+    { seed: 0 },
+    { metrics: {} },
+    { upper: "random-123" },
+    { source: "closed" },
+  ]) {
+    assert.throws(() => parse59({ ...data, ...patch }), /R5.10/);
+  }
+  const alt = parse59({ ...data, arm: "11", lower: "both-123" });
+  assert.match(alt.meta.policyLabel, /主网改革.*设备改革/);
+  delete data.sites[0][0].devices[0].terminal_p_mw;
+  assert.throws(() => parse59(data), /端口|读回/);
+});

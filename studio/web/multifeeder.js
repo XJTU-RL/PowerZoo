@@ -1,3 +1,5 @@
+import { isDeviceProtocol } from "./feeder-protocol.js";
+import { traceFiles } from "./feeder-flow.js";
 import { createDecisionPair } from "./decision-pair.js";
 import { createMechanical } from "./mechanical.js";
 import { createCatalog, fingerprint } from "./experiment-catalog.js";
@@ -66,7 +68,7 @@ const differences = createDiff($("comparison"), seek, {
 });
 const mechanics = createMechanical($("mechanical"));
 const decisions = new Map();
-const traceFiles = new WeakMap();
+
 async function traceDigest(data) {
   const file = traceFiles.get(data);
   return file ? fingerprint(file) : null;
@@ -299,13 +301,12 @@ function timeline(meta) {
   if (!meta) return;
   const { start_s, stop_s } = meta.event;
   const times = [meta.start_s ?? 0, start_s, stop_s, meta.duration_s];
-  if (meta.protocol === "r59") {
+  if (isDeviceProtocol(meta.protocol)) {
     root.hidden = true;
     $("origin").textContent =
-      "R5.9 · " +
-      meta.arm +
-      " · " +
-      meta.plan +
+      (meta.protocol === "r510"
+        ? "R5.10 · 冻结互换 · " + meta.policyLabel
+        : "R5.9 · " + meta.arm + " · " + meta.plan) +
       " · " +
       meta.step_mw +
       " MW · 工况 " +
@@ -594,33 +595,32 @@ function update() {
   $("role").textContent = grid
     ? model + " · " + (controller || "慢层调度")
     : stations[selected] + " · Bus " + [8, 6, 5][selected];
-  $("description").textContent =
-    meta?.protocol === "r59"
+  $("description").textContent = isDeviceProtocol(meta?.protocol)
+    ? meta.step_mw +
+      " MW 扰动 · " +
+      (meta.policyLabel ?? "方案 " + meta.plan) +
+      "。设备指令和 OpenDSS 端口读回分列。能力为当前拍记录。"
+    : meta?.source === "external-bus8"
       ? meta.step_mw +
-        " MW 扰动 · 方案 " +
-        meta.plan +
-        "。设备指令和 OpenDSS 端口读回分列。能力为当前拍记录。"
-      : meta?.source === "external-bus8"
-        ? meta.step_mw +
-          " MW 扰动 · " +
-          meta.arm +
-          (meta.protocol === "r57"
-            ? "。下层 " +
-              meta.controller.lower +
-              " · 设备端口为 OpenDSS 仿真读回。"
-            : "。按生效订单展示站间转移和站内执行模式。")
-        : meta?.matrix
-          ? `${meta.step_mw} MW 扰动 · ${meta.arm}。表中上报和分配按正在执行的派单对齐。学习策略仅调整站级出价。`
-          : meta
-            ? `${meta.nominal_hz} Hz · Bus ${meta.event.bus} 扰动 ${meta.step_mw} MW（${meta.event.start_s}–${meta.event.stop_s} s）。` +
-              (meta.arm === "droop"
-                ? "本地下垂按快层频率控制，无慢层派单。"
-                : meta.arm === "none"
-                  ? "无支援对照，无慢层派单。"
-                  : `${controller}每 ${meta.dispatch_s} 秒分配一次。`)
-            : grid
-              ? "PPO 每 2 秒选择三站优先次序。下垂规则给出需求，各站按可用能力接收分配。"
-              : "快层每秒依次选择储能和光伏动作。三站共享两套冻结策略参数。光伏实发含基态功率。";
+        " MW 扰动 · " +
+        meta.arm +
+        (meta.protocol === "r57"
+          ? "。下层 " +
+            meta.controller.lower +
+            " · 设备端口为 OpenDSS 仿真读回。"
+          : "。按生效订单展示站间转移和站内执行模式。")
+      : meta?.matrix
+        ? `${meta.step_mw} MW 扰动 · ${meta.arm}。表中上报和分配按正在执行的派单对齐。学习策略仅调整站级出价。`
+        : meta
+          ? `${meta.nominal_hz} Hz · Bus ${meta.event.bus} 扰动 ${meta.step_mw} MW（${meta.event.start_s}–${meta.event.stop_s} s）。` +
+            (meta.arm === "droop"
+              ? "本地下垂按快层频率控制，无慢层派单。"
+              : meta.arm === "none"
+                ? "无支援对照，无慢层派单。"
+                : `${controller}每 ${meta.dispatch_s} 秒分配一次。`)
+          : grid
+            ? "PPO 每 2 秒选择三站优先次序。下垂规则给出需求，各站按可用能力接收分配。"
+            : "快层每秒依次选择储能和光伏动作。三站共享两套冻结策略参数。光伏实发含基态功率。";
   const rows = meta?.matrix
     ? [
         ["备用容量", fmt(meta.contract_mw) + " MW"],
@@ -713,11 +713,10 @@ function update() {
     }
     display.renderTransfer?.(f, selected);
     if (meta.matrix)
-      $("dispatch").textContent =
-        meta.protocol === "r59"
-          ? "按协议对齐订单、执行与到账。能力取本拍记录。" +
-            (f.device < 30.6 ? "策略选择前" : "30.6 s 选择的偏好持续生效。")
-          : dispatchText(f, time);
+      $("dispatch").textContent = isDeviceProtocol(meta.protocol)
+        ? "按协议对齐订单、执行与到账。能力取本拍记录。" +
+          (f.device < 30.6 ? "策略选择前" : "30.6 s 选择的偏好持续生效。")
+        : dispatchText(f, time);
     const stamp = (v) => (v == null ? "无" : fmt(v, 3) + " s");
     const label = meta.arm === "droop" ? "本地测频" : "派单";
     const endNote =
@@ -959,7 +958,7 @@ async function loadExperiment(file, slot = 0, frequency = null) {
         ? continuousLabel
         : transferLabel;
     }
-    if (data.meta?.protocol === "r59") configure59(peer.display);
+    if (isDeviceProtocol(data.meta?.protocol)) configure59(peer.display);
     board.set(
       [...board.runs.filter((r) => r.slot !== slot), peer].sort(
         (a, b) => a.slot - b.slot,
@@ -1004,13 +1003,14 @@ function install(data, label, start, filename = label) {
     : display.renderTransfer
       ? (site) => modeName(site.raw.mode)
       : null;
-  $("unitCsv").hidden = !display.deviceLevel && data.meta?.protocol !== "r59";
+  $("unitCsv").hidden =
+    !display.deviceLevel && !isDeviceProtocol(data.meta?.protocol);
   display.shiftLabel = display.deviceLevel
     ? continuousLabel
     : display.renderTransfer
       ? transferLabel
       : null;
-  if (data.meta?.protocol === "r59") configure59(display);
+  if (isDeviceProtocol(data.meta?.protocol)) configure59(display);
   $("reportHead").textContent = display.r59 ? "能力" : "上报";
   $("inputStatus").textContent =
     (display.r59 || display.renderTransfer ? "external-bus8 · " : "") +
@@ -1034,7 +1034,7 @@ function setNadir(data) {
     );
     const [time, hz] = data.trace[low];
     $("nadir").textContent =
-      (data.meta.protocol === "r59"
+      (isDeviceProtocol(data.meta.protocol)
         ? "窗口输入"
         : data.meta.matrix
           ? "输入"
@@ -1065,7 +1065,8 @@ $("inputFile").onchange = async (e) => {
     $("inputStatus").textContent =
       (display.r59 || display.renderTransfer ? "external-bus8 · " : "") +
       file.name +
-      " · 无支援输入，仅供对照，来源未核验";
+      " · 无支援输入，仅供对照，来源未核验" +
+      (data.meta.protocol === "r510" ? " · 未核验输入指纹" : "");
     $("error").textContent = "";
     setNadir(data);
     plots = null;
@@ -1092,7 +1093,7 @@ $("file").onchange = async (e) => {
 };
 $("reset").onclick = () => install(demo(), "合成演示 · 未求解", 8);
 $("csv").onclick = () => {
-  const r59 = frames.meta?.protocol === "r59";
+  const r59 = isDeviceProtocol(frames.meta?.protocol);
   const metered = frames.meta?.protocol === "r57" || r59;
   const r56 = !metered && frames.meta?.source === "external-bus8";
   const rows = [

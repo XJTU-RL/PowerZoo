@@ -1,3 +1,5 @@
+import { isDeviceProtocol, hasTerminal } from "./feeder-protocol.js";
+import { flowControls, feederFlow } from "./feeder-flow.js";
 import { switchState } from "./mechanical.js";
 import { createUnitSeries, unitKey, preferenceLabel } from "./unit-series.js";
 import { createView } from "./feeder-view.js";
@@ -74,7 +76,7 @@ function unitCatalog(base, units) {
 // 合并视图以端口读回绘曲线，原始执行设定另存；两者不得互相补缺。
 export function unitSample(row, t, protocol) {
   if (!row) return { t };
-  if (!["r57", "r59"].includes(protocol)) return { ...row, t };
+  if (!hasTerminal(protocol)) return { ...row, t };
   return {
     ...row,
     t,
@@ -82,12 +84,11 @@ export function unitSample(row, t, protocol) {
     set_q_mvar: row.q_mvar,
     p_mw: row.terminal_p_mw ?? null,
     q_mvar: row.terminal_q_mvar ?? null,
-    controller:
-      protocol === "r59"
-        ? "设备策略（未记录独立 ID）"
-        : row.agent_id === null
-          ? "规则执行"
-          : (row.agent_id ?? "控制者缺测"),
+    controller: isDeviceProtocol(protocol)
+      ? "设备策略（未记录独立 ID）"
+      : row.agent_id === null
+        ? "规则执行"
+        : (row.agent_id ?? "控制者缺测"),
   };
 }
 
@@ -132,7 +133,7 @@ export function feederPanel(
   let frames, frameIndex, series, seriesKey;
   let mechanical = new Map();
   function controller(id = chosen) {
-    if (frames?.meta?.protocol === "r59")
+    if (isDeviceProtocol(frames?.meta?.protocol))
       return mechanical.has(id) ? "机械控制" : "设备策略";
     if (frames?.meta?.protocol === "r57") {
       const u = units?.get(id);
@@ -197,7 +198,18 @@ export function feederPanel(
   }
   let units, signature;
   let network, devices, chosen, actual, aggregate, power;
-  const view = createView($("feeder"), (id) => pick(id, false), onCamera);
+  const view = createView(
+    $("feeder"),
+    (id, focus = false) => pick(id, focus),
+    onCamera,
+  );
+  let electrical;
+  const layers = flowControls($, () => {
+    if (lastFrame) {
+      refreshMap();
+      detail();
+    }
+  });
   let weather, weatherTime;
   let heatEnabled = true;
   const heat = $("heat");
@@ -222,7 +234,7 @@ export function feederPanel(
         }
       }
     }
-    if (["r57", "r59"].includes(frames?.meta?.protocol)) {
+    if (hasTerminal(frames?.meta?.protocol)) {
       for (const u of units.values()) {
         const id = "Bus." + u.bus;
         for (const v of Object.values(u.voltage_pu ?? {})) {
@@ -241,21 +253,68 @@ export function feederPanel(
       ? "当前帧缺少母线电压"
       : "按偏离 1 pu 最大的有效相着色";
     $("heatLegend").hidden = !visible;
+    const site = lastFrame.sites[stations.indexOf(network)];
+    const stationOnly = !!aggregate || !actual;
+    const side = layers(frames, lastFrame, network);
+    electrical = feederFlow(devices, units, actual, stationOnly, side);
+    const [p, q] = Array.isArray(actual?.pcc) ? actual.pcc : [];
+    const powerText = (v, reactive = false) =>
+      Number.isFinite(v)
+        ? power(v) +
+          (aggregate
+            ? reactive
+              ? " Mvar"
+              : " MW"
+            : reactive
+              ? " kvar"
+              : " kW")
+        : "缺测";
+    const meter = units
+      ? hasTerminal(frames.meta?.protocol)
+        ? "设备端口读回"
+        : "设备执行设定"
+      : lastFrame.synthetic
+        ? "合成演示 · 未求解"
+        : aggregate
+          ? "代表馈线示意"
+          : "设备回放";
+    $("flowHud").hidden = !side.values;
+    $("flowHud").textContent = [
+      Number.isFinite(p)
+        ? "PCC " +
+          (p > 0 ? "进口 → " : p < 0 ? "反送 ← " : "净交换 ") +
+          powerText(Math.abs(p))
+        : "PCC 实交 ΔP " + powerText(site.delivered),
+      Number.isFinite(p) ? "Q " + powerText(q, true) : "绝对潮流缺测",
+      Number.isFinite(p) ? "实交 ΔP " + powerText(site.delivered) : "",
+      "储能 " + powerText(site.battery),
+      "光伏 " + powerText(site.pv),
+      Number.isFinite(site.raw?.loss_mw)
+        ? "网损 " + unit(site.raw.loss_mw, "MW", 3)
+        : Number.isFinite(actual?.max_loading)
+          ? "最高负载 " + pct(actual.max_loading)
+          : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    $("branchLegend").textContent =
+      meter +
+      " · 储能百分比为 SOC · " +
+      (electrical.branches
+        ? electrical.branches + " 条支路有端口量测"
+        : "支路 P/Q 缺测") +
+      " · 箭头沿有功方向，零值、缺测和断开不画箭头。";
     view.update({
-      ...telemetry(
-        lastFrame.sites[stations.indexOf(network)],
-        !!aggregate || !actual,
-      ),
+      ...telemetry(site, stationOnly),
+      ...electrical,
+      time: lastFrame.t,
       voltages: visible ? levels : null,
       weather,
       weatherTime,
     });
   }
   function connectionReading(id) {
-    if (
-      !["r57", "r59"].includes(frames.meta?.protocol) ||
-      devices[id].kind !== "Bus"
-    )
+    if (!hasTerminal(frames.meta?.protocol) || devices[id].kind !== "Bus")
       return null;
     const unitAtBus = [...units.values()].find(
       (u) => "Bus." + u.bus === id && u.voltage_pu,
@@ -279,7 +338,6 @@ export function feederPanel(
     const format = (kw) =>
       Number.isFinite(kw) ? power(kw) + (aggregate ? " MW" : " kW") : "缺测";
     return {
-      loading: actual?.thermal_coverage?.loading_pu,
       controller: (id) => {
         const u = units?.get(id);
         if (frames.meta?.protocol === "r57" && u?.agent_id)
@@ -293,11 +351,14 @@ export function feederPanel(
         return controller(id) === "未提供" ? "控制者未提供" : controller(id);
       },
       detail: (id) =>
-        units?.has(id)
-          ? unitReading(units.get(id), true)
-          : !stationOnly && actual
-            ? measurements(id, devices[id], network, actual)
-            : (connectionReading(id) ?? demoReading(id)),
+        electrical.extra.get(id) ??
+        (stationOnly && ["Line", "Transformer"].includes(devices[id].kind)
+          ? "支路 P/Q 缺测"
+          : units?.has(id)
+            ? unitReading(units.get(id), true)
+            : !stationOnly && actual
+              ? measurements(id, devices[id], network, actual)
+              : (connectionReading(id) ?? demoReading(id))),
       role(id) {
         if (mechanical.has(id)) {
           const kind = mechanical.get(id);
@@ -312,15 +373,7 @@ export function feederPanel(
         const battery = devices[id].kind === "Storage";
         const type = battery ? "储能" : "光伏";
         const name = u?.id ?? id.split(".").slice(1).join(".");
-        const kw = u
-          ? Number.isFinite(u.p_mw)
-            ? u.p_mw * 1000
-            : null
-          : stationOnly
-            ? null
-            : battery
-              ? actual?.battery_kw?.[batteryIndex(id)]
-              : actual?.pv_kw;
+        const kw = electrical.rows.get(id)?.injection;
         const color = battery
           ? ({ 充电: "#2369ac", 放电: "#007969" }[storageState(kw)] ??
             "#576a7a")
@@ -358,6 +411,11 @@ export function feederPanel(
         lastFrame.sites[stations.indexOf(network)].raw,
         mechanical.get(chosen),
       );
+    } else if (
+      (units || aggregate || !actual) &&
+      ["Line", "Transformer"].includes(d.kind)
+    ) {
+      reading.textContent = "此拍缺少支路 P/Q，不能用站级实交推算。";
     } else if (units) {
       reading.textContent =
         connectionReading(chosen) ?? "接线示意 · 此元件无独立量测";
@@ -376,6 +434,15 @@ export function feederPanel(
       reading.textContent = actual
         ? measurements(chosen, d, network, actual)
         : demoReading(chosen);
+    if (electrical?.extra.has(chosen)) {
+      const extra = electrical.extra.get(chosen);
+      if (
+        devices[chosen].kind === "Bus" ||
+        (!aggregate && actual && !electrical.rows.has(chosen))
+      )
+        reading.textContent += " · " + extra;
+      else reading.textContent = extra;
+    }
     $("detail").replaceChildren(title, terminals, reading);
     renderUnit(historyForDevice(), frameIndex);
   }
@@ -427,7 +494,7 @@ export function feederPanel(
   function configure(name, site) {
     devices = unitCatalog(catalogs[name], units);
     mechanical = new Map();
-    if (frames.meta?.protocol === "r59") {
+    if (isDeviceProtocol(frames.meta?.protocol)) {
       const keys = Object.keys(devices);
       const register = (kind, prefix, names) => {
         let marker = false;
@@ -489,6 +556,7 @@ export function feederPanel(
     chosen = Object.hasOwn(devices, chosen)
       ? chosen
       : (entries.find(([, d]) => d.kind === "Storage")?.[0] ?? entries[0][0]);
+    electrical = null;
     view.open(name, devices);
     view.select(chosen);
     list();

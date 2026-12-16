@@ -98,10 +98,10 @@ function buildBranchPath(a, b, slot = 0) {
 export class Schematic {
   constructor(root, { onHover, onSelect, brief, title }) {
     this.root = root;
-    this.svg = root.querySelector("#topoSvg");
-    this.titleEl = root.querySelector("#topoTitle");
-    this.metaEl = root.querySelector("#topoMeta");
-    this.toggleBtn = root.querySelector("#topoToggle");
+    this.svg = root.querySelector("#topoSvg, [data-topo=svg]");
+    this.titleEl = root.querySelector("#topoTitle, [data-topo=title]");
+    this.metaEl = root.querySelector("#topoMeta, [data-topo=meta]");
+    this.toggleBtn = root.querySelector("#topoToggle, [data-topo=toggle]");
     this.onHover = onHover;
     this.onSelect = onSelect;
     this.brief = brief;
@@ -434,8 +434,12 @@ export class Schematic {
       this.drawTarget(hovTarget, "hover");
     }
 
+    this.renderMeta(hovTarget || selTarget);
+  }
+
+  renderMeta(activeTarget) {
     const activeId = this.hoveredId || this.selectedId;
-    const activeTarget = hovTarget || selTarget;
+
     if (!activeId || !activeTarget) {
       this.metaEl.textContent = this.summaryText || "悬停沙盘或拓扑节点查看联动高亮";
       this.metaEl.classList.remove("is-active");

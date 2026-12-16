@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="/comparison-board.css" />
     <link rel="stylesheet" href="/mechanical.css" />
     <link rel="stylesheet" href="/decision-pair.css" />
+    <link rel="stylesheet" href="/feeder-topology.css" />
     <link rel="icon" href="/logo.svg" />
   </head>
   <body>
@@ -67,6 +68,7 @@
                   id="feeder"
                   aria-label="站内设备沙盘，拖动平移，滚轮缩放"
                 ></canvas>
+                <div class="flow-hud" id="flowHud"></div>
                 <div class="camera">
                   <button id="back">← 返回三站</button>
                   <b id="network"></b>
@@ -75,6 +77,15 @@
                   <button id="fit">全景</button>
                   <button id="heat" aria-pressed="true">电压热图</button>
                 </div>
+              </div>
+              <div class="flow-tools">
+                <button id="flowLayer" aria-pressed="true">有功流向</button>
+                <button id="valueLayer" aria-pressed="true">功率与电压</button>
+                <button id="branchLoad">导入配网量测</button>
+                <input type="file" id="branchFile" accept=".json" hidden />
+                <button id="branchReset" hidden>移除量测</button>
+                <small id="branchStatus" role="status"></small>
+                <div id="branchLegend"></div>
               </div>
               <div id="telemetry">
                 <div id="cells"></div>

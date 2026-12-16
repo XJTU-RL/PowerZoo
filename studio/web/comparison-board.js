@@ -1,3 +1,4 @@
+import { hasTerminal } from "./feeder-protocol.js";
 import { draw } from "./archipelago.js";
 import { feederPanel } from "./feeder-panel.js";
 import { gridMap } from "./grid-map.js";
@@ -52,7 +53,7 @@ function peerView(template, enter, onSelect, onCamera, onGrid) {
       inside && state.unitId
         ? values[0].devices?.find((d) => d.id === state.unitId)
         : null;
-    const p = ["r57", "r59"].includes(run.frames.meta?.protocol)
+    const p = hasTerminal(run.frames.meta?.protocol)
       ? device?.terminal_p_mw
       : device?.p_mw;
     info.textContent =

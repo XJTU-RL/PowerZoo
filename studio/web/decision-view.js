@@ -1,3 +1,4 @@
+import { isDeviceProtocol } from "./feeder-protocol.js";
 import { stations, controllers } from "./holds.js";
 import {
   policyName,
@@ -166,7 +167,7 @@ export function decisionSnapshot(frames, index, selected, unitId) {
     };
   }
   const unit = site?.devices?.find((u) => u.id === unitId);
-  if (meta.protocol === "r59") {
+  if (isDeviceProtocol(meta.protocol)) {
     const sum = (key) =>
       sites.every((s) => finite(s.raw[key]))
         ? sites.reduce((sum, s) => sum + s.raw[key], 0)
@@ -198,7 +199,7 @@ export function decisionSnapshot(frames, index, selected, unitId) {
     ]);
     return {
       title: site ? stations[i] : "三站合计",
-      policy: meta.arm + " · " + meta.plan,
+      policy: meta.policyLabel ?? meta.arm + " · " + meta.plan,
       cards: [
         [
           "上层派单（协议时刻）",
