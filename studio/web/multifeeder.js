@@ -38,9 +38,10 @@ const panel = feederPanel(seek, {
   onHeat: update,
 });
 const board = comparisonBoard(panel, enter, refreshGrid);
+const renderPair = createDecisionPair($("decisionPair"), seek);
 const differences = createDiff($("comparison"), seek, {
   pause,
-  renderPair: createDecisionPair($("decisionPair")),
+  renderPair,
   locate(i, target, run) {
     const station = stations.indexOf(target.station);
     if (station < 0) return;
@@ -59,6 +60,7 @@ const differences = createDiff($("comparison"), seek, {
     }
     seek(i);
     panel.locateUnit(target.id);
+    renderPair.selectMetric(target.metric);
     $("jumpPair").parentElement.scrollIntoView({ block: "start" });
   },
 });

@@ -70,3 +70,84 @@
 .decision-pair [role="alert"]:empty {
   display: none;
 }
+.paired-plot {
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: #f6fafc;
+  color: #334e62;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.pp-tools,
+.pp-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.pp-tools select,
+.pp-tools button {
+  font-size: 13px;
+  color: #244861;
+  background: white;
+  padding: 7px 10px;
+  border: 1px solid #ccdde7;
+  border-radius: 8px;
+}
+.pp-tools button {
+  margin-left: auto;
+  color: #963257;
+}
+.pp-legend {
+  margin-top: 10px;
+  font-weight: 600;
+}
+.pp-legend span {
+  color: #007468;
+}
+.pp-legend span:nth-child(2) {
+  color: #255cb3;
+}
+.pp-legend span:nth-child(3) {
+  color: #a23b64;
+}
+.pp-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+  border-top: 3px solid;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.pp-legend span:nth-child(2)::before {
+  border-top-style: dashed;
+}
+.pp-legend b {
+  margin-left: auto;
+}
+.paired-plot svg {
+  width: 100%;
+  height: 270px;
+  aspect-ratio: auto;
+  touch-action: pan-y;
+  fill: #425e71;
+  font-size: 12px;
+}
+.paired-plot small {
+  font-size: 12px;
+}
+@media (max-width: 680px) {
+  .paired-plot {
+    padding: 8px;
+  }
+  .pp-tools select,
+  .pp-tools button {
+    min-height: 44px;
+    max-width: 100%;
+  }
+  .pp-legend b,
+  .pp-tools button {
+    margin-left: 0;
+  }
+}

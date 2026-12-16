@@ -189,7 +189,11 @@ export function powerChannels(frames, selected, unitId) {
         });
       measure(terminal ? "terminal_p_mw" : "p_mw", "P", "MW");
       measure(terminal ? "terminal_q_mvar" : "q_mvar", "Q", "Mvar");
-      if (terminal) measure("target_mw", "指令增量", "MW");
+      if (terminal) {
+        measure("target_mw", "指令增量", "MW");
+        measure("p_mw", "设定有功", "MW");
+        measure("q_mvar", "设定无功", "Mvar");
+      }
       if (frames.meta?.protocol === "r59")
         measure("target_mvar", "无功指令", "Mvar");
     }
@@ -419,7 +423,8 @@ export function createDiff(
     locate && compare === pairedRows
       ? deviceNavigator(root, locate, pause)
       : null;
-  let pair = null;
+  let pair = null,
+    focused = [];
   let cached = [],
     runs = [],
     scope,
@@ -450,6 +455,7 @@ export function createDiff(
       return;
     }
     pair = [a, b];
+    focused = rows.filter((r) => r.focus);
     const meta = a.frames.meta;
     const interval = meta?.event
       ? meta.event.start_s +
@@ -512,7 +518,7 @@ export function createDiff(
   function paint() {
     navigator?.load(pair?.[0], pair?.[1]);
     navigator?.paint(index);
-    renderPair?.(pair?.[0], pair?.[1], index, scope, device);
+    renderPair?.(pair?.[0], pair?.[1], index, scope, device, focused);
     for (const fn of renderers) fn(index);
   }
   [left, right].forEach(

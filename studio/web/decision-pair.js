@@ -1,3 +1,4 @@
+import { createPairedPlot } from "./paired-plot.js";
 import {
   csvCell,
   downloadPair,
@@ -150,10 +151,28 @@ export function devicePairCSV(a, b, selected, unitId) {
   return "\uFEFF" + rows.join("\r\n");
 }
 
-export function createDecisionPair(root) {
+export function devicePlotData(frames, focused) {
+  const prefix = ["r57", "r59"].includes(frames.meta?.protocol)
+    ? "端口"
+    : "设定";
+  const names = { P: prefix + "有功 P", Q: prefix + "无功 Q" };
+  const weights = frames.map((f) => weight(f, frames.meta));
+  return {
+    times: frames.map((f) => f.device ?? f.t),
+    first: weights.findIndex((w) => w > 0),
+    last: weights.findLastIndex((w) => w > 0),
+    rows: focused.map((r) => ({
+      ...r,
+      key: r.target.metric,
+      name: names[r.target.metric] ?? r.target.metric,
+    })),
+  };
+}
+
+export function createDecisionPair(root, seek) {
   root.classList.add("decision-pair");
   root.hidden = true;
-  root.innerHTML = `<div class="dp-heading"><h3>同设备决策对照</h3><button type="button">导出设备逐帧对照 CSV</button></div><p role="alert"></p><div class="dp-runs"></div><div class="dp-table"><table><thead><tr><th>执行链</th><th>基准</th><th>对照</th><th>对照 − 基准</th></tr></thead><tbody></tbody></table></div><p>时刻依次为派单、执行、PCC 到账。光伏 P 含基态。本站实交相对并网点基线计算，差值不能单独归因于本设备。</p>`;
+  root.innerHTML = `<div class="dp-heading"><h3>同设备决策对照</h3><button type="button">导出设备逐帧对照 CSV</button></div><p role="alert"></p><div class="dp-runs"></div><div class="dp-chart"></div><div class="dp-table"><table><thead><tr><th>执行链</th><th>基准</th><th>对照</th><th>对照 − 基准</th></tr></thead><tbody></tbody></table></div><p>时刻依次为派单、执行、PCC 到账。光伏 P 含基态。本站实交相对并网点基线计算，差值不能单独归因于本设备。</p>`;
   const title = root.querySelector("h3"),
     runs = root.querySelector(".dp-runs"),
     body = root.querySelector("tbody");
@@ -168,6 +187,7 @@ export function createDecisionPair(root) {
     row.insertCell().textContent = label + " · " + unit;
     return [row.insertCell(), row.insertCell(), row.insertCell()];
   });
+  const chart = createPairedPlot(root.querySelector(".dp-chart"), seek, fmt);
   let cached;
   const message = root.querySelector('[role="alert"]');
   root.querySelector("button").onclick = () => {
@@ -183,9 +203,10 @@ export function createDecisionPair(root) {
       message.textContent = "设备导出失败 · " + err.message;
     }
   };
-  return (a, b, index, selected, unitId) => {
+  function render(a, b, index, selected, unitId, focused) {
     if (
       cached &&
+      cached.focused === focused &&
       cached.a === a &&
       cached.b === b &&
       cached.index === index &&
@@ -200,10 +221,20 @@ export function createDecisionPair(root) {
       cached?.selected !== selected
     )
       message.textContent = "";
-    cached = { a, b, index, selected, unitId };
+    const reload = cached?.focused !== focused || root.hidden;
+    cached = { a, b, index, selected, unitId, focused };
     const pair = decisionPair(a, b, index, selected, unitId);
     root.hidden = !pair;
-    if (!pair) return;
+    if (!pair) {
+      chart.load(null, index);
+      return;
+    }
+    if (reload)
+      chart.load(
+        focused.length ? devicePlotData(a.frames, focused) : null,
+        index,
+      );
+    else chart.paint(index);
     title.textContent = "同设备决策对照 · " + pair.title;
     [pair.left, pair.right].forEach((record, i) => {
       const [name, pref, clock] = cards[i];
@@ -217,5 +248,7 @@ export function createDecisionPair(root) {
       r.textContent = fmt(y);
       d.textContent = (delta > 0 ? "+" : "") + fmt(delta);
     });
-  };
+  }
+  render.selectMetric = chart.select;
+  return render;
 }
