@@ -4,7 +4,6 @@ import { plant, transformer } from "./grid-plant.js";
 import { flowReading, stations } from "./holds.js";
 import { demoGrid, parseGrid, gridAt } from "./grid-data.js";
 
-const $ = (id) => document.getElementById(id);
 const nodes = [
   null,
   [540, 559],
@@ -138,7 +137,11 @@ function terrain(c) {
   for (const i of [1, 2, 3]) stroke([generators[i], nodes[i]], navy, 5);
 }
 
-export function gridMap(enter, update) {
+export function gridMap(
+  enter,
+  update,
+  $ = document.getElementById.bind(document),
+) {
   const canvas = $("gridCanvas"),
     c = canvas.getContext("2d"),
     bg = document.createElement("canvas");
@@ -148,6 +151,7 @@ export function gridMap(enter, update) {
     current,
     targets = [];
   const select = $("asset");
+  select.replaceChildren();
   for (const id of [
     "G1",
     "G2",
@@ -158,7 +162,7 @@ export function gridMap(enter, update) {
     select.add(new Option(id.includes("-") ? "支路 " + id : id, id));
   select.onchange = () => {
     chosen = select.value;
-    update();
+    update(chosen);
   };
   function detail(data) {
     if (chosen.startsWith("G")) {
@@ -353,7 +357,7 @@ export function gridMap(enter, update) {
     if (!id) return;
     if (id.startsWith("port")) return enter(id.slice(4));
     select.value = chosen = id;
-    update();
+    update(chosen);
   };
   $("gridImport").onclick = () => $("gridFile").click();
   $("gridFile").onchange = async (e) => {
@@ -384,6 +388,9 @@ export function gridMap(enter, update) {
   return {
     reset,
     paint,
+    choose(id) {
+      select.value = chosen = id;
+    },
     readings(frames) {
       if (!dataset) return frames[0].synthetic ? frames.map(demoGrid) : null;
       return frames.trace

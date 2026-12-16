@@ -277,6 +277,38 @@ function particles(c, x, y, reading, time) {
   c.restore();
 }
 
+function messages(c, x, y, site, time) {
+  const dx = x - 540,
+    dy = y - 359,
+    len = Math.hypot(dx, dy);
+  const start = dx === 0 ? 18 : 56,
+    end = len - (dx === 0 ? 20 : 86);
+  c.save();
+  c.translate(540, 237);
+  c.rotate(Math.atan2(dy, dx));
+  const progress = (time * 0.9 + 0.35) % 1;
+  for (const up of [true, false]) {
+    if (!Number.isFinite(up ? site.offer : site.request)) continue;
+    const at = start + (up ? 1 - progress : progress) * (end - start);
+    const offset = up ? -14 : 14;
+    c.lineWidth = 1.6;
+    c.strokeStyle = up ? "#008881" : "#c5621d";
+    c.setLineDash([4, 5]);
+    c.beginPath();
+    c.moveTo(start, offset);
+    c.lineTo(end, offset);
+    c.stroke();
+    c.setLineDash([]);
+    c.fillStyle = c.strokeStyle;
+    c.strokeStyle = "white";
+    c.beginPath();
+    if (up) c.arc(at, offset, 6, 0, Math.PI * 2);
+    else c.roundRect(at - 6, offset - 6, 12, 12, 3);
+    c.fill();
+    c.stroke();
+  }
+  c.restore();
+}
 function battery(c, x, y, soc, kw, time) {
   if (!Number.isFinite(soc) || soc < 0 || soc > 1) return;
   c.save();
@@ -356,6 +388,8 @@ export function draw(canvas, selected, select, time, frame, display) {
     if (bus) {
       const site = frame.sites[id];
       if (display.weather?.[id]) drawZone(c, x, y, display.weather[id], time);
+      if (display.signals && frame.issued != null && site.devices)
+        messages(c, x, y, site, time);
       if (display.particles) particles(c, x, y, flowReading(frame, id), time);
       if (display.mode) {
         c.save();

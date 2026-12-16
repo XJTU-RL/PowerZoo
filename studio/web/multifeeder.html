@@ -6,66 +6,85 @@
     <title>多配网协同调频 · PowerZoo Studio</title>
     <link rel="stylesheet" href="/multifeeder.css" />
     <link rel="stylesheet" href="/unit-series.css" />
+    <link rel="stylesheet" href="/experiment-catalog.css" />
+    <link rel="stylesheet" href="/experiment-diff.css" />
+    <link rel="stylesheet" href="/decision-view.css" />
+    <link rel="stylesheet" href="/comparison-board.css" />
     <link rel="icon" href="/logo.svg" />
   </head>
   <body>
     <header>
       <img src="/logo.svg" width="32" alt="" /><strong>PowerZoo Studio</strong>
       <h1>多配网协同调频</h1>
-      <a href="/">单网分析 ↗</a><button id="weatherJump">分区天气 ↓</button
+      <a href="/">单网分析 ↗</a><button id="showCatalog">实验中心</button
+      ><button id="showDecisions">智能体决策 ↓</button
+      ><button id="weatherJump">分区天气 ↓</button
       ><button id="reset">合成演示</button><button id="load">导入轨迹</button
       ><input type="file" hidden id="file" accept=".gz,.jsonl,.json" />
     </header>
     <main>
+      <details id="catalog">
+        <summary>实验目录与多算法对比</summary>
+        <div id="catalogBody"></div>
+      </details>
+      <div id="runBar" hidden></div>
       <div class="bar">
         <b id="source"></b><span id="error" role="alert"></span
         ><span id="hint">点击主网查看九母线接线，点击配网岛进入站内沙盘</span>
       </div>
-      <section>
-        <div class="map">
-          <canvas aria-label="主网与三个配网，亦可使用站点按钮选择"></canvas>
-        </div>
-        <div id="transmission" hidden>
-          <div class="grid-toolbar">
-            <button id="gridBack">← 返回总览</button
-            ><strong>IEEE 9 Bus · 主网沙盘</strong><span id="gridSource"></span>
-          </div>
-          <div class="grid-window">
-            <canvas
-              id="gridCanvas"
-              aria-label="IEEE9 三机九母线主网，点击配网岛下钻"
-            ></canvas>
-          </div>
-          <div class="grid-toolbar">
-            <select id="asset" aria-label="主网元件"></select
-            ><span id="gridDetail"></span>
-          </div>
-        </div>
-        <div id="inside" hidden>
-          <div class="viewport">
-            <canvas
-              id="feeder"
-              aria-label="站内设备沙盘，拖动平移，滚轮缩放"
-            ></canvas>
-            <div class="camera">
-              <button id="back">← 返回三站</button>
-              <b id="network"></b>
-              <button id="minus" aria-label="缩小">−</button>
-              <button id="plus" aria-label="放大">＋</button>
-              <button id="fit">全景</button>
-              <button id="heat" aria-pressed="true">电压热图</button>
+      <section id="workspace">
+        <div id="maps">
+          <div class="run-map" id="primaryMap">
+            <div class="run-label" hidden></div>
+            <div class="map">
+              <canvas
+                aria-label="主网与三个配网，亦可使用站点按钮选择"
+              ></canvas>
             </div>
-          </div>
-          <div id="telemetry">
-            <div id="cells"></div>
-            <div id="heatLegend" hidden>
-              <span class="ramp"></span> <span id="scaleCaption"></span>
+            <div id="transmission" hidden>
+              <div class="grid-toolbar">
+                <button id="gridBack">← 返回总览</button
+                ><strong>IEEE 9 Bus · 主网沙盘</strong
+                ><span id="gridSource"></span>
+              </div>
+              <div class="grid-window">
+                <canvas
+                  id="gridCanvas"
+                  aria-label="IEEE9 三机九母线主网，点击配网岛下钻"
+                ></canvas>
+              </div>
+              <div class="grid-toolbar">
+                <select id="asset" aria-label="主网元件"></select
+                ><span id="gridDetail"></span>
+              </div>
             </div>
-            <b id="stationPower"></b>
-            <div id="exchange"></div>
-            <div id="thermalLegend" hidden>
-              线路负载率 · 青 &lt;80% · 橙 80% 至不足 100% · 红 ≥100% · 灰蓝缺测
-              · 蓝色选中
+            <div id="inside" hidden>
+              <div class="viewport">
+                <canvas
+                  id="feeder"
+                  aria-label="站内设备沙盘，拖动平移，滚轮缩放"
+                ></canvas>
+                <div class="camera">
+                  <button id="back">← 返回三站</button>
+                  <b id="network"></b>
+                  <button id="minus" aria-label="缩小">−</button>
+                  <button id="plus" aria-label="放大">＋</button>
+                  <button id="fit">全景</button>
+                  <button id="heat" aria-pressed="true">电压热图</button>
+                </div>
+              </div>
+              <div id="telemetry">
+                <div id="cells"></div>
+                <div id="heatLegend" hidden>
+                  <span class="ramp"></span> <span id="scaleCaption"></span>
+                </div>
+                <b id="stationPower"></b>
+                <div id="exchange"></div>
+                <div id="thermalLegend" hidden>
+                  线路负载率 · 青 &lt;80% · 橙 80% 至不足 100% · 红 ≥100% ·
+                  灰蓝缺测 · 蓝色选中
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -134,7 +153,8 @@
               <tbody id="portRows"></tbody>
             </table>
             <p id="gapNote"></p>
-            <button id="particles" aria-pressed="true">功率粒子</button>
+            <button id="signals" aria-pressed="true" hidden>通信图层</button
+            ><button id="particles" aria-pressed="true">功率粒子</button>
             <p id="flowNote"></p>
           </div>
         </aside>
@@ -157,6 +177,14 @@
           >
             导出 CSV
           </button>
+        </div>
+        <div id="comparison" hidden></div>
+        <div id="decisionSection">
+          <label id="traceChoice" hidden
+            >决策轨迹
+            <select id="traceRun"></select
+          ></label>
+          <div id="decisions"></div>
         </div>
         <div id="unitSeries" hidden></div>
         <div id="phases" hidden></div>

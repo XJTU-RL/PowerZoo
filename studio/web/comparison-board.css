@@ -1,0 +1,128 @@
+#maps,
+.run-map {
+  display: contents;
+}
+#catalog {
+  margin: 14px 0 8px;
+  border-radius: 16px;
+  padding: 12px 16px;
+  background: white;
+}
+#catalog summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: #086f69;
+}
+#showCatalog {
+  background: #15588b;
+  color: white;
+}
+#runBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+  color: #175673;
+}
+#runBar button {
+  font-size: 12px;
+  padding: 6px 10px;
+}
+#maps.comparing {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-content: start;
+  min-width: 0;
+}
+.comparing .run-map {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: white;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.run-label,
+.run-reading {
+  padding: 10px 12px;
+  font-size: 13px;
+  color: #315268;
+  overflow-wrap: anywhere;
+}
+.run-label {
+  background: #e3eefc;
+  color: #164a83;
+  font-weight: 650;
+}
+#primaryMap .run-label {
+  background: #d1f3e9;
+  color: #076259;
+}
+.comparing .map {
+  border-radius: 0;
+}
+.comparing .viewport {
+  min-height: 405px;
+}
+.comparing .unit-marker.changed {
+  box-shadow: 0 0 0 3px #f0a44e;
+}
+.comparing [data-ref="feeder"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.comparing [data-ref="inside"],
+.comparing [data-ref="transmission"] {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.comparing [data-ref="inside"] .camera,
+.comparing [data-ref="telemetry"],
+.comparing [data-ref="transmission"] .grid-toolbar {
+  display: none;
+}
+.comparing #gridCanvas {
+  min-width: 0;
+}
+.comparing [data-ref="gridCanvas"] {
+  aspect-ratio: 1080/690;
+}
+#workspace.paired {
+  align-items: start;
+}
+@media (max-width: 1360px) {
+  #workspace.paired {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 860px) {
+  #maps.comparing {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+#traceChoice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 16px 0 0;
+  color: #365775;
+}
+#traceRun {
+  max-width: 100%;
+  min-width: 0;
+}
+#signals {
+  padding: 6px 10px;
+  font-size: 13px;
+  margin-right: 6px;
+}
+#runBar small {
+  margin-right: auto;
+}

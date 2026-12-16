@@ -1,3 +1,7 @@
+import { createCatalog } from "./experiment-catalog.js";
+import { createDiff, incompatibility } from "./experiment-diff.js";
+import { createDecisionView } from "./decision-view.js";
+import { comparisonBoard } from "./comparison-board.js";
 import { gridMap } from "./grid-map.js";
 import { readMatrix } from "./matrix.js";
 import {
@@ -26,7 +30,41 @@ import {
 } from "./holds.js";
 
 const $ = (id) => document.getElementById(id);
-const panel = feederPanel(seek);
+const panel = feederPanel(seek, {
+  onSelect: (...args) => board.pick(...args),
+  onCamera: (s) => board.camera(s),
+  onHeat: update,
+});
+const board = comparisonBoard(panel, enter, refreshGrid);
+const differences = createDiff($("comparison"), seek);
+const decisions = new Map();
+let previousRuns;
+function renderDecisions(runs, unit) {
+  const picker = $("traceRun");
+  if (previousRuns !== runs) {
+    const last = previousRuns?.[+picker.value];
+    for (const [run, panel] of decisions)
+      if (!runs.includes(run)) {
+        panel.el.remove();
+        decisions.delete(run);
+      }
+    picker.replaceChildren(
+      ...runs.map((run, i) => new Option(run.label, String(i))),
+    );
+    picker.selectedIndex = Math.max(0, runs.indexOf(last));
+    $("traceChoice").hidden = runs.length === 1;
+    previousRuns = runs;
+  }
+  const run = runs[+picker.value];
+  if (!decisions.has(run)) {
+    const el = document.createElement("div");
+    $("decisions").append(el);
+    decisions.set(run, { el, render: createDecisionView(el, seek) });
+  }
+  for (const [key, panel] of decisions) panel.el.hidden = key !== run;
+  decisions.get(run).render(run.frames, index, selected, unit);
+}
+$("traceRun").onchange = update;
 let inside = false,
   transmission = false;
 const gridView = gridMap(enter, refreshGrid);
@@ -35,7 +73,7 @@ function refreshGrid() {
   update();
 }
 $("genMetric").onchange = refreshGrid;
-const canvas = document.querySelector("canvas");
+const canvas = $("primaryMap").querySelector("canvas");
 const names = ["总览", "主网", ...stations];
 const keys = ["overview", "grid", "0", "1", "2"];
 let selected = "grid",
@@ -664,6 +702,9 @@ function update() {
     $("flowNote").textContent = delta
       ? "紫色箭头表示相对基线的调节方向，指向主网表示减少进口。绝对潮流未知。"
       : "蓝色箭头表示 PCC 实际有功方向。零功率或缺测时不显示。";
+    if (display.signals && frames.meta?.matrix && !transmission)
+      $("flowNote").textContent +=
+        " 青色圆点为上报，橙色方块为生效指令。动画速度仅作示意。";
     if (transmission)
       gridView.render(
         f,
@@ -682,6 +723,25 @@ function update() {
         display,
       );
   }
+  analysis(meta ? time : f.t, reduced.matches ? 0 : performance.now() / 1000);
+}
+function analysis(time, motion) {
+  const unit = inside ? panel.unitId() : null;
+  const runs = board.runs;
+  $("comparison").hidden = runs.length < 2;
+  if (runs.length > 1) {
+    board.render({
+      index,
+      selected,
+      unitId: unit,
+      transmission,
+      time,
+      motion,
+      asset: $("asset").value,
+    });
+  }
+  differences(runs, index, selected, unit);
+  renderDecisions(runs, unit);
 }
 function enter(key) {
   const hash =
@@ -734,7 +794,7 @@ function select(key) {
   selected = key;
   plots = null;
   document
-    .querySelectorAll("nav button")
+    .querySelectorAll("#workspace nav button")
     .forEach((b, i) =>
       b.setAttribute(
         "aria-pressed",
@@ -747,7 +807,7 @@ names.forEach((name, i) => {
   const button = document.createElement("button");
   button.textContent = name;
   button.onclick = () => enter(keys[i]);
-  document.querySelector("nav").append(button);
+  document.querySelector("#workspace nav").append(button);
 });
 function pause() {
   cancelAnimationFrame(timer);
@@ -793,7 +853,57 @@ $("speed").onchange = () => {
 $("prev").onclick = () => seekSample(sample - 1);
 $("next").onclick = () => seekSample(sample + 1);
 $("scrub").oninput = (e) => seekSample(+e.target.value);
-function install(data, label, start) {
+let revision = 0;
+function runLabel(file, data, slot) {
+  return String.fromCharCode(65 + slot) + " · " + file;
+}
+async function loadExperiment(file, slot = 0, frequency = null) {
+  if (slot && frames[0].synthetic) throw Error("请先载入 A 作为基准");
+  const ticket = ++revision;
+  pause();
+  const data = await (/\.json(?:\.gz)?$/i.test(file.name)
+    ? readMatrix(file)
+    : readHolds(file));
+  if (frequency && data.meta?.matrix)
+    data.trace = await readInput(frequency, data);
+  if (ticket !== revision) throw Error("已切换载入任务");
+  if (slot === 0) {
+    install(data, "本地轨迹 · 未核验来源 · " + file.name, 0, file.name);
+    if (frequency && data.meta?.matrix)
+      $("inputStatus").textContent =
+        frequency.name + " · 无支援外部输入，仅供对照";
+  } else {
+    for (const run of board.runs) {
+      if (run.slot === slot) continue;
+      const reason = incompatibility(run.frames, data);
+      if (reason) throw Error(reason);
+    }
+    const label = runLabel(file.name, data, slot);
+    const peer = {
+      slot,
+      frames: data,
+      label,
+      display: presentation(data.meta),
+    };
+    peer.display.deviceLevel = data.meta?.protocol === "r57";
+    if (data.meta?.source === "external-bus8") {
+      peer.display.mode = peer.display.deviceLevel
+        ? deviceTeam
+        : (s) => modeName(s.raw.mode);
+      peer.display.shiftLabel = peer.display.deviceLevel
+        ? continuousLabel
+        : transferLabel;
+    }
+    board.set(
+      [...board.runs.filter((r) => r.slot !== slot), peer].sort(
+        (a, b) => a.slot - b.slot,
+      ),
+    );
+    refreshGrid();
+  }
+}
+function install(data, label, start, filename = label) {
+  revision++;
   pause();
   gridView.reset();
   frames = data;
@@ -802,6 +912,8 @@ function install(data, label, start) {
   index = start;
   sample = start;
   display = presentation(data.meta);
+  display.signals = $("signals").getAttribute("aria-pressed") === "true";
+  $("signals").hidden = !data.meta?.matrix;
   display.particles = $("particles").getAttribute("aria-pressed") === "true";
   timeline(data.meta);
   $("reportHead").hidden = display.order !== "分配";
@@ -834,6 +946,9 @@ function install(data, label, start) {
   $("error").textContent = "";
   $("source").textContent = label;
   $("scrub").max = (frames.trace ?? frames).length - 1;
+  board.set([
+    { slot: 0, frames: data, label: runLabel(filename, data, 0), display },
+  ]);
   select(selected);
 }
 function setNadir(data) {
@@ -860,6 +975,15 @@ $("inputFile").onchange = async (e) => {
   try {
     const trace = await readInput(file, data);
     if (frames !== data) return;
+    for (const run of board.runs.slice(1)) {
+      if (
+        run.frames.trace.some(
+          ([, hz], i) =>
+            Number.isFinite(hz) && Math.abs(hz - trace[i][1]) > 1e-8,
+        )
+      )
+        throw Error("外部频率与对照轨迹不一致");
+    }
     data.trace = trace;
     $("inputStatus").textContent =
       (display.renderTransfer ? "external-bus8 · " : "") +
@@ -881,13 +1005,7 @@ $("file").onchange = async (e) => {
   pause();
   $("load").disabled = $("reset").disabled = true;
   try {
-    install(
-      await (/\.json(?:\.gz)?$/i.test(file.name)
-        ? readMatrix(file)
-        : readHolds(file)),
-      "本地轨迹 · 未核验来源 · " + file.name,
-      0,
-    );
+    await loadExperiment(file);
   } catch (err) {
     $("error").textContent = "导入失败，保留原轨迹。" + err.message;
   } finally {
@@ -1030,8 +1148,20 @@ function downloadCsv(rows, name) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+createCatalog($("catalogBody"), loadExperiment);
+$("showCatalog").onclick = () => {
+  $("catalog").open = true;
+  $("catalog").scrollIntoView({ block: "start" });
+};
+$("showDecisions").onclick = () =>
+  $("decisionSection").scrollIntoView({ block: "start" });
 const zones = zonePanel(update);
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+$("signals").onclick = () => {
+  display.signals = !display.signals;
+  $("signals").setAttribute("aria-pressed", String(display.signals));
+  update();
+};
 $("particles").onclick = () => {
   display.particles = !display.particles;
   $("particles").setAttribute("aria-pressed", String(display.particles));
@@ -1048,6 +1178,7 @@ function animate(t) {
   if (!inside && !reduced.matches && t - last > 50) {
     if (transmission) gridView.paint(t / 1000);
     else draw(canvas, selected, enter, t / 1000, frames[index], display);
+    board.animate(t / 1000);
     last = t;
   }
   if (!reduced.matches) requestAnimationFrame(animate);

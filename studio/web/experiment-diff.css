@@ -1,0 +1,68 @@
+.experiment-diff {
+  background: white;
+  border-radius: 16px;
+  padding: 16px;
+  margin: 12px 0;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.experiment-diff .ed-tools {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.experiment-diff h2 {
+  margin: 0 8px 0 0;
+  font-size: 17px;
+}
+.experiment-diff label {
+  font-size: 13px;
+  min-width: 0;
+}
+.experiment-diff select {
+  max-width: min(56vw, 245px);
+  text-overflow: ellipsis;
+}
+.experiment-diff .ed-status {
+  margin: 9px 0;
+}
+.experiment-diff .ed-scroll {
+  overflow: auto;
+  max-height: 350px;
+}
+.experiment-diff table {
+  min-width: 900px;
+  white-space: nowrap;
+}
+.experiment-diff th {
+  position: sticky;
+  top: 0;
+  background: #eef5f6;
+  z-index: 1;
+}
+.experiment-diff td:first-child {
+  position: sticky;
+  left: 0;
+  background: #f5fafb;
+}
+.experiment-diff th:first-child {
+  left: 0;
+  z-index: 2;
+}
+.experiment-diff .ed-focus td {
+  background: #def5e9;
+  font-weight: 600;
+}
+.experiment-diff .ed-up {
+  color: #1364a2;
+}
+.experiment-diff .ed-down {
+  color: #a34a13;
+}
+.experiment-diff td button {
+  font-size: 12px;
+  padding: 6px 9px;
+  color: #07675f;
+  background: #e2f5ef;
+}

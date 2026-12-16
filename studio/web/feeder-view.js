@@ -100,7 +100,7 @@ export function markerSlots(anchors, w, h, top) {
   });
 }
 
-export function createView(canvas, onPick) {
+export function createView(canvas, onPick, onCamera = () => {}) {
   const c = canvas.getContext("2d");
   const { device, stroke, shadow, oval } = painter(c);
   let telemetry;
@@ -302,6 +302,9 @@ export function createView(canvas, onPick) {
         );
     }
   }
+  function sendCamera() {
+    onCamera({ cx, cy, scale, home });
+  }
   function fit() {
     home = true;
     cx = cy = 0;
@@ -324,6 +327,7 @@ export function createView(canvas, onPick) {
     cy += y * (1 / scale - 1 / next);
     scale = next;
     paint();
+    sendCamera();
   }
   function pick(u, v) {
     const dx = u - canvas.clientWidth / 2,
@@ -393,6 +397,7 @@ export function createView(canvas, onPick) {
     cx = drag.cx - x / scale;
     cy = drag.cy - y / scale;
     paint();
+    sendCamera();
   });
   canvas.addEventListener("pointercancel", () => (drag = null));
   canvas.addEventListener("pointerup", (e) => {
@@ -407,7 +412,8 @@ export function createView(canvas, onPick) {
       onPick(id);
     }
   });
-  new ResizeObserver(paint).observe(canvas);
+  const observer = new ResizeObserver(paint);
+  observer.observe(canvas);
   return {
     open(network, catalog) {
       clearMarkers();
@@ -432,8 +438,22 @@ export function createView(canvas, onPick) {
       selected = id;
       paint();
     },
+    camera(state) {
+      ({ cx, cy, scale, home } = state);
+      paint();
+    },
+    snapshot() {
+      return { cx, cy, scale, home };
+    },
+    destroy() {
+      observer.disconnect();
+      clearMarkers();
+    },
     focus,
-    fit,
+    fit() {
+      fit();
+      sendCamera();
+    },
     zoom,
     close() {
       clearMarkers();

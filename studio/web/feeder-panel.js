@@ -4,7 +4,6 @@ import { catalogs } from "./feeder-catalog.js";
 import { stations, storageState } from "./holds.js";
 import { names } from "./scene.js";
 
-const $ = (id) => document.getElementById(id);
 const unit = (v, s, n = 2) =>
   Number.isFinite(v) ? Number(v.toFixed(n)).toFixed(n) + " " + s : "缺测";
 const pct = (v) => (Number.isFinite(v) ? unit(v * 100, "%") : "缺测");
@@ -113,7 +112,17 @@ function unitReading(u, compact = false) {
   return fields.join(" · ");
 }
 
-export function feederPanel(seek) {
+export function feederPanel(
+  seek,
+  {
+    lookup = document.getElementById.bind(document),
+    onSelect = () => {},
+    onCamera,
+    onHeat = () => {},
+    peer = false,
+  } = {},
+) {
+  const $ = lookup;
   const renderUnit = createUnitSeries($("unitSeries"), seek);
   let frames, frameIndex, series, seriesKey;
   function controller(id = chosen) {
@@ -180,13 +189,14 @@ export function feederPanel(seek) {
   }
   let units, signature;
   let network, devices, chosen, actual, aggregate, power;
-  const view = createView($("feeder"), (id) => pick(id, false));
+  const view = createView($("feeder"), (id) => pick(id, false), onCamera);
   let weather, weatherTime;
   let heatEnabled = true;
   const heat = $("heat");
   heat.onclick = () => {
     heatEnabled = !heatEnabled;
     refreshMap();
+    onHeat();
   };
   function refreshMap() {
     const levels = new Map();
@@ -301,6 +311,7 @@ export function feederPanel(seek) {
   }
   let lastFrame;
   function detail() {
+    if (peer) return;
     const d = devices[chosen];
     if (!d) return;
     const title = document.createElement("b");
@@ -343,15 +354,18 @@ export function feederPanel(seek) {
     $("detail").replaceChildren(title, terminals, reading);
     renderUnit(historyForDevice(), frameIndex);
   }
-  function pick(id, focus) {
+  function pick(id, focus, notify = true) {
     if (!devices[id]) return;
     chosen = id;
     if (focus) view.focus(id);
+    else view.select(id);
     detail();
+    if (notify) onSelect(id, focus);
     for (const b of $("devices").children)
       b.setAttribute("aria-pressed", String(b.dataset.key === id));
   }
   function list() {
+    if (peer) return;
     const q = $("search").value.trim().toLowerCase();
     $("devices").replaceChildren();
     for (const [id, d] of Object.entries(devices)) {
@@ -431,6 +445,19 @@ export function feederPanel(seek) {
   }
   return {
     open,
+    heatEnabled: () => heatEnabled,
+    syncHeat: (value) => {
+      if (value !== heatEnabled) {
+        heatEnabled = value;
+        lastFrame = null;
+      }
+    },
+    selection: () => chosen,
+    unitId: () => units?.get(chosen)?.id ?? null,
+    pick: (id, focus = false) => pick(id, focus, false),
+    camera: view.camera,
+    snapshot: view.snapshot,
+    destroy: view.destroy,
     close: () => {
       view.close();
       renderUnit(null);

@@ -1,0 +1,85 @@
+.exp-catalog {
+  padding: 12px 0;
+  color: #203f58;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.exp-catalog .ec-tools,
+.exp-catalog .ec-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.exp-catalog [hidden] {
+  display: none !important;
+}
+.exp-catalog .ec-tools + .ec-tools {
+  margin-top: 10px;
+}
+.exp-catalog .ec-tools input[type="search"] {
+  flex: 1 1 230px;
+  min-width: 0;
+  border: 1px solid #c4d5de;
+  border-radius: 10px;
+  padding: 9px;
+}
+.exp-catalog button,
+.exp-catalog select {
+  font-size: 13px;
+  padding: 7px 10px;
+  max-width: 100%;
+}
+.exp-catalog .ec-add,
+.exp-catalog .ec-controls button:nth-last-child(4) {
+  color: white;
+  background: #08796d;
+}
+.exp-catalog .ec-status {
+  color: #075f56;
+}
+.exp-catalog .ec-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 4px;
+  border-bottom: 1px solid #dce6ed;
+}
+.exp-catalog small {
+  font-size: 12px;
+}
+.exp-catalog .ec-list {
+  margin-block: 6px;
+}
+.exp-catalog .ec-main small {
+  display: block;
+}
+.exp-catalog .ec-controls select {
+  max-width: 150px;
+}
+.exp-catalog .ec-slot {
+  background: #d9f0ed;
+  color: #075f56;
+  min-width: 32px;
+}
+.exp-catalog .ec-slot:hover {
+  background: #08796d;
+  color: white;
+}
+.exp-catalog .ec-hash {
+  grid-column: 1/-1;
+}
+@media (max-width: 1050px) {
+  .exp-catalog .ec-row {
+    grid-template-columns: 1fr 1fr;
+  }
+  .exp-catalog .ec-controls {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 620px) {
+  .exp-catalog .ec-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

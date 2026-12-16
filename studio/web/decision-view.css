@@ -1,0 +1,115 @@
+.dv-panel {
+  background: white;
+  border-radius: 18px;
+  padding: 16px;
+  margin-top: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: #183851;
+}
+.dv-panel [hidden],
+.dv-panel .dv-error:empty {
+  display: none !important;
+}
+.dv-panel .dv-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.dv-panel .dv-head h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.dv-panel .dv-head b {
+  font-size: 13px;
+  color: #086f69;
+  margin-right: auto;
+}
+.dv-panel .dv-head select {
+  max-width: 100%;
+  min-width: 0;
+}
+.dv-panel .dv-head button {
+  font-size: 12px;
+  padding: 7px 10px;
+}
+.dv-panel .dv-error {
+  color: #a13423;
+}
+.dv-panel .dv-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+.dv-panel .dv-cards > div,
+.dv-panel .dv-extra {
+  background: #f3f8fa;
+  padding: 12px;
+  border-radius: 12px;
+}
+.dv-panel .dv-cards time {
+  font-size: 12px;
+  color: #395a73;
+}
+.dv-panel dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 12px;
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.dv-panel dt {
+  color: #567083;
+}
+.dv-panel dd {
+  margin: 0;
+  text-align: right;
+}
+.dv-panel .dv-extra {
+  margin-top: 10px;
+  max-height: 300px;
+  overflow: auto;
+}
+.dv-panel .dv-extra dl {
+  grid-template-columns: repeat(2, auto minmax(0, 1fr));
+  margin: 0;
+  gap: 7px 15px;
+}
+@media (max-width: 940px) {
+  .dv-panel .dv-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dv-panel .dv-extra dl {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+}
+.dv-distribution {
+  max-width: 680px;
+  margin-top: 12px;
+}
+.dv-distribution div {
+  display: grid;
+  grid-template-columns: 110px 1fr 68px;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.dv-distribution meter {
+  width: 100%;
+  min-width: 0;
+}
+.dv-distribution b {
+  text-align: right;
+}
+.dv-panel .dv-cards > div {
+  border-top: 3px solid #2771b5;
+}
+.dv-panel .dv-cards > div:nth-child(2) {
+  border-color: #c57524;
+}
+.dv-panel .dv-cards > div:last-child {
+  border-color: #087970;
+}
