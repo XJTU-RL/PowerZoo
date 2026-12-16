@@ -1,0 +1,239 @@
+{
+  "schema": "powerzoo.visualization.v1",
+  "networks": {
+    "West": {
+      "devices": {
+        "Bus.1": {"kind": "Bus", "parents": []},
+        "Bus.2": {"kind": "Bus", "parents": []},
+        "Vsource.grid": {"kind": "Vsource", "parents": ["Bus.1"]},
+        "Line.main": {"kind": "Line", "parents": ["Bus.1", "Bus.2"]},
+        "Storage.s": {"kind": "Storage", "parents": ["Bus.2"], "max_kw": 20, "max_kwh": 10, "ramp_kw_s": 20},
+        "PVSystem.pv": {"kind": "PVSystem", "parents": ["Bus.2"]},
+        "Load.home": {"kind": "Load", "parents": ["Bus.2"]}
+      }
+    },
+    "East": {
+      "devices": {
+        "Bus.1": {"kind": "Bus", "parents": []},
+        "Bus.2": {"kind": "Bus", "parents": []},
+        "Vsource.grid": {"kind": "Vsource", "parents": ["Bus.1"]},
+        "Line.main": {"kind": "Line", "parents": ["Bus.1", "Bus.2"]},
+        "Storage.s": {"kind": "Storage", "parents": ["Bus.2"], "max_kw": 20, "max_kwh": 10, "ramp_kw_s": 20},
+        "PVSystem.pv": {"kind": "PVSystem", "parents": ["Bus.2"]},
+        "Load.home": {"kind": "Load", "parents": ["Bus.2"]}
+      }
+    }
+  },
+  "runs": [
+    {
+      "id": "A",
+      "source": "synthetic",
+      "frames": [
+        {
+          "t_s": 0,
+          "issued_s": null,
+          "received_s": 0.1,
+          "networks": {
+            "West": {
+              "readings": {
+                "Bus.1": {"voltage_pu": {"A": 1.01}},
+                "Bus.2": {"voltage_pu": {"A": 0.9885}},
+                "Vsource.grid": {"powers": [[-43, -9]]},
+                "Line.main": {"closed": true, "powers": [[43, 9], [-43, -9]], "loading_pu": 0.4393},
+                "Storage.s": {"powers": [[0, 0]], "target_kw": 0, "set_kw": 0, "set_kvar": 0, "soc": 0.52, "agent_id": "West/storage", "active": true},
+                "PVSystem.pv": {"powers": [[-22, -1]], "agent_id": null},
+                "Load.home": {"powers": [[65, 10]]}
+              },
+              "agents": {"West/storage": {"observation": [43, 22], "action": [0], "reward": 0, "credit": 0}},
+              "weather": {"cloud_pct": 10, "wind_deg": 120, "wind_mps": 3, "temp_c": 20, "poa_wm2": 660, "pv_kw": 22, "wind_kw": 0}
+            },
+            "East": {
+              "readings": {
+                "Bus.1": {"voltage_pu": {"A": 1.01}},
+                "Bus.2": {"voltage_pu": {"A": 0.9835}},
+                "Vsource.grid": {"powers": [[-53, -9]]},
+                "Line.main": {"closed": true, "powers": [[53, 9], [-53, -9]], "loading_pu": 0.5376},
+                "Storage.s": {"powers": [[0, 0]], "target_kw": 0, "set_kw": 0, "set_kvar": 0, "soc": 0.52, "agent_id": "East/storage", "active": true},
+                "PVSystem.pv": {"powers": [[-12, -1]], "agent_id": null},
+                "Load.home": {"powers": [[65, 10]]}
+              },
+              "agents": {"East/storage": {"observation": [53, 12], "action": [0], "reward": 0, "credit": 0}},
+              "weather": {"cloud_pct": 40, "wind_deg": 120, "wind_mps": 3, "temp_c": 20, "poa_wm2": 360, "pv_kw": 12, "wind_kw": 0}
+            }
+          }
+        },
+        {
+          "t_s": 1,
+          "issued_s": 0.9,
+          "received_s": 1.1,
+          "networks": {
+            "West": {
+              "readings": {
+                "Bus.1": {"voltage_pu": {"A": 1.01}},
+                "Bus.2": {"voltage_pu": {"A": 0.993}},
+                "Vsource.grid": {"powers": [[-34, -9]]},
+                "Line.main": {"closed": true, "powers": [[34, 9], [-34, -9]], "loading_pu": 0.3517},
+                "Storage.s": {"powers": [[-10, 0]], "target_kw": 11, "set_kw": 10, "set_kvar": 0, "soc": 0.519722, "agent_id": "West/storage", "active": true},
+                "PVSystem.pv": {"powers": [[-21, -1]], "agent_id": null},
+                "Load.home": {"powers": [[65, 10]]}
+              },
+              "agents": {"West/storage": {"observation": [34, 21], "action": [11], "reward": -0.34, "credit": 0}},
+              "weather": {"cloud_pct": 11, "wind_deg": 120, "wind_mps": 3, "temp_c": 20, "poa_wm2": 630, "pv_kw": 21, "wind_kw": 0}
+            },
+            "East": {
+              "readings": {
+                "Bus.1": {"voltage_pu": {"A": 1.01}},
+                "Bus.2": {"voltage_pu": {"A": 0.978}},
+                "Vsource.grid": {"powers": [[-64, -9]]},
+                "Line.main": {"closed": true, "powers": [[64, 9], [-64, -9]], "loading_pu": 0.6463},
+                "Storage.s": {"powers": [[10, 0]], "target_kw": -9, "set_kw": -10, "set_kvar": 0, "soc": 0.520278, "agent_id": "East/storage", "active": true},
+                "PVSystem.pv": {"powers": [[-11, -1]], "agent_id": null},
+                "Load.home": {"powers": [[65, 10]]}
+              },
+              "agents": {"East/storage": {"observation": [64, 11], "action": [-9], "reward": -0.64, "credit": 0}},
+              "weather": {"cloud_pct": 41, "wind_deg": 120, "wind_mps": 3, "temp_c": 20, "poa_wm2": 330, "pv_kw": 11, "wind_kw": 0}
+            }
+          }
+        },
+        {
+          "t_s": 2,
+          "issued_s": 1.9,
+          "received_s": 2.1,
+          "networks": {
+            "West": {
+              "readings": {
+                "Bus.1": {"voltage_pu": {"A": 1.01}},
+                "Bus.2": {"voltage_pu": {"A": 0.9895}},
+                "Vsource.grid": {"powers": [[-41, -9]]},
+                "Line.main": {"closed": true, "powers": [[41, 9], [-41, -9]], "loading_pu": 0.4198},
+                "Storage.s": {"powers": [[-4, 0]], "target_kw": 4, "set_kw": 4, "set_kvar": 0, "soc": 0.519611, "agent_id": "West/storage", "active": false},
+                "PVSystem.pv": {"powers": [[-20, -1]], "agent_id": null},
+                "Load.home": {"powers": [[65, 10]]}
+              },
+              "agents": {"West/storage": {"observation": [41, 20], "action": [4], "reward": -0.41, "credit": null}},
+              "weather": {"cloud_pct": 12, "wind_deg": 120, "wind_mps": 3, "temp_c": 20, "poa_wm2": 600, "pv_kw": 20, "wind_kw": 0}
+            },
+            "East": {
+              "readings": {
+                "Bus.1": {"voltage_pu": {"A": 1.01}},
+                "Bus.2": {"voltage_pu": {"A": 0.9805}},
+                "Vsource.grid": {"powers": [[-59, -9]]},
+                "Line.main": {"closed": true, "powers": [[59, 9], [-59, -9]], "loading_pu": 0.5968},
+                "Storage.s": {"powers": [[4, 0]], "target_kw": -4, "set_kw": -4, "set_kvar": 0, "soc": 0.520389, "agent_id": "East/storage", "active": false},
+                "PVSystem.pv": {"powers": [[-10, -1]], "agent_id": null},
+                "Load.home": {"powers": [[65, 10]]}
+              },
+              "agents": {"East/storage": {"observation": [59, 10], "action": [-4], "reward": -0.59, "credit": null}},
+              "weather": {"cloud_pct": 42, "wind_deg": 120, "wind_mps": 3, "temp_c": 20, "poa_wm2": 300, "pv_kw": 10, "wind_kw": 0}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "source": "synthetic",
+      "frames": [
+        {
+          "t_s": 0,
+          "issued_s": null,
+          "received_s": 0.1,
+          "networks": {
+            "West": {
+              "readings": {
+                "Bus.1": {"voltage_pu": {"A": 1.01}},
+                "Bus.2": {"voltage_pu": {"A": 0.9885}},
+                "Vsource.grid": {"powers": [[-43, -9]]},
+                "Line.main": {"closed": true, "powers": [[43, 9], [-43, -9]], "loading_pu": 0.4393},
+                "Storage.s": {"powers": [[0, 0]], "target_kw": 0, "set_kw": 0, "set_kvar": 0, "soc": 0.52, "agent_id": "West/storage", "active": true},
+                "PVSystem.pv": {"powers": [[-22, -1]], "agent_id": null},
+                "Load.home": {"powers": [[65, 10]]}
+              },
+              "agents": {"West/storage": {"observation": [43, 22], "action": [0], "reward": 0, "credit": 0}},
+              "weather": {"cloud_pct": 10, "wind_deg": 120, "wind_mps": 3, "temp_c": 20, "poa_wm2": 660, "pv_kw": 22, "wind_kw": 0}
+            },
+            "East": {
+              "readings": {
+                "Bus.1": {"voltage_pu": {"A": 1.01}},
+                "Bus.2": {"voltage_pu": {"A": 0.9835}},
+                "Vsource.grid": {"powers": [[-53, -9]]},
+                "Line.main": {"closed": true, "powers": [[53, 9], [-53, -9]], "loading_pu": 0.5376},
+                "Storage.s": {"powers": [[0, 0]], "target_kw": 0, "set_kw": 0, "set_kvar": 0, "soc": 0.52, "agent_id": "East/storage", "active": true},
+                "PVSystem.pv": {"powers": [[-12, -1]], "agent_id": null},
+                "Load.home": {"powers": [[65, 10]]}
+              },
+              "agents": {"East/storage": {"observation": [53, 12], "action": [0], "reward": 0, "credit": 0}},
+              "weather": {"cloud_pct": 40, "wind_deg": 120, "wind_mps": 3, "temp_c": 20, "poa_wm2": 360, "pv_kw": 12, "wind_kw": 0}
+            }
+          }
+        },
+        {
+          "t_s": 1,
+          "issued_s": 0.9,
+          "received_s": 1.1,
+          "networks": {
+            "West": {
+              "readings": {
+                "Bus.1": {"voltage_pu": {"A": 1.01}},
+                "Bus.2": {"voltage_pu": {"A": 0.9905}},
+                "Vsource.grid": {"powers": [[-39, -9]]},
+                "Line.main": {"closed": true, "powers": [[39, 9], [-39, -9]], "loading_pu": 0.4002},
+                "Storage.s": {"powers": [[-5, 0]], "target_kw": 6, "set_kw": 5, "set_kvar": 0, "soc": 0.519861, "agent_id": "West/storage", "active": true},
+                "PVSystem.pv": {"powers": [[-21, -1]], "agent_id": null},
+                "Load.home": {"powers": [[65, 10]]}
+              },
+              "agents": {"West/storage": {"observation": [39, 21], "action": [6], "reward": -0.39, "credit": 0}},
+              "weather": {"cloud_pct": 11, "wind_deg": 120, "wind_mps": 3, "temp_c": 20, "poa_wm2": 630, "pv_kw": 21, "wind_kw": 0}
+            },
+            "East": {
+              "readings": {
+                "Bus.1": {"voltage_pu": {"A": 1.01}},
+                "Bus.2": {"voltage_pu": {"A": 0.9805}},
+                "Vsource.grid": {"powers": [[-59, -9]]},
+                "Line.main": {"closed": true, "powers": [[59, 9], [-59, -9]], "loading_pu": 0.5968},
+                "Storage.s": {"powers": [[5, 0]], "target_kw": -4, "set_kw": -5, "set_kvar": 0, "soc": 0.520139, "agent_id": "East/storage", "active": true},
+                "PVSystem.pv": {"powers": [[-11, -1]], "agent_id": null},
+                "Load.home": {"powers": [[65, 10]]}
+              },
+              "agents": {"East/storage": {"observation": [59, 11], "action": [-4], "reward": -0.59, "credit": 0}},
+              "weather": {"cloud_pct": 41, "wind_deg": 120, "wind_mps": 3, "temp_c": 20, "poa_wm2": 330, "pv_kw": 11, "wind_kw": 0}
+            }
+          }
+        },
+        {
+          "t_s": 2,
+          "issued_s": 1.9,
+          "received_s": 2.1,
+          "networks": {
+            "West": {
+              "readings": {
+                "Bus.1": {"voltage_pu": {"A": 1.01}},
+                "Bus.2": {"voltage_pu": {"A": 0.992}},
+                "Vsource.grid": {"powers": [[-36, -9]]},
+                "Line.main": {"closed": true, "powers": [[36, 9], [-36, -9]], "loading_pu": 0.3711},
+                "Storage.s": {"powers": [[-9, 0]], "target_kw": 9, "set_kw": 9, "set_kvar": 0, "soc": 0.519611, "agent_id": "West/storage", "active": false},
+                "PVSystem.pv": {"powers": [[-20, -1]], "agent_id": null},
+                "Load.home": {"powers": [[65, 10]]}
+              },
+              "agents": {"West/storage": {"observation": [36, 20], "action": [9], "reward": -0.36, "credit": null}},
+              "weather": {"cloud_pct": 12, "wind_deg": 120, "wind_mps": 3, "temp_c": 20, "poa_wm2": 600, "pv_kw": 20, "wind_kw": 0}
+            },
+            "East": {
+              "readings": {
+                "Bus.1": {"voltage_pu": {"A": 1.01}},
+                "Bus.2": {"voltage_pu": {"A": 0.978}},
+                "Vsource.grid": {"powers": [[-64, -9]]},
+                "Line.main": {"closed": true, "powers": [[64, 9], [-64, -9]], "loading_pu": 0.6463},
+                "Storage.s": {"powers": [[9, 0]], "target_kw": -9, "set_kw": -9, "set_kvar": 0, "soc": 0.520389, "agent_id": "East/storage", "active": false},
+                "PVSystem.pv": {"powers": [[-10, -1]], "agent_id": null},
+                "Load.home": {"powers": [[65, 10]]}
+              },
+              "agents": {"East/storage": {"observation": [64, 10], "action": [-9], "reward": -0.64, "credit": null}},
+              "weather": {"cloud_pct": 42, "wind_deg": 120, "wind_mps": 3, "temp_c": 20, "poa_wm2": 300, "pv_kw": 10, "wind_kw": 0}
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
