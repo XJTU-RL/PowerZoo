@@ -52,10 +52,9 @@ function peerView(template, enter, onSelect, onCamera, onGrid) {
       inside && state.unitId
         ? values[0].devices?.find((d) => d.id === state.unitId)
         : null;
-    const p =
-      run.frames.meta?.protocol === "r57"
-        ? device?.terminal_p_mw
-        : device?.p_mw;
+    const p = ["r57", "r59"].includes(run.frames.meta?.protocol)
+      ? device?.terminal_p_mw
+      : device?.p_mw;
     info.textContent =
       display.order +
       " " +

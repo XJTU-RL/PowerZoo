@@ -125,6 +125,8 @@ function chart(
 function terminalPanel(root, series, onSeek) {
   const box = node(root, "div", "us-terminal");
   const target = node(box, "div", "");
+  const bounds =
+    series.protocol === "r59" ? node(box, "div", "us-limits") : null;
   const set = node(box, "div", "");
   const meter = node(box, "div", "");
   const phases =
@@ -149,6 +151,18 @@ function terminalPanel(root, series, onSeek) {
       ),
     update(row) {
       target.textContent = "有功增量指令 " + number(row?.target_mw, "MW", 6);
+      if (bounds) {
+        target.textContent +=
+          " · 无功指令 " + number(row?.target_mvar, "Mvar", 6);
+        bounds.textContent =
+          "1 秒可持续增量目标上限 " +
+          number(row?.cap_mw, "MW", 6) +
+          " · 下拍可达增量 [" +
+          number(row?.next_lower_mw, "MW", 6) +
+          ", " +
+          number(row?.next_upper_mw, "MW", 6) +
+          "]";
+      }
       set.textContent =
         "执行设定 P " +
         number(row?.set_p_mw, "MW", 6) +
@@ -201,8 +215,9 @@ export function createUnitSeries(root, onSeek) {
         "us-meta",
         "量测来源 · " + sourceText + " ｜ P、Q 以注入为正",
       );
-      const terminal =
-        series.protocol === "r57" ? terminalPanel(root, series, onSeek) : null;
+      const terminal = ["r57", "r59"].includes(series.protocol)
+        ? terminalPanel(root, series, onSeek)
+        : null;
       const plots = node(root, "div", "us-plots");
       const curves = [
         chart(
@@ -228,12 +243,20 @@ export function createUnitSeries(root, onSeek) {
           : chart(plots, series, "available_mw", "可用出力", "MW", 1, onSeek),
       ];
       if (terminal) curves.push(...terminal.curves(plots));
+      if (series.protocol === "r59")
+        for (const [field, label] of [
+          ["cap_mw", "1 秒增量目标上限"],
+          ["next_lower_mw", "下拍增量下界"],
+          ["next_upper_mw", "下拍增量上界"],
+        ]) {
+          curves.push(chart(plots, series, field, label, "MW", 1, onSeek));
+        }
       const ramp = node(root, "div", "us-meta");
       render = (i) => {
         const row = samples[i];
         description.textContent =
           identity +
-          (terminal
+          (series.protocol === "r57"
             ? preferenceLabel(row)
             : (row?.controller ?? controller ?? "未提供"));
         terminal?.update(row);

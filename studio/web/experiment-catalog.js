@@ -27,7 +27,7 @@ export async function manifests(files) {
   const directories = new Map();
   for (const file of files) {
     if (
-      !["design.json", "results.json"].includes(file.name) ||
+      !["design.json", "results.json", "test.json"].includes(file.name) ||
       file.size > 4 * 1024 * 1024
     )
       continue;
@@ -46,8 +46,10 @@ export async function manifests(files) {
   }
   return (file) => {
     const map = directories.get(pathOf(file).slice(0, -file.name.length));
+    const test = map?.get("test.json");
     const entry =
-      map?.get("results.json")?.[file.name.replace(/\.jsonl?(\.gz)?$/i, "")];
+      map?.get("results.json")?.[file.name.replace(/\.jsonl?(\.gz)?$/i, "")] ??
+      (Array.isArray(test) ? test.find((e) => e?.file === file.name) : null);
     if (!/^[0-9a-f]{64}$/i.test(entry?.sha256)) return null;
     const design = map.get("design.json");
     return { entry, design };
@@ -124,6 +126,30 @@ export async function inspectTrace(file) {
       };
     }
     return null;
+  }
+  // R5.9 的协议标记在大数组之后，目录仅索引头部，完整读取时再核验。
+  const sitePos = text.search(/,\s*"sites"\s*:\s*\[\s*\[/);
+  if (sitePos > 0 && text.includes('"scenario"') && text.includes('"label"')) {
+    const head = JSON.parse(text.slice(0, sitePos) + "}");
+    const scenario = /^p(\d+)-c(\d+)$/.exec(head.scenario);
+    const label = /^(both|pair|physics|random)-(\d+)$/.exec(head.label);
+    if (
+      !scenario ||
+      !label ||
+      !Array.isArray(head.action) ||
+      typeof head.plan !== "string"
+    )
+      return null;
+    return {
+      format: "R5.9",
+      source: "外部 Bus8 · " + head.plan,
+      algorithm: label[1],
+      seed: label[2],
+      scenario: +scenario[2],
+      step: +scenario[1],
+      frequency: "step" + scenario[1] + ".csv",
+      version: head.study_commit,
+    };
   }
   const pos = text.search(/,\s*"rows"\s*:\s*\[/);
   if (pos < 0) return null;
@@ -344,6 +370,7 @@ export function createCatalog(
               ["上层模型", design?.models?.upper],
               ["下层模型", design?.models?.lower],
               ["检查点", entry?.checkpoint],
+              ["策略指纹", entry?.policy?.length === 64 ? entry.policy : null],
             ]
               .filter(([, v]) => typeof v === "string")
               .map(([n, v]) => " · " + n + " " + v)

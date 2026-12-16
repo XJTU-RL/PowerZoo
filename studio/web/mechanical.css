@@ -1,0 +1,65 @@
+.mechanical-panel {
+  margin: 14px 0;
+  padding: 14px;
+  background: #eef5f7;
+  border-radius: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.mechanical-panel[hidden] {
+  display: none !important;
+}
+.mechanical-panel > div:first-child,
+.mechanical-cards > div > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.mechanical-panel h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.mechanical-panel b {
+  color: #086f69;
+}
+.mechanical-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 10px 0;
+}
+.mechanical-cards > div {
+  background: #fff;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #d2e2e9;
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.mechanical-cards > div.mechanical-focus {
+  border-color: #087970;
+}
+.mechanical-cards dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 7px 10px;
+  margin: 10px 0 0;
+}
+.mechanical-cards dt {
+  color: #536d82;
+}
+.mechanical-cards dd {
+  margin: 0;
+  text-align: right;
+}
+.mechanical-cards .mechanical-alert {
+  color: #b43c1d;
+  font-weight: 700;
+}
+@media (max-width: 1080px) {
+  .mechanical-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

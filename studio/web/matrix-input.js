@@ -1,7 +1,9 @@
+import { readInput59 } from "./matrix59.js";
 import { matrixOrder } from "./matrix.js";
 import { stations } from "./holds.js";
 // 无支援输入只供对照，绝不从执行功率反推闭环频率。
 export async function readInput(file, frames) {
+  if (frames.meta?.protocol === "r59") return readInput59(file, frames);
   const {
     step_mw: step,
     nominal_hz,
@@ -46,6 +48,7 @@ export async function readInput(file, frames) {
 }
 
 export function policyName(policy, source, meta) {
+  if (meta?.protocol === "r59") return meta.arm;
   if (meta?.protocol === "r57")
     return (
       {
@@ -162,7 +165,8 @@ export function continuousLabel(frame) {
 
 export function transferPanel(root, frames, seek) {
   const r57 = frames.meta?.protocol === "r57";
-  root.hidden = frames.meta?.source !== "external-bus8";
+  root.hidden =
+    frames.meta?.source !== "external-bus8" || frames.meta?.protocol === "r59";
   root.replaceChildren();
   if (root.hidden) return null;
   const title = document.createElement("div");

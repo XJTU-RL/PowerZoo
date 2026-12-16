@@ -153,6 +153,67 @@ export function decisionSnapshot(frames, index, selected, unitId) {
     };
   }
   const unit = site?.devices?.find((u) => u.id === unitId);
+  if (meta.protocol === "r59") {
+    const sum = (key) =>
+      sites.every((s) => finite(s.raw[key]))
+        ? sites.reduce((sum, s) => sum + s.raw[key], 0)
+        : null;
+    const execution = unit
+      ? [
+          ["聚合单元", unit.id],
+          ["有功增量指令", measure(unit.target_mw, "MW")],
+          ["无功指令", measure(unit.target_mvar, "Mvar")],
+          [
+            "执行设定 P / Q",
+            measure(unit.p_mw, "MW") + " / " + measure(unit.q_mvar, "Mvar"),
+          ],
+          [
+            "端口读回 P / Q",
+            measure(unit.terminal_p_mw, "MW") +
+              " / " +
+              measure(unit.terminal_q_mvar, "Mvar"),
+          ],
+        ]
+      : [
+          ["1 秒可持续目标上限", measure(sum("offer_mw"), "MW")],
+          ["下拍增量下界", measure(sum("lower_mw"), "MW")],
+          ["下拍增量上界", measure(sum("upper_mw"), "MW")],
+        ];
+    execution.push([
+      "设备偏好",
+      f.device >= 30.6 ? "沿用 30.6 s 选择" : "选择前",
+    ]);
+    return {
+      title: site ? stations[i] : "三站合计",
+      policy: meta.arm + " · " + meta.plan,
+      cards: [
+        [
+          "上层派单（协议时刻）",
+          stamp(f.issued),
+          [
+            ["生效订单", mw(scope(sites, "request"))],
+            [
+              "上层偏好",
+              f.issued == null
+                ? "未派单"
+                : f.issued >= 30.6
+                  ? "沿用 30.6 s 选择"
+                  : "选择前",
+            ],
+          ],
+        ],
+        ["设备执行", stamp(f.device), execution],
+        [
+          "PCC 到账",
+          stamp(f.receive),
+          [
+            ["PCC 实交", mw(scope(sites, "delivered"))],
+            ["站内网损", measure(sum("loss_mw"), "MW")],
+          ],
+        ],
+      ],
+    };
+  }
   const issued = finite(f.issued)
     ? frames[Math.round(f.issued / meta.hold_s)]?.decision
     : null;

@@ -1,3 +1,4 @@
+import { parse59 } from "./matrix59.js";
 // R5.5–R5.7 的外部输入诊断。文件只有派单与执行，不含闭环频率。
 import { stations } from "./holds.js";
 
@@ -312,6 +313,7 @@ export async function readMatrix(file) {
     text += decoder.decode(chunk, { stream: true });
   }
   const data = JSON.parse(text + decoder.decode());
+  if (data.protocol === "r59") return parse59(data);
   const meta = metadata(data);
   const external = meta.source === "external-bus8";
   const decisions = dispatch(

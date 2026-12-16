@@ -240,7 +240,8 @@ export function createView(canvas, onPick, onCamera = () => {}) {
       button.hidden = !slot;
       if (!slot) continue;
       const { id, x, y, width, height, point } = slot;
-      const [text, color] = telemetry?.role(id) ?? roles[devices[id].kind];
+      const [text, color] = telemetry?.role(id) ??
+        roles[devices[id].kind] ?? ["机械组", "#644697"];
       const active = id === selected;
       const ink = active ? "#135ac1" : color;
       const controller = telemetry?.controller?.(id);
@@ -427,7 +428,9 @@ export function createView(canvas, onPick, onCamera = () => {}) {
       ids = Object.keys(graph.pos).sort(
         (a, b) => graph.pos[a][1] - graph.pos[b][1],
       );
-      for (const id of ids) if (roles[devices[id].kind]) addMarker(network, id);
+      for (const id of ids)
+        if (roles[devices[id].kind] || devices[id].groupMarker)
+          addMarker(network, id);
       fit();
     },
     update(data) {

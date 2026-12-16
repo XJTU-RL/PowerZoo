@@ -86,6 +86,8 @@ export function incompatibility(a, b) {
     return "轨迹类型不同";
   for (const key of [
     "protocol",
+    "plan",
+    "demand",
     "matrix",
     "source",
     "schema",
@@ -164,9 +166,11 @@ export function powerChannels(frames, selected, unitId) {
     add(name + " 分配", (f) => mw(f.sites[j].request));
     add(name + " 储能", (f) => mw(f.sites[j].battery));
     add(name + " 光伏", (f) => mw(f.sites[j].pv));
+    if (frames.meta?.protocol === "r59")
+      add(name + " 网损", (f) => f.sites[j].raw.loss_mw);
   });
   if (!grid) {
-    const terminal = frames.meta?.protocol === "r57";
+    const terminal = ["r57", "r59"].includes(frames.meta?.protocol);
     const ids = new Set();
     for (const f of frames)
       for (const u of f.sites[n].devices ?? []) ids.add(u.id);

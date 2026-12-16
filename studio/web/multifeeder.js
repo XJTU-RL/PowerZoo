@@ -1,3 +1,4 @@
+import { createMechanical } from "./mechanical.js";
 import { createCatalog } from "./experiment-catalog.js";
 import { createDiff, incompatibility } from "./experiment-diff.js";
 import { createDecisionView } from "./decision-view.js";
@@ -37,6 +38,7 @@ const panel = feederPanel(seek, {
 });
 const board = comparisonBoard(panel, enter, refreshGrid);
 const differences = createDiff($("comparison"), seek);
+const mechanics = createMechanical($("mechanical"));
 const decisions = new Map();
 let previousRuns;
 function renderDecisions(runs, unit) {
@@ -182,7 +184,7 @@ function plot(el, lines, label) {
       ),
     );
     const t = first + portion * (last - first);
-    if (full) return seekSample(Math.round(t / frames.meta.measurement_s));
+    if (full) return seekSample(sampleAt(t));
     seek(Math.round(portion * (frames.length - 1)));
   };
   const cursor = el.querySelector("line");
@@ -260,7 +262,21 @@ function timeline(meta) {
   root.hidden = $("origin").hidden = !meta;
   if (!meta) return;
   const { start_s, stop_s } = meta.event;
-  const times = [0, start_s, stop_s, meta.duration_s];
+  const times = [meta.start_s ?? 0, start_s, stop_s, meta.duration_s];
+  if (meta.protocol === "r59") {
+    root.hidden = true;
+    $("origin").textContent =
+      "R5.9 · " +
+      meta.arm +
+      " · " +
+      meta.plan +
+      " · " +
+      meta.step_mw +
+      " MW · 工况 " +
+      meta.case +
+      " · external-bus8 无支援外部输入 · 执行 29.9–59.8 s，到账窗口 [30, 60) s";
+    return;
+  }
   ["稳态", "扰动", "恢复"].forEach((name, i) => {
     const duration = times[i + 1] - times[i];
     if (!duration) return;
@@ -269,8 +285,7 @@ function timeline(meta) {
     button.style.flex = String(duration);
     button.dataset.start = times[i];
     button.dataset.stop = times[i + 1];
-    button.onclick = () =>
-      seekSample(Math.round(times[i] / meta.measurement_s));
+    button.onclick = () => seekSample(sampleAt(times[i]));
     root.append(button);
   });
   const labels = [
@@ -408,7 +423,7 @@ function sitePlots() {
       ramp.textContent = stationContext(i);
       flow.textContent =
         (frames.meta?.matrix
-          ? "上报 " +
+          ? (display.r59 ? "本拍能力 " : "上报 ") +
             power(site.offer) +
             (frames.meta.source === "external-bus8"
               ? " · " + display.mode(site)
@@ -544,27 +559,32 @@ function update() {
     ? model + " · " + (controller || "慢层调度")
     : stations[selected] + " · Bus " + [8, 6, 5][selected];
   $("description").textContent =
-    meta?.source === "external-bus8"
+    meta?.protocol === "r59"
       ? meta.step_mw +
-        " MW 扰动 · " +
-        meta.arm +
-        (meta.protocol === "r57"
-          ? "。下层 " +
-            meta.controller.lower +
-            " · 设备端口为 OpenDSS 仿真读回。"
-          : "。按生效订单展示站间转移和站内执行模式。")
-      : meta?.matrix
-        ? `${meta.step_mw} MW 扰动 · ${meta.arm}。表中上报和分配按正在执行的派单对齐。学习策略仅调整站级出价。`
-        : meta
-          ? `${meta.nominal_hz} Hz · Bus ${meta.event.bus} 扰动 ${meta.step_mw} MW（${meta.event.start_s}–${meta.event.stop_s} s）。` +
-            (meta.arm === "droop"
-              ? "本地下垂按快层频率控制，无慢层派单。"
-              : meta.arm === "none"
-                ? "无支援对照，无慢层派单。"
-                : `${controller}每 ${meta.dispatch_s} 秒分配一次。`)
-          : grid
-            ? "PPO 每 2 秒选择三站优先次序。下垂规则给出需求，各站按可用能力接收分配。"
-            : "快层每秒依次选择储能和光伏动作。三站共享两套冻结策略参数。光伏实发含基态功率。";
+        " MW 扰动 · 方案 " +
+        meta.plan +
+        "。设备指令和 OpenDSS 端口读回分列。能力为当前拍记录。"
+      : meta?.source === "external-bus8"
+        ? meta.step_mw +
+          " MW 扰动 · " +
+          meta.arm +
+          (meta.protocol === "r57"
+            ? "。下层 " +
+              meta.controller.lower +
+              " · 设备端口为 OpenDSS 仿真读回。"
+            : "。按生效订单展示站间转移和站内执行模式。")
+        : meta?.matrix
+          ? `${meta.step_mw} MW 扰动 · ${meta.arm}。表中上报和分配按正在执行的派单对齐。学习策略仅调整站级出价。`
+          : meta
+            ? `${meta.nominal_hz} Hz · Bus ${meta.event.bus} 扰动 ${meta.step_mw} MW（${meta.event.start_s}–${meta.event.stop_s} s）。` +
+              (meta.arm === "droop"
+                ? "本地下垂按快层频率控制，无慢层派单。"
+                : meta.arm === "none"
+                  ? "无支援对照，无慢层派单。"
+                  : `${controller}每 ${meta.dispatch_s} 秒分配一次。`)
+            : grid
+              ? "PPO 每 2 秒选择三站优先次序。下垂规则给出需求，各站按可用能力接收分配。"
+              : "快层每秒依次选择储能和光伏动作。三站共享两套冻结策略参数。光伏实发含基态功率。";
   const rows = meta?.matrix
     ? [
         ["备用容量", fmt(meta.contract_mw) + " MW"],
@@ -622,6 +642,7 @@ function update() {
         `<tr class="${String(i) === selected ? "active" : ""}"><td>${stations[i]}</td>${display.order === "分配" ? "<td>" + power(r.offer) + "</td>" : ""}<td>${power(r.request)}</td><td>${power(r.delivered)}</td><td>${power(shortfall(r))}</td></tr>`,
     )
     .join("");
+  mechanics(frames, index, selected);
   $("operations").hidden = inside;
   plots ??= makePlots();
   const { request, delivered } = plots;
@@ -655,7 +676,12 @@ function update() {
       button.setAttribute("aria-current", active ? "step" : "false");
     }
     display.renderTransfer?.(f, selected);
-    if (meta.matrix) $("dispatch").textContent = dispatchText(f, time);
+    if (meta.matrix)
+      $("dispatch").textContent =
+        meta.protocol === "r59"
+          ? "按协议对齐订单、执行与到账。能力取本拍记录。" +
+            (f.device < 30.6 ? "策略选择前" : "30.6 s 选择的偏好持续生效。")
+          : dispatchText(f, time);
     const stamp = (v) => (v == null ? "无" : fmt(v, 3) + " s");
     const label = meta.arm === "droop" ? "本地测频" : "派单";
     const endNote =
@@ -819,14 +845,15 @@ function move(i) {
   index = frames.trace ? holdIndex(frames, frames.trace[sample][0]) : sample;
   update();
 }
+function sampleAt(t) {
+  return Math.round((t - frames.trace[0][0]) / frames.meta.measurement_s);
+}
 function seekSample(i) {
   pause();
   move(i);
 }
 function seek(i) {
-  seekSample(
-    frames.meta ? Math.round(frames[i].t / frames.meta.measurement_s) : i,
-  );
+  seekSample(frames.meta ? sampleAt(frames[i].t) : i);
 }
 function play() {
   if (sample === +$("scrub").max) move(0);
@@ -894,6 +921,7 @@ async function loadExperiment(file, slot = 0, frequency = null) {
         ? continuousLabel
         : transferLabel;
     }
+    if (data.meta?.protocol === "r59") configure59(peer.display);
     board.set(
       [...board.runs.filter((r) => r.slot !== slot), peer].sort(
         (a, b) => a.slot - b.slot,
@@ -901,6 +929,12 @@ async function loadExperiment(file, slot = 0, frequency = null) {
     );
     refreshGrid();
   }
+}
+function configure59(style) {
+  style.r59 = true;
+  style.deviceLevel = true;
+  style.mode = (site) => "损耗 " + fmt(site.raw.loss_mw, 2) + " MW";
+  style.shiftLabel = null;
 }
 function install(data, label, start, filename = label) {
   revision++;
@@ -932,14 +966,16 @@ function install(data, label, start, filename = label) {
     : display.renderTransfer
       ? (site) => modeName(site.raw.mode)
       : null;
-  $("unitCsv").hidden = !display.deviceLevel;
+  $("unitCsv").hidden = !display.deviceLevel && data.meta?.protocol !== "r59";
   display.shiftLabel = display.deviceLevel
     ? continuousLabel
     : display.renderTransfer
       ? transferLabel
       : null;
+  if (data.meta?.protocol === "r59") configure59(display);
+  $("reportHead").textContent = display.r59 ? "能力" : "上报";
   $("inputStatus").textContent =
-    (display.renderTransfer ? "external-bus8 · " : "") +
+    (display.r59 || display.renderTransfer ? "external-bus8 · " : "") +
     "无支援输入缺测 · 未产生策略闭环频率";
   $("peak").hidden = $("statistics").hidden = !data.trace;
   setNadir(data);
@@ -960,8 +996,11 @@ function setNadir(data) {
     );
     const [time, hz] = data.trace[low];
     $("nadir").textContent =
-      (data.meta.matrix ? "输入" : "") +
-      `最低 ${fmt(hz, 6)} Hz · ${fmt(time)} s`;
+      (data.meta.protocol === "r59"
+        ? "窗口输入"
+        : data.meta.matrix
+          ? "输入"
+          : "") + `最低 ${fmt(hz, 6)} Hz · ${fmt(time)} s`;
     $("nadir").onclick = () => seekSample(low);
   } else $("nadir").onclick = null;
 }
@@ -986,7 +1025,7 @@ $("inputFile").onchange = async (e) => {
     }
     data.trace = trace;
     $("inputStatus").textContent =
-      (display.renderTransfer ? "external-bus8 · " : "") +
+      (display.r59 || display.renderTransfer ? "external-bus8 · " : "") +
       file.name +
       " · 无支援输入，仅供对照，来源未核验";
     $("error").textContent = "";
@@ -1015,8 +1054,9 @@ $("file").onchange = async (e) => {
 };
 $("reset").onclick = () => install(demo(), "合成演示 · 未求解", 8);
 $("csv").onclick = () => {
-  const r57 = frames.meta?.protocol === "r57";
-  const r56 = !r57 && frames.meta?.source === "external-bus8";
+  const r59 = frames.meta?.protocol === "r59";
+  const metered = frames.meta?.protocol === "r57" || r59;
+  const r56 = !metered && frames.meta?.source === "external-bus8";
   const rows = [
     (frames.meta?.matrix
       ? "source,execution_s,input_sample_s,no_support_input_hz,station,allocation_kw,pcc_delta_kw,"
@@ -1024,13 +1064,15 @@ $("csv").onclick = () => {
       (frames.meta
         ? "directional_gap_kw,battery_kw,pv_kw,pv_delta_kw,residual_kw,soc_after"
         : "positive_gap_kw,battery_kw,pv_kw") +
-      (r57
-        ? ",issued_s,receive_s,system_request_kw,offer_kw,pcc_delta_mvar,q_used,input_source,policy,contract_base_mw,order_delta_mw,battery_set_mw,pv_delta_set_mw"
-        : r56
-          ? ",issued_s,receive_s,system_request_kw,offer_kw,pcc_delta_mvar,q_used,input_source,policy,transfer_action,contract_base_mw,order_delta_mw,mode,battery_target_mw,pv_target_mw"
-          : frames.meta?.matrix
-            ? ",issued_s,receive_s,system_request_kw,offer_kw,bid_bit,pcc_delta_mvar,q_used"
-            : ""),
+      (r59
+        ? ",issued_s,receive_s,system_request_kw,offer_kw,pcc_delta_mvar,q_used,input_source,policy,plan,loss_mw,tap_request,tap_ops,cap_request,cap_ops,rejected,raw_violation,vmin,vmax"
+        : metered
+          ? ",issued_s,receive_s,system_request_kw,offer_kw,pcc_delta_mvar,q_used,input_source,policy,contract_base_mw,order_delta_mw,battery_set_mw,pv_delta_set_mw"
+          : r56
+            ? ",issued_s,receive_s,system_request_kw,offer_kw,pcc_delta_mvar,q_used,input_source,policy,transfer_action,contract_base_mw,order_delta_mw,mode,battery_target_mw,pv_target_mw"
+            : frames.meta?.matrix
+              ? ",issued_s,receive_s,system_request_kw,offer_kw,bid_bit,pcc_delta_mvar,q_used"
+              : ""),
   ];
   for (const [slot, f] of frames.entries())
     f.sites.forEach((s, i) =>
@@ -1058,30 +1100,45 @@ $("csv").onclick = () => {
                 f.receive,
                 f.systemRequest,
                 s.offer,
-                ...(r56 || r57 ? [] : [s.bid]),
+                ...(r56 || metered ? [] : [s.bid]),
                 s.raw.delivered_mvar,
                 s.raw.q_used,
-                ...(r57
+                ...(r59
                   ? [
                       frames.meta.source,
                       frames.meta.arm,
-                      s.baseMW,
-                      s.shiftMW,
-                      s.raw.battery_mw,
-                      s.raw.pv_delta_mw,
+                      frames.meta.plan,
+                      s.raw.loss_mw,
+                      s.raw.tap_request,
+                      s.raw.tap_ops,
+                      s.raw.cap_name ? s.raw.cap_request : null,
+                      s.raw.cap_name ? s.raw.cap_ops : null,
+                      s.raw.rejected,
+                      s.raw.raw_violation,
+                      s.raw.vmin,
+                      s.raw.vmax,
                     ]
-                  : r56
+                  : metered
                     ? [
                         frames.meta.source,
                         frames.meta.arm,
-                        f.transfer?.action,
                         s.baseMW,
                         s.shiftMW,
-                        s.raw.mode,
-                        s.raw.battery_target_mw,
-                        s.raw.pv_target_mw,
+                        s.raw.battery_mw,
+                        s.raw.pv_delta_mw,
                       ]
-                    : []),
+                    : r56
+                      ? [
+                          frames.meta.source,
+                          frames.meta.arm,
+                          f.transfer?.action,
+                          s.baseMW,
+                          s.shiftMW,
+                          s.raw.mode,
+                          s.raw.battery_target_mw,
+                          s.raw.pv_target_mw,
+                        ]
+                      : []),
               ]
             : []),
         ].join(","),
@@ -1108,6 +1165,8 @@ $("unitCsv").onclick = () => {
     "ramp_mw_s",
     "ramp_limited",
   ];
+  if (display.r59)
+    fields.push("target_mvar", "cap_mw", "next_lower_mw", "next_upper_mw");
   const phases = ["A", "B", "C", "AB", "BC", "CA"];
   const rows = [
     [

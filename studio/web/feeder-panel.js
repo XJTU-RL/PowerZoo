@@ -1,3 +1,4 @@
+import { switchState } from "./mechanical.js";
 import { createUnitSeries, unitKey, preferenceLabel } from "./unit-series.js";
 import { createView } from "./feeder-view.js";
 import { catalogs } from "./feeder-catalog.js";
@@ -73,7 +74,7 @@ function unitCatalog(base, units) {
 // 合并视图以端口读回绘曲线，原始执行设定另存；两者不得互相补缺。
 export function unitSample(row, t, protocol) {
   if (!row) return { t };
-  if (protocol !== "r57") return { ...row, t };
+  if (!["r57", "r59"].includes(protocol)) return { ...row, t };
   return {
     ...row,
     t,
@@ -82,7 +83,11 @@ export function unitSample(row, t, protocol) {
     p_mw: row.terminal_p_mw ?? null,
     q_mvar: row.terminal_q_mvar ?? null,
     controller:
-      row.agent_id === null ? "规则执行" : (row.agent_id ?? "控制者缺测"),
+      protocol === "r59"
+        ? "设备策略（未记录独立 ID）"
+        : row.agent_id === null
+          ? "规则执行"
+          : (row.agent_id ?? "控制者缺测"),
   };
 }
 
@@ -125,7 +130,10 @@ export function feederPanel(
   const $ = lookup;
   const renderUnit = createUnitSeries($("unitSeries"), seek);
   let frames, frameIndex, series, seriesKey;
+  let mechanical = new Map();
   function controller(id = chosen) {
+    if (frames?.meta?.protocol === "r59")
+      return mechanical.has(id) ? "机械控制" : "设备策略";
     if (frames?.meta?.protocol === "r57") {
       const u = units?.get(id);
       return preferenceLabel(u);
@@ -214,7 +222,7 @@ export function feederPanel(
         }
       }
     }
-    if (frames?.meta?.protocol === "r57") {
+    if (["r57", "r59"].includes(frames?.meta?.protocol)) {
       for (const u of units.values()) {
         const id = "Bus." + u.bus;
         for (const v of Object.values(u.voltage_pu ?? {})) {
@@ -244,7 +252,10 @@ export function feederPanel(
     });
   }
   function connectionReading(id) {
-    if (frames.meta?.protocol !== "r57" || devices[id].kind !== "Bus")
+    if (
+      !["r57", "r59"].includes(frames.meta?.protocol) ||
+      devices[id].kind !== "Bus"
+    )
       return null;
     const unitAtBus = [...units.values()].find(
       (u) => "Bus." + u.bus === id && u.voltage_pu,
@@ -288,6 +299,15 @@ export function feederPanel(
             ? measurements(id, devices[id], network, actual)
             : (connectionReading(id) ?? demoReading(id)),
       role(id) {
+        if (mechanical.has(id)) {
+          const kind = mechanical.get(id);
+          const status = switchState(site.raw, kind);
+          const equipment = kind === "tap" ? "调压组" : "电容组";
+          return [
+            equipment + " · " + status.split(" · ").slice(1).join(" · "),
+            "#644697",
+          ];
+        }
         const u = units?.get(id);
         const battery = devices[id].kind === "Storage";
         const type = battery ? "储能" : "光伏";
@@ -333,6 +353,11 @@ export function feederPanel(
       if (frames?.meta?.protocol === "r57")
         terminals.textContent += " · " + controller();
       reading.textContent = unitReading(u);
+    } else if (mechanical.has(chosen)) {
+      reading.textContent = switchState(
+        lastFrame.sites[stations.indexOf(network)].raw,
+        mechanical.get(chosen),
+      );
     } else if (units) {
       reading.textContent =
         connectionReading(chosen) ?? "接线示意 · 此元件无独立量测";
@@ -399,8 +424,33 @@ export function feederPanel(
     network = name;
     units = signature = seriesKey = null;
   }
-  function configure(name) {
+  function configure(name, site) {
     devices = unitCatalog(catalogs[name], units);
+    mechanical = new Map();
+    if (frames.meta?.protocol === "r59") {
+      const keys = Object.keys(devices);
+      const register = (kind, prefix, names) => {
+        let marker = false;
+        for (const label of names) {
+          const id = keys.find(
+            (k) =>
+              k.toLowerCase() === (prefix + "." + label.trim()).toLowerCase(),
+          );
+          if (!id) continue;
+          mechanical.set(id, kind);
+          if (!marker) {
+            devices[id] = { ...devices[id], groupMarker: true };
+            marker = true;
+          }
+        }
+      };
+      register("tap", "RegControl", site.raw.tap_name?.split(",") ?? []);
+      register(
+        "cap",
+        "Capacitor",
+        site.raw.cap_name ? [site.raw.cap_name] : [],
+      );
+    }
     $("network").textContent = name + " 沙盘";
     const entries = Object.entries(devices);
     const counts = {};
@@ -490,9 +540,16 @@ export function feederPanel(
               .sort((a, b) => a[0].localeCompare(b[0])),
           )
         : "legacy";
-      if (signature !== next) {
-        signature = next;
-        configure(network);
+      const site = f.sites[stations.indexOf(network)];
+      const layoutKey = JSON.stringify([
+        next,
+        frames.meta?.protocol,
+        site.raw?.tap_name,
+        site.raw?.cap_name,
+      ]);
+      if (signature !== layoutKey) {
+        signature = layoutKey;
+        configure(network, site);
       }
       weather = sample;
       weatherTime = time;
