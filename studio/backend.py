@@ -16,6 +16,8 @@ ASSETS = {
     "/matrix59.js": "matrix59.js",
     "/experiment-catalog.js": "experiment-catalog.js",
     "/experiment-catalog.css": "experiment-catalog.css",
+    "/decision-pair.js": "decision-pair.js",
+    "/decision-pair.css": "decision-pair.css",
     "/experiment-diff.js": "experiment-diff.js",
     "/experiment-diff.css": "experiment-diff.css",
     "/decision-view.js": "decision-view.js",

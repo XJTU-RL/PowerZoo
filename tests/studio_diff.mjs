@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  rankDevices,
   pairedStats,
   incompatibility,
   pairedRows,
@@ -124,4 +125,37 @@ test("不同有效时长保留负向峰值及其原始下标", () => {
   assert.equal(result.mae, 1.25);
   assert.deepEqual(result.peak, { index: 2, delta: -2 });
   assert.throws(() => pairedStats([0], [1], [-1]), /时长/);
+});
+
+test("设备差异按物理量分开排序，跨站同名设备可回到正确执行段", () => {
+  const a = frames(),
+    b = frames();
+  b[0].sites[0].devices[0].terminal_p_mw = 0;
+  b[1].sites[1].devices[0].terminal_p_mw = -4;
+  a[1].sites[0].devices[0].terminal_q_mvar = 0;
+  b[1].sites[0].devices[0].terminal_q_mvar = 21;
+  b[2].sites[2].devices[0].terminal_p_mw = null;
+  b[3].sites[2].devices[0].terminal_p_mw = 100;
+  const rows = ["0", "1", "2"].flatMap((i) => pairedRows(a, b, i, null));
+  const top = rankDevices(rows, "P");
+  assert.deepEqual(
+    top.map((r) => [r.station, r.id, r.index, r.delta]),
+    [["IEEE13", "pv0", 1, -6]],
+  );
+  assert.equal(rankDevices(rows, "Q")[0].delta, 21);
+  assert.equal(rankDevices(rows, "P", 3)[0].station, "IEEE37");
+  assert.equal(rankDevices(rows, "P", 2).length, 0);
+  assert.equal(rankDevices(rows, "指令增量").length, 0);
+});
+test("缺测不参与排序，有效零值仍参与，峰值相等时较早时刻优先", () => {
+  const a = frames(),
+    b = frames();
+  b[2].sites[0].devices[1].terminal_p_mw = -2;
+  b[0].sites[0].devices[0].terminal_p_mw = 2;
+  const rows = pairedRows(a, b, "0", null);
+  assert.deepEqual(
+    rankDevices(rows, "P").map((r) => r.id),
+    ["pv0", "battery0"],
+  );
+  assert.equal(rankDevices(rows, "P", 2)[0].delta, -2);
 });

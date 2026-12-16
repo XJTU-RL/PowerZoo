@@ -182,6 +182,7 @@ export function powerChannels(frames, selected, unitId) {
       const measure = (field, label, unit) =>
         channels.push({
           label: prefix + " " + label,
+          target: { station: stations[n], id, metric: label },
           unit,
           values: devices.map((u) => u?.[field] ?? null),
           focus: id === unitId,
@@ -189,6 +190,8 @@ export function powerChannels(frames, selected, unitId) {
       measure(terminal ? "terminal_p_mw" : "p_mw", "P", "MW");
       measure(terminal ? "terminal_q_mvar" : "q_mvar", "Q", "Mvar");
       if (terminal) measure("target_mw", "指令增量", "MW");
+      if (frames.meta?.protocol === "r59")
+        measure("target_mvar", "无功指令", "Mvar");
     }
   }
   return channels;
@@ -197,6 +200,10 @@ export function powerChannels(frames, selected, unitId) {
 export function pairedRows(a, b, selected, unitId) {
   const error = incompatibility(a, b);
   if (error) throw Error(error);
+  return matchChannels(a, b, selected, unitId);
+}
+
+function matchChannels(a, b, selected, unitId) {
   const weights = a.map((f) => weight(f, a.meta));
   const reference = new Map(
     powerChannels(a, selected, unitId).map((c) => [c.label, c.values]),
@@ -205,6 +212,123 @@ export function pairedRows(a, b, selected, unitId) {
     const left = reference.get(row.label);
     return { ...row, left, ...pairedStats(left, row.values, weights) };
   });
+}
+
+// 只按单一物理量排序，保留原始正负号与执行帧。相同峰值优先较早时刻。
+export function rankDevices(rows, metric, index = null) {
+  const ranked = [];
+  for (const row of rows) {
+    if (row.target?.metric !== metric) continue;
+    const point =
+      index == null
+        ? row.peak
+        : { index, delta: diff(row.left[index], row.values[index]) };
+    if (!point || !valid(point.delta) || point.delta === 0) continue;
+    ranked.push({ ...row.target, ...point, unit: row.unit });
+  }
+  return ranked.sort(
+    (a, b) =>
+      Math.abs(b.delta) - Math.abs(a.delta) ||
+      a.index - b.index ||
+      a.station.localeCompare(b.station) ||
+      a.id.localeCompare(b.id),
+  );
+}
+
+function deviceNavigator(root, locate, pause) {
+  const box = document.createElement("div");
+  box.className = "ed-jump";
+  box.innerHTML =
+    '<div class="ed-tools"><b>全网设备差异</b><select aria-label="设备差异指标"></select><select aria-label="差异时间范围"><option value="peak">窗口内各设备峰值</option><option value="now">当前执行帧</option></select><small>按绝对差列出前三项 · 点击定位设备和决策</small></div><div class="ed-leaders"></div>';
+  root.querySelector(".ed-status").after(box);
+  const [metric, mode] = box.querySelectorAll("select"),
+    list = box.lastElementChild;
+  // 按下时先暂停，防止鼠标释放前当前帧名次已变化。
+  list.addEventListener("pointerdown", () => {
+    if (mode.value === "now") pause();
+  });
+  list.addEventListener("focusin", () => {
+    if (mode.value === "now") pause();
+  });
+  let left,
+    right,
+    rows = [],
+    lastIndex,
+    dirty = true;
+  function paint(i) {
+    const skip = !dirty && (mode.value === "peak" || i === lastIndex);
+    lastIndex = i;
+    if (box.hidden || skip) return;
+    dirty = false;
+    const ranked = rankDevices(
+      rows,
+      metric.value,
+      mode.value === "peak" ? null : i,
+    );
+    list.replaceChildren();
+    if (!ranked.length) {
+      list.textContent = "没有可定位的非零差异。缺测项不参与排列。";
+      return;
+    }
+    for (const item of ranked.slice(0, 3)) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.station = item.station;
+      btn.dataset.device = item.id;
+      const name = document.createElement("b"),
+        delta = document.createElement("span"),
+        clock = document.createElement("small");
+      name.textContent = item.station + " / " + item.id;
+      delta.textContent = deltaText(item.delta) + " " + item.unit;
+      const frame = left.frames[item.index];
+      clock.textContent =
+        "执行 " +
+        frame.t +
+        " s" +
+        (valid(frame.receive) ? " · 到账 " + frame.receive + " s" : "");
+      btn.append(name, delta, clock);
+      btn.onclick = () => locate(item.index, item, right);
+      list.append(btn);
+    }
+  }
+  metric.onchange = mode.onchange = () => {
+    dirty = true;
+    paint(lastIndex);
+  };
+  return {
+    paint,
+    load(a, b) {
+      if (a === left && b === right) return;
+      left = a;
+      right = b;
+      dirty = true;
+      rows =
+        a && b
+          ? stations.flatMap((_, i) =>
+              matchChannels(a.frames, b.frames, String(i), null).filter(
+                (row) => row.target,
+              ),
+            )
+          : [];
+      box.hidden = !rows.length;
+      const old = metric.value;
+      const names = {
+        P: ["r57", "r59"].includes(a?.frames.meta?.protocol)
+          ? "端口有功 P"
+          : "执行有功 P",
+        Q: ["r57", "r59"].includes(a?.frames.meta?.protocol)
+          ? "端口无功 Q"
+          : "执行无功 Q",
+      };
+      metric.replaceChildren(
+        ...Array.from(
+          new Set(rows.map((r) => r.target.metric)),
+          (m) => new Option(names[m] ?? m, m),
+        ),
+      );
+      if (rows.some((r) => r.target.metric === old)) metric.value = old;
+    },
+  };
 }
 
 function csvCell(v) {
@@ -267,7 +391,13 @@ function save(rows, a, b) {
 export function createDiff(
   root,
   seek,
-  { compare = pairedRows, exportPairs = save } = {},
+  {
+    compare = pairedRows,
+    exportPairs = save,
+    locate,
+    renderPair,
+    pause = () => {},
+  } = {},
 ) {
   root.classList.add("experiment-diff");
   root.innerHTML = `<div class="ed-tools"><h2>配对分析</h2>
@@ -281,6 +411,11 @@ export function createDiff(
     summary = root.querySelector(".ed-status"),
     body = root.querySelector("tbody"),
     download = root.querySelector("button");
+  const navigator =
+    locate && compare === pairedRows
+      ? deviceNavigator(root, locate, pause)
+      : null;
+  let pair = null;
   let cached = [],
     runs = [],
     scope,
@@ -288,6 +423,7 @@ export function createDiff(
     device,
     renderers = [];
   function rebuild() {
+    pair = null;
     renderers = [];
     body.replaceChildren();
     download.disabled = true;
@@ -309,6 +445,7 @@ export function createDiff(
       summary.textContent = "不可配对 · " + e.message;
       return;
     }
+    pair = [a, b];
     const meta = a.frames.meta;
     const interval = meta?.event
       ? meta.event.start_s +
@@ -346,7 +483,10 @@ export function createDiff(
           " · " +
           Number(a.frames[row.peak.index].t.toFixed(3)) +
           " s";
-        btn.onclick = () => seek(row.peak.index);
+        btn.onclick = () =>
+          locate && row.target
+            ? locate(row.peak.index, row.target, b)
+            : seek(row.peak.index);
         cell.append(btn);
       } else cell.textContent = row.peak ? "无差异" : "缺测";
       renderers.push((i) => {
@@ -366,6 +506,9 @@ export function createDiff(
       : 0;
   }
   function paint() {
+    navigator?.load(pair?.[0], pair?.[1]);
+    navigator?.paint(index);
+    renderPair?.(pair?.[0], pair?.[1], index, scope, device);
     for (const fn of renderers) fn(index);
   }
   [left, right].forEach(
@@ -383,11 +526,12 @@ export function createDiff(
       next.some(
         (r, i) => r.frames !== cached[i].frames || r.label !== cached[i].label,
       );
+    const previous = runs;
     runs = next;
     index = idx;
     if (changed) {
       for (const el of [left, right]) {
-        const prev = el.selectedIndex;
+        const prev = next.indexOf(previous[el.selectedIndex]);
         el.replaceChildren(
           ...runs.map((r, i) => new Option(r.label, String(i))),
         );

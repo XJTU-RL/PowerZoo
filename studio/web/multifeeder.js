@@ -1,3 +1,4 @@
+import { createDecisionPair } from "./decision-pair.js";
 import { createMechanical } from "./mechanical.js";
 import { createCatalog, fingerprint } from "./experiment-catalog.js";
 import { createDiff, incompatibility } from "./experiment-diff.js";
@@ -37,7 +38,30 @@ const panel = feederPanel(seek, {
   onHeat: update,
 });
 const board = comparisonBoard(panel, enter, refreshGrid);
-const differences = createDiff($("comparison"), seek);
+const differences = createDiff($("comparison"), seek, {
+  pause,
+  renderPair: createDecisionPair($("decisionPair")),
+  locate(i, target, run) {
+    const station = stations.indexOf(target.station);
+    if (station < 0) return;
+    pause();
+    $("traceRun").selectedIndex = board.runs.indexOf(run);
+    if (selected !== String(station)) {
+      const url = "#" + target.station;
+      if (inside) history.replaceState(history.state, "", url);
+      else
+        history.pushState(
+          { sandbox: true, fromGrid: transmission, previous: location.hash },
+          "",
+          url,
+        );
+      route();
+    }
+    seek(i);
+    panel.locateUnit(target.id);
+    $("jumpPair").parentElement.scrollIntoView({ block: "start" });
+  },
+});
 const mechanics = createMechanical($("mechanical"));
 const decisions = new Map();
 const traceFiles = new WeakMap();
@@ -75,6 +99,8 @@ function renderDecisions(runs, unit) {
   decisions.get(run).render(run.frames, index, selected, unit);
 }
 $("traceRun").onchange = update;
+$("jumpPair").onclick = () =>
+  $("decisionPair").scrollIntoView({ block: "center" });
 let inside = false,
   transmission = false;
 const gridView = gridMap(enter, refreshGrid);
@@ -775,6 +801,7 @@ function analysis(time, motion) {
     });
   }
   differences(runs, index, selected, unit);
+  $("jumpPair").hidden = $("decisionPair").hidden;
   renderDecisions(runs, unit);
 }
 function enter(key) {

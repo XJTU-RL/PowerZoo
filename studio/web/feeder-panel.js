@@ -504,6 +504,13 @@ export function feederPanel(
     },
     selection: () => chosen,
     unitId: () => units?.get(chosen)?.id ?? null,
+    locateUnit(id) {
+      const key = "Unit." + id;
+      if (!units?.has(key)) return;
+      $("search").value = $("kind").value = "";
+      list();
+      pick(key, true);
+    },
     pick: (id, focus = false) => pick(id, focus, false),
     camera: view.camera,
     snapshot: view.snapshot,

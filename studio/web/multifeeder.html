@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="/decision-view.css" />
     <link rel="stylesheet" href="/comparison-board.css" />
     <link rel="stylesheet" href="/mechanical.css" />
+    <link rel="stylesheet" href="/decision-pair.css" />
     <link rel="icon" href="/logo.svg" />
   </head>
   <body>
@@ -31,6 +32,7 @@
       <div id="runBar" hidden></div>
       <div class="bar">
         <b id="source"></b><span id="error" role="alert"></span
+        ><button type="button" hidden id="jumpPair">对照设备决策 ↓</button
         ><span id="hint">点击主网查看九母线接线，点击配网岛进入站内沙盘</span>
       </div>
       <section id="workspace">
@@ -181,6 +183,7 @@
         </div>
         <div id="mechanical" hidden></div>
         <div id="comparison" hidden></div>
+        <div id="decisionPair" hidden></div>
         <div id="decisionSection">
           <label id="traceChoice" hidden
             >决策轨迹

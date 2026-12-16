@@ -66,3 +66,47 @@
   color: #07675f;
   background: #e2f5ef;
 }
+.ed-jump {
+  padding: 12px;
+  background: #f1f6fa;
+  border-radius: 12px;
+  margin-bottom: 12px;
+}
+.ed-jump .ed-tools {
+  gap: 8px;
+}
+.ed-leaders {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+  color: #526579;
+}
+.ed-leaders button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 9px;
+  text-align: left;
+  padding: 10px;
+  border: 1px solid #d8e6ed;
+  background: white;
+  color: #183851;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ed-leaders button:hover {
+  border-color: #087970;
+  background: #f7fffc;
+}
+.ed-leaders span {
+  color: #086b63;
+  font-weight: 650;
+}
+.ed-leaders small {
+  grid-column: 1/-1;
+}
+@media (max-width: 1020px) {
+  .ed-leaders {
+    grid-template-columns: 1fr;
+  }
+}
