@@ -36,7 +36,7 @@ const field = (v) =>
   v === null;
 
 // 外部决策与物理轨迹分别索引。仅允许精确对齐执行帧，不插值、不延用上一条。
-export function parseDecisions(raw, frames) {
+export function parseDecisions(raw, frames, digest) {
   check(
     raw?.schema === "powerzoo.decisions.v1" &&
       text(raw.run_id) &&
@@ -44,6 +44,19 @@ export function parseDecisions(raw, frames) {
       raw.records.length,
     "需要 powerzoo.decisions.v1、run_id 和非空 records",
   );
+  const bound = Object.hasOwn(raw, "trace_sha256");
+  if (bound) {
+    check(
+      typeof raw.trace_sha256 === "string" &&
+        /^[a-f0-9]{64}$/i.test(raw.trace_sha256),
+      "轨迹指纹格式错误",
+    );
+    check(digest, "请先加载对应的本地轨迹文件");
+    check(
+      raw.trace_sha256.toLowerCase() === digest.toLowerCase(),
+      "决策记录与当前轨迹的 SHA-256 不一致",
+    );
+  }
   const index = new Map(frames.map((f, i) => [f.t, i]));
   const agents = new Map();
   for (const row of raw.records) {
@@ -86,7 +99,7 @@ export function parseDecisions(raw, frames) {
       );
     records.set(i, row);
   }
-  return { run: raw.run_id, agents };
+  return { run: raw.run_id, agents, bound };
 }
 
 const show = (v) =>
@@ -332,6 +345,7 @@ export function createDecisionView(
   seek,
   {
     snapshot = decisionSnapshot,
+    traceDigest = null,
     supports = (frames) => !!frames[0]?.sites?.length,
     issuesFor = (data) =>
       data.flatMap((f, j) =>
@@ -408,7 +422,9 @@ export function createDecisionView(
       external.run +
       " · " +
       stamp(frames[index].t) +
-      " · 来源未核验";
+      (external.bound
+        ? " · 轨迹指纹一致，来源未核验"
+        : " · 未绑定轨迹指纹，来源未核验");
     if (!row) {
       add(values, "p", "所选控制者在本帧没有记录");
       return;
@@ -458,7 +474,12 @@ export function createDecisionView(
       check(file.size <= 16 * 1024 * 1024, "文件超过 16 MiB");
       const raw = JSON.parse(await file.text());
       if (token !== revision) return;
-      const parsed = parseDecisions(raw, frames);
+      const digest =
+        raw && Object.hasOwn(raw, "trace_sha256")
+          ? await traceDigest?.(frames)
+          : null;
+      if (token !== revision) return;
+      const parsed = parseDecisions(raw, frames, digest);
       external = parsed;
       agent.replaceChildren();
       for (const id of parsed.agents.keys()) agent.add(new Option(id, id));

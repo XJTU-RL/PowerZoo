@@ -121,3 +121,23 @@ test("旧版保留站级写入时间，不将缺失的设备时刻写成零", ()
   assert.equal(snap.cards[1][2][1][1], "0.00000 kW");
   assert.equal(snap.cards[2][1], "20.1 s");
 });
+
+test("同一时钟与控制者也要核对所选轨迹，旧记录明确未绑定", () => {
+  const raw = {
+    schema: "powerzoo.decisions.v1",
+    run_id: "run",
+    records: [{ agent_id: "x", t_s: 0, reward: 0 }],
+  };
+  assert.equal(parseDecisions(raw, fixture()).bound, false);
+  raw.trace_sha256 = "A".repeat(64);
+  assert.equal(parseDecisions(raw, fixture(), "a".repeat(64)).bound, true);
+  assert.throws(() => parseDecisions(raw, fixture(), "b".repeat(64)), /不一致/);
+  assert.throws(() => parseDecisions(raw, fixture()), /本地轨迹/);
+  for (const v of [null, "", "a".repeat(63), "z".repeat(64), 42]) {
+    assert.throws(
+      () =>
+        parseDecisions({ ...raw, trace_sha256: v }, fixture(), "a".repeat(64)),
+      /指纹格式/,
+    );
+  }
+});

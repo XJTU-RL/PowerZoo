@@ -1,5 +1,5 @@
 import { createMechanical } from "./mechanical.js";
-import { createCatalog } from "./experiment-catalog.js";
+import { createCatalog, fingerprint } from "./experiment-catalog.js";
 import { createDiff, incompatibility } from "./experiment-diff.js";
 import { createDecisionView } from "./decision-view.js";
 import { comparisonBoard } from "./comparison-board.js";
@@ -40,6 +40,11 @@ const board = comparisonBoard(panel, enter, refreshGrid);
 const differences = createDiff($("comparison"), seek);
 const mechanics = createMechanical($("mechanical"));
 const decisions = new Map();
+const traceFiles = new WeakMap();
+async function traceDigest(data) {
+  const file = traceFiles.get(data);
+  return file ? fingerprint(file) : null;
+}
 let previousRuns;
 function renderDecisions(runs, unit) {
   const picker = $("traceRun");
@@ -61,7 +66,10 @@ function renderDecisions(runs, unit) {
   if (!decisions.has(run)) {
     const el = document.createElement("div");
     $("decisions").append(el);
-    decisions.set(run, { el, render: createDecisionView(el, seek) });
+    decisions.set(run, {
+      el,
+      render: createDecisionView(el, seek, { traceDigest }),
+    });
   }
   for (const [key, panel] of decisions) panel.el.hidden = key !== run;
   decisions.get(run).render(run.frames, index, selected, unit);
@@ -894,6 +902,7 @@ async function loadExperiment(file, slot = 0, frequency = null) {
   if (frequency && data.meta?.matrix)
     data.trace = await readInput(frequency, data);
   if (ticket !== revision) throw Error("已切换载入任务");
+  traceFiles.set(data, file);
   if (slot === 0) {
     install(data, "本地轨迹 · 未核验来源 · " + file.name, 0, file.name);
     if (frequency && data.meta?.matrix)
