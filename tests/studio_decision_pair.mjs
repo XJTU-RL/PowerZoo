@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decisionPair } from "../studio/web/decision-pair.js";
+import { decisionPair, devicePairCSV } from "../studio/web/decision-pair.js";
 
 function run(protocol = "r57") {
   const unit = {
@@ -79,4 +79,34 @@ test("无配对、未选中设备、站点不符或接线及时间不同，隐�
   b.frames[0].t = 49.9;
   b.frames[0].sites[0].devices[0].bus = "001";
   assert.equal(decisionPair(a, b, 0, "0", "pv1"), null);
+});
+
+test("逐帧设备对照保留端口零值、缺测、站级实交与到账窗口", () => {
+  const a = run(),
+    b = run();
+  for (const r of [a, b])
+    Object.assign(r.frames.meta, {
+      matrix: true,
+      hold_s: 0.1,
+      event: { start_s: 30, stop_s: 60 },
+    });
+  const unit = b.frames[0].sites[0].devices[0];
+  unit.terminal_p_mw = 0;
+  unit.terminal_q_mvar = null;
+  b.frames[0].sites[0].delivered = 0;
+  const [labels, line] = devicePairCSV(a, b, "0", "pv1").trim().split("\r\n");
+  const cells = line.split(",");
+  const fields = labels.split(",");
+  assert.equal(fields.length, cells.length);
+  const r = Object.fromEntries(fields.map((f, i) => [f, cells[i]]));
+  assert.equal(r.execution_s, "49.9");
+  assert.equal(r.receive_s, "50");
+  assert.equal(r.window_weight_s, "0.1");
+  assert.equal(r.comparison_unit_port_p_mw, "0");
+  assert.equal(r.difference_unit_port_p_mw, "-1.19");
+  assert.equal(r.difference_unit_port_q_mvar, "");
+  assert.equal(r.difference_site_pcc_delta_mw, "-0.311");
+  assert.equal(r.difference_unit_set_p_mw, "0");
+  b.frames[0].receive = 60;
+  assert.throws(() => devicePairCSV(a, b, "0", "pv1"), /时间轴/);
 });

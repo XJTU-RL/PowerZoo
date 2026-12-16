@@ -1,3 +1,9 @@
+import {
+  csvCell,
+  downloadPair,
+  incompatibility,
+  weight,
+} from "./experiment-diff.js";
 import { stations } from "./holds.js";
 import { modeName } from "./matrix-input.js";
 import { preferenceLabel } from "./unit-series.js";
@@ -44,14 +50,14 @@ function extract(frames, index, n, id) {
 }
 
 const metrics = [
-  ["order", "本站生效订单", "MW"],
-  ["target", "设备增量指令", "MW"],
-  ["targetQ", "设备无功指令", "Mvar"],
-  ["setP", "设备设定 P", "MW"],
-  ["setQ", "设备设定 Q", "Mvar"],
-  ["portP", "设备端口 P", "MW"],
-  ["portQ", "设备端口 Q", "Mvar"],
-  ["pcc", "本站 PCC 实交", "MW"],
+  ["order", "本站生效订单", "MW", "site_order_mw"],
+  ["target", "设备增量指令", "MW", "unit_target_mw"],
+  ["targetQ", "设备无功指令", "Mvar", "unit_target_mvar"],
+  ["setP", "设备设定 P", "MW", "unit_set_p_mw"],
+  ["setQ", "设备设定 Q", "Mvar", "unit_set_q_mvar"],
+  ["portP", "设备端口 P", "MW", "unit_port_p_mw"],
+  ["portQ", "设备端口 Q", "Mvar", "unit_port_q_mvar"],
+  ["pcc", "本站 PCC 实交", "MW", "site_pcc_delta_mw"],
 ];
 
 export function decisionPair(a, b, index, selected, unitId) {
@@ -87,10 +93,67 @@ export function decisionPair(a, b, index, selected, unitId) {
   };
 }
 
+export function devicePairCSV(a, b, selected, unitId) {
+  const reason = incompatibility(a.frames, b.frames);
+  if (reason) throw Error(reason);
+  const rows = [
+    [
+      "reference",
+      "comparison",
+      "station",
+      "device",
+      "bus",
+      "kind",
+      "reference_issued_s",
+      "comparison_issued_s",
+      "execution_s",
+      "receive_s",
+      "window_weight_s",
+      "reference_control",
+      "comparison_control",
+      ...metrics.flatMap(([, , , name]) => [
+        "reference_" + name,
+        "comparison_" + name,
+        "difference_" + name,
+      ]),
+    ].join(","),
+  ];
+  for (const [i, frame] of a.frames.entries()) {
+    const pair = decisionPair(a, b, i, selected, unitId);
+    const site = frame.sites[selected],
+      unit = site?.devices?.find((d) => d.id === unitId);
+    const other = b.frames[i];
+    const cells = pair
+      ? pair.rows.flatMap((r) => [r.x, r.y, r.delta])
+      : Array(metrics.length * 3).fill(null);
+    rows.push(
+      [
+        a.label,
+        b.label,
+        stations[selected],
+        unitId,
+        unit?.bus,
+        unit?.kind,
+        frame.issued,
+        other.issued,
+        frame.device ?? frame.t,
+        frame.receive,
+        weight(frame, a.frames.meta),
+        pair?.left.preference,
+        pair?.right.preference,
+        ...cells,
+      ]
+        .map(csvCell)
+        .join(","),
+    );
+  }
+  return "\uFEFF" + rows.join("\r\n");
+}
+
 export function createDecisionPair(root) {
   root.classList.add("decision-pair");
   root.hidden = true;
-  root.innerHTML = `<h3>同设备决策对照</h3><div class="dp-runs"></div><div class="dp-table"><table><thead><tr><th>执行链</th><th>基准</th><th>对照</th><th>对照 − 基准</th></tr></thead><tbody></tbody></table></div><p>时刻依次为派单、执行、PCC 到账。光伏 P 含基态。本站实交相对并网点基线计算，差值不能单独归因于本设备。</p>`;
+  root.innerHTML = `<div class="dp-heading"><h3>同设备决策对照</h3><button type="button">导出设备逐帧对照 CSV</button></div><p role="alert"></p><div class="dp-runs"></div><div class="dp-table"><table><thead><tr><th>执行链</th><th>基准</th><th>对照</th><th>对照 − 基准</th></tr></thead><tbody></tbody></table></div><p>时刻依次为派单、执行、PCC 到账。光伏 P 含基态。本站实交相对并网点基线计算，差值不能单独归因于本设备。</p>`;
   const title = root.querySelector("h3"),
     runs = root.querySelector(".dp-runs"),
     body = root.querySelector("tbody");
@@ -106,6 +169,20 @@ export function createDecisionPair(root) {
     return [row.insertCell(), row.insertCell(), row.insertCell()];
   });
   let cached;
+  const message = root.querySelector('[role="alert"]');
+  root.querySelector("button").onclick = () => {
+    if (root.hidden || !cached) return;
+    const { a, b, selected, unitId } = cached;
+    try {
+      downloadPair(
+        devicePairCSV(a, b, selected, unitId),
+        "PowerZoo-device-pair.csv",
+      );
+      message.textContent = "";
+    } catch (err) {
+      message.textContent = "设备导出失败 · " + err.message;
+    }
+  };
   return (a, b, index, selected, unitId) => {
     if (
       cached &&
@@ -116,6 +193,13 @@ export function createDecisionPair(root) {
       cached.unitId === unitId
     )
       return;
+    if (
+      cached?.a !== a ||
+      cached?.b !== b ||
+      cached?.unitId !== unitId ||
+      cached?.selected !== selected
+    )
+      message.textContent = "";
     cached = { a, b, index, selected, unitId };
     const pair = decisionPair(a, b, index, selected, unitId);
     root.hidden = !pair;

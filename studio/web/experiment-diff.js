@@ -140,7 +140,7 @@ export function incompatibility(a, b) {
   return "";
 }
 
-function weight(frame, meta) {
+export function weight(frame, meta) {
   if (!meta) return 1;
   const { start_s, stop_s } = meta.event;
   if (meta.matrix)
@@ -331,7 +331,7 @@ function deviceNavigator(root, locate, pause) {
   };
 }
 
-function csvCell(v) {
+export function csvCell(v) {
   if (typeof v === "number") return valid(v) ? v : "";
   if (v == null) return "";
   const text = String(v);
@@ -379,11 +379,15 @@ const fmt = (x) => {
 };
 const deltaText = (v) => (valid(v) && v > 0 ? "+" : "") + fmt(v);
 function save(rows, a, b) {
+  downloadPair(pairedCSV(rows, a, b), "PowerZoo-paired.csv");
+}
+
+export function downloadPair(text, name) {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(
-    new Blob([pairedCSV(rows, a, b)], { type: "text/csv;charset=utf-8" }),
+    new Blob([text], { type: "text/csv;charset=utf-8" }),
   );
-  link.download = "PowerZoo-paired.csv";
+  link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
