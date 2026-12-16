@@ -1,3 +1,8 @@
+import {
+  layoutControls,
+  packLayout,
+  resolveLayout,
+} from "./experiment-layout.js";
 import { isDeviceProtocol } from "./feeder-protocol.js";
 import { traceFiles } from "./feeder-flow.js";
 import { createDecisionPair } from "./decision-pair.js";
@@ -19,7 +24,7 @@ import {
   deviceTeam,
 } from "./matrix-input.js";
 import { zonePanel } from "./zone-panel.js";
-import { feederPanel } from "./feeder-panel.js";
+import { feederPanel, hasFeederDevice } from "./feeder-panel.js";
 import { draw } from "./archipelago.js";
 import {
   demo,
@@ -920,17 +925,43 @@ let revision = 0;
 function runLabel(file, data, slot) {
   return String.fromCharCode(65 + slot) + " · " + file;
 }
-async function loadExperiment(file, slot = 0, frequency = null) {
-  if (slot && frames[0].synthetic) throw Error("请先载入 A 作为基准");
-  const ticket = ++revision;
-  pause();
+const inputFiles = new WeakMap();
+async function readExperiment(file, frequency) {
   const data = await (/\.json(?:\.gz)?$/i.test(file.name)
     ? readMatrix(file)
     : readHolds(file));
   if (frequency && data.meta?.matrix)
     data.trace = await readInput(frequency, data);
-  if (ticket !== revision) throw Error("已切换载入任务");
   traceFiles.set(data, file);
+  if (frequency && data.meta?.matrix) inputFiles.set(data, frequency);
+  return data;
+}
+function makePeer(file, data, slot) {
+  const label = runLabel(file.name, data, slot);
+  const peer = {
+    slot,
+    frames: data,
+    label,
+    display: presentation(data.meta),
+  };
+  peer.display.deviceLevel = data.meta?.protocol === "r57";
+  if (data.meta?.source === "external-bus8") {
+    peer.display.mode = peer.display.deviceLevel
+      ? deviceTeam
+      : (s) => modeName(s.raw.mode);
+    peer.display.shiftLabel = peer.display.deviceLevel
+      ? continuousLabel
+      : transferLabel;
+  }
+  if (isDeviceProtocol(data.meta?.protocol)) configure59(peer.display);
+  return peer;
+}
+async function loadExperiment(file, slot = 0, frequency = null) {
+  if (slot && frames[0].synthetic) throw Error("请先载入 A 作为基准");
+  const ticket = ++revision;
+  pause();
+  const data = await readExperiment(file, frequency);
+  if (ticket !== revision) throw Error("已切换载入任务");
   if (slot === 0) {
     install(data, "本地轨迹 · 未核验来源 · " + file.name, 0, file.name);
     if (frequency && data.meta?.matrix)
@@ -942,23 +973,7 @@ async function loadExperiment(file, slot = 0, frequency = null) {
       const reason = incompatibility(run.frames, data);
       if (reason) throw Error(reason);
     }
-    const label = runLabel(file.name, data, slot);
-    const peer = {
-      slot,
-      frames: data,
-      label,
-      display: presentation(data.meta),
-    };
-    peer.display.deviceLevel = data.meta?.protocol === "r57";
-    if (data.meta?.source === "external-bus8") {
-      peer.display.mode = peer.display.deviceLevel
-        ? deviceTeam
-        : (s) => modeName(s.raw.mode);
-      peer.display.shiftLabel = peer.display.deviceLevel
-        ? continuousLabel
-        : transferLabel;
-    }
-    if (isDeviceProtocol(data.meta?.protocol)) configure59(peer.display);
+    const peer = makePeer(file, data, slot);
     board.set(
       [...board.runs.filter((r) => r.slot !== slot), peer].sort(
         (a, b) => a.slot - b.slot,
@@ -1062,6 +1077,7 @@ $("inputFile").onchange = async (e) => {
         throw Error("外部频率与对照轨迹不一致");
     }
     data.trace = trace;
+    inputFiles.set(data, file);
     $("inputStatus").textContent =
       (display.r59 || display.renderTransfer ? "external-bus8 · " : "") +
       file.name +
@@ -1246,7 +1262,87 @@ function downloadCsv(rows, name) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-createCatalog($("catalogBody"), loadExperiment);
+const catalogSnapshot = createCatalog($("catalogBody"), loadExperiment);
+function saveLayout() {
+  const runs = board.runs.map((r) => ({
+    slot: r.slot,
+    trace: traceFiles.get(r.frames),
+    frequency: inputFiles.get(r.frames),
+  }));
+  return packLayout(runs, {
+    sample,
+    pair: differences.selection(),
+    decision: runs[$("traceRun").selectedIndex].slot,
+    view: {
+      network: inside
+        ? stations[selected]
+        : transmission
+          ? "IEEE9"
+          : "overview",
+      device: inside ? panel.selection() : null,
+      plot: renderPair.selection(),
+    },
+  });
+}
+async function restoreLayout(doc) {
+  const catalog = catalogSnapshot(),
+    prior = board.runs,
+    ticket = ++revision;
+  pause();
+  const files = await resolveLayout(doc, catalog);
+  const prepared = [];
+  for (const { slot, file, csv } of files) {
+    const data = await readExperiment(file, csv);
+    if (csv && !data.meta?.matrix) throw Error("此轨迹不接受外部频率文件");
+    for (const peer of prepared) {
+      const reason = incompatibility(peer.data, data);
+      if (reason) throw Error(reason);
+    }
+    prepared.push({ data, slot, file, csv });
+  }
+  const [{ data, file, csv }, ...others] = prepared;
+  const { network, device, plot } = doc.view ?? {};
+  const station = stations.indexOf(network);
+  if (
+    !["overview", "IEEE9", ...stations].includes(network) ||
+    doc.sample >= (data.trace ?? data).length
+  )
+    throw Error("地图或采样位置无效");
+  const frame = data.trace
+    ? data[holdIndex(data, data.trace[doc.sample][0])]
+    : data[doc.sample];
+  if (
+    station >= 0
+      ? !hasFeederDevice(network, frame.sites[station], device)
+      : device !== null
+  )
+    throw Error("所选设备不在对应配网");
+  if (!catalog.current() || ticket !== revision || prior !== board.runs)
+    throw Error("目录或回放已切换");
+  const peers = others.map((r) => makePeer(r.file, r.data, r.slot));
+  install(data, "配置回放 · " + file.name, 0, file.name);
+  if (csv)
+    $("inputStatus").textContent =
+      csv.name + " · 无支援外部输入，仅供对照 · 与配置指纹一致";
+  if (peers.length) board.set([board.runs[0], ...peers]);
+  history.replaceState(
+    null,
+    "",
+    network === "overview" ? location.pathname : "#" + network,
+  );
+  route();
+  $("traceRun").selectedIndex = board.runs.findIndex(
+    (r) => r.slot === doc.decision,
+  );
+  seekSample(doc.sample);
+  if (device !== null) {
+    panel.pick(device);
+    update();
+  }
+  if (doc.pair) differences.choose(doc.pair);
+  if (plot) renderPair.selectMetric(plot.metric, plot.range);
+}
+layoutControls($("layoutControls"), saveLayout, restoreLayout);
 $("showCatalog").onclick = () => {
   $("catalog").open = true;
   $("catalog").scrollIntoView({ block: "start" });

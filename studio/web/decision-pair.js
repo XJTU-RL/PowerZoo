@@ -249,5 +249,6 @@ export function createDecisionPair(root, seek) {
     });
   }
   render.selectMetric = chart.select;
+  render.selection = chart.selection;
   return render;
 }

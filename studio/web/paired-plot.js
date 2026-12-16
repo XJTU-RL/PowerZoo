@@ -220,9 +220,12 @@ export function createPairedPlot(root, seek, format) {
       draw();
     },
     paint,
-    select(key) {
+    selection: () =>
+      data ? { metric: metric.value, range: range.value } : null,
+    select(key, scope) {
       if (data?.rows.some((r) => r.key === key)) {
         metric.value = key;
+        if (["all", "event", "peak"].includes(scope)) range.value = scope;
         draw();
       }
     },

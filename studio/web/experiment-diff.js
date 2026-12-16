@@ -527,7 +527,7 @@ export function createDiff(
         paint();
       }),
   );
-  return (next, idx, selected = "grid", unitId = null) => {
+  function update(next, idx, selected = "grid", unitId = null) {
     const changed =
       next.length !== cached.length ||
       next.some(
@@ -559,5 +559,13 @@ export function createDiff(
       rebuild();
     }
     paint();
+  }
+  update.selection = () => pair?.map((run) => run.slot) ?? null;
+  update.choose = ([a, b]) => {
+    left.selectedIndex = runs.findIndex((r) => r.slot === a);
+    right.selectedIndex = runs.findIndex((r) => r.slot === b);
+    rebuild();
+    paint();
   };
+  return update;
 }

@@ -73,6 +73,15 @@ function unitCatalog(base, units) {
   return catalog;
 }
 
+export function hasFeederDevice(network, site, id) {
+  if (!site || !Object.hasOwn(catalogs, network) || typeof id !== "string")
+    return false;
+  const units = site.devices
+    ? new Map(site.devices.map((d) => ["Unit." + d.id, d]))
+    : null;
+  return Object.hasOwn(unitCatalog(catalogs[network], units), id);
+}
+
 // 合并视图以端口读回绘曲线，原始执行设定另存；两者不得互相补缺。
 export function unitSample(row, t, protocol) {
   if (!row) return { t };

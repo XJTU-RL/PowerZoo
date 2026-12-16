@@ -528,4 +528,13 @@ export function createCatalog(
     render();
   };
   resetFilters();
+  return () => {
+    if (scanning || loading) throw Error("请等待实验文件载入完成");
+    const token = generation;
+    return {
+      rows: rows.slice(),
+      inputs: inputs.slice(),
+      current: () => token === generation,
+    };
+  };
 }
