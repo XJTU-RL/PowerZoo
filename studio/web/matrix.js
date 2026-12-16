@@ -166,10 +166,10 @@ function meter(d, name, controller) {
     ? name + "/" + d.id
     : null;
   check(
-    d.agent_id === agent &&
-      typeof d.active === "boolean" &&
+    (d.agent_id === agent || d.agent_id === undefined) &&
+      (d.active == null || typeof d.active === "boolean") &&
       (!d.active || agent !== null),
-    "设备控制者或激活状态不匹配",
+    "设备控制者或有功偏好状态不匹配",
   );
   check(
     (d.available_mw == null || Number.isFinite(d.available_mw)) &&

@@ -1,4 +1,16 @@
 // 统一视图只消费已换算为注入正方向的设备量测。键不依赖拓扑布局或列表顺序。
+export function preferenceLabel(row) {
+  if (row?.agent_id === null) return "规则执行";
+  if (!row?.agent_id) return "控制者缺测";
+  const choice =
+    row.active === true
+      ? "可选有功分配偏好"
+      : row.active === false
+        ? "本拍无可选有功分配偏好"
+        : "有功偏好状态缺测";
+  return row.agent_id + " · " + choice;
+}
+
 export function unitKey(station, id) {
   return JSON.stringify([station, id]);
 }
@@ -219,19 +231,11 @@ export function createUnitSeries(root, onSeek) {
       const ramp = node(root, "div", "us-meta");
       render = (i) => {
         const row = samples[i];
-        const agent = row?.agent_id;
-        const activation =
-          terminal && agent
-            ? typeof row.active === "boolean"
-              ? row.active
-                ? " · 激活"
-                : " · 未激活"
-              : " · 激活状态缺测"
-            : "";
         description.textContent =
           identity +
-          (agent ?? row?.controller ?? controller ?? "未提供") +
-          activation;
+          (terminal
+            ? preferenceLabel(row)
+            : (row?.controller ?? controller ?? "未提供"));
         terminal?.update(row);
         stamp.textContent = Number.isFinite(row?.t)
           ? +row.t.toFixed(3) + " " + series.timeUnit

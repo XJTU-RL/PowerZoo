@@ -169,11 +169,11 @@ python -m studio --port 8771 --assets results/assets/microcity-1.0.0.json
 
 导入 `protocol=r57` 的完整矩阵 JSON 或 JSON.GZ。主网记录上层分配和下层控制器，按实际订单与合同基准对比。连续潜变量 z 不作功率解读。可选的 `step*.csv` 是无支援 Bus 8 外部输入，没有策略闭环测频。
 
-在站内点击独立设备。设备 ID 和控制者分列。agent_id 为空表示规则执行，active 为假时已绑定的智能体仍显示 ID 并标明未激活。original 和 zero 不显示为学习型智能体。
+在站内点击独立设备。设备 ID 和控制者分列。original 和 zero 以显式的 agent_id=null 表示规则执行，字段缺失显示控制者缺测。学习型智能体的 active 仅表示本拍能否选择有功分配偏好，false 时设备仍可能有出力。不能据此判断离线、故障或反事实贡献。游标按设备执行时间定位，站级实交在该执行段末到达 PCC，设备端口读回与 PCC 相对基线实交分别计量。
 
 - target_mw 是有功增量指令。p_mw、q_mvar 是执行设定，光伏有功含基态。terminal_p_mw、terminal_q_mvar 是 OpenDSS 仿真端口读回。未提供端口值时保留缺测。站级储能和光伏读回由设备端口求和，光伏增量按各端口减各自基态计算，PCC 实交直接来自站级记录。
 - opendss_initial 表示复用初始稳态，opendss_solve 表示本拍求解。两者均为仿真数据。热图只显示设备接入点，IEEE37 取 AB、BC、CA 线电压，其他站取 A、B、C 相电压。
-- 「导出设备量测 CSV」以执行秒、站名和设备编号定位记录，分列指令、设定、读回、来源和端口电压。站级 CSV 保留系统请求、实际分配、实交及合同差额，不再套用旧版动作和站内模式字段。
+- 「导出设备量测 CSV」以执行秒、站名和设备编号定位记录，分列指令、设定、读回、来源和端口电压。control_source 用 agent、rule、missing 区分学习型控制、规则执行和缺测，active 保留原始偏好标记。站级 CSV 保留系统请求、实际分配、实交及合同差额，不再套用旧版动作和站内模式字段。
 
 解析回归运行 `node --test tests/studio_holds.mjs tests/studio_zone_weather.mjs tests/studio_matrix.mjs tests/studio_grid.mjs tests/studio_unit_series.mjs`。
 

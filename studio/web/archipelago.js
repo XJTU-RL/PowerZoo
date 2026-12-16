@@ -391,9 +391,11 @@ export function draw(canvas, selected, select, time, frame, display) {
           x,
           y + 6,
           display.deviceLevel
-            ? site.devices.some((d) => d.agent_id)
-              ? "设备团队"
-              : "规则执行"
+            ? site.devices.some((d) => d.agent_id === undefined)
+              ? "控制者缺测"
+              : site.devices.some((d) => d.agent_id)
+                ? "设备团队"
+                : "规则执行"
             : "站级策略",
           ink,
         );

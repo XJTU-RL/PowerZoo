@@ -1,3 +1,5 @@
+import { preferenceLabel } from "../studio/web/unit-series.js";
+import { deviceTeam } from "../studio/web/matrix-input.js";
 import { unitSample } from "../studio/web/feeder-panel.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -63,4 +65,23 @@ test("端口缺测不回填设定，保留增量、控制者和读回零值", ()
   assert.equal(sample.controller, row.agent_id);
   assert.equal(sample.target_mw, 0.1);
   assert.equal(unitSample(row, 0, "r56").p_mw, 6.6);
+});
+
+test("无偏好选择仍保留光伏端口出力，规则与缺测分别标注", () => {
+  const pv = unitSample(
+    {
+      agent_id: "IEEE34/pv0",
+      active: false,
+      terminal_p_mw: 1.1942155586898253,
+    },
+    49.9,
+    "r57",
+  );
+  assert.match(preferenceLabel(pv), /本拍无可选有功分配偏好/);
+  assert.equal(pv.p_mw, 1.1942155586898253);
+  assert.equal(preferenceLabel({ agent_id: null }), "规则执行");
+  assert.equal(preferenceLabel({}), "控制者缺测");
+  assert.match(preferenceLabel({ agent_id: "IEEE34/pv0" }), /状态缺测/);
+  assert.equal(deviceTeam({ devices: [pv] }), "偏好可选 0/1");
+  assert.equal(deviceTeam({ devices: [{ agent_id: null }] }), "规则执行");
 });

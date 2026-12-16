@@ -1,4 +1,4 @@
-import { createUnitSeries, unitKey } from "./unit-series.js";
+import { createUnitSeries, unitKey, preferenceLabel } from "./unit-series.js";
 import { createView } from "./feeder-view.js";
 import { catalogs } from "./feeder-catalog.js";
 import { stations, storageState } from "./holds.js";
@@ -82,7 +82,8 @@ export function unitSample(row, t, protocol) {
     set_q_mvar: row.q_mvar,
     p_mw: row.terminal_p_mw ?? null,
     q_mvar: row.terminal_q_mvar ?? null,
-    controller: row.agent_id ?? "规则执行（无设备智能体）",
+    controller:
+      row.agent_id === null ? "规则执行" : (row.agent_id ?? "控制者缺测"),
   };
 }
 
@@ -118,9 +119,7 @@ export function feederPanel(seek) {
   function controller(id = chosen) {
     if (frames?.meta?.protocol === "r57") {
       const u = units?.get(id);
-      return u?.agent_id
-        ? u.agent_id + (u.active ? " · 激活" : " · 未激活")
-        : "规则执行";
+      return preferenceLabel(u);
     }
     if (frames?.meta?.source === "external-bus8") return network + " 站级策略";
     if (frames?.meta?.matrix) return network + " 固定执行器";
@@ -263,7 +262,13 @@ export function feederPanel(seek) {
       controller: (id) => {
         const u = units?.get(id);
         if (frames.meta?.protocol === "r57" && u?.agent_id)
-          return (u.active ? "● " : "○ ") + u.agent_id;
+          return (
+            (u.active === true
+              ? "可选 "
+              : u.active === false
+                ? "无可选 "
+                : "缺测 ") + u.agent_id
+          );
         return controller(id) === "未提供" ? "控制者未提供" : controller(id);
       },
       detail: (id) =>

@@ -146,9 +146,11 @@ export function transferLabel(frame) {
 const mw = (v) => (Number.isFinite(v) ? Number(v.toFixed(4)).toFixed(4) : "—");
 
 export function deviceTeam(site) {
+  if (site.devices.some((d) => d.agent_id === undefined)) return "控制者缺测";
   const agents = site.devices.filter((d) => d.agent_id != null);
+  if (agents.some((d) => typeof d.active !== "boolean")) return "偏好状态缺测";
   return agents.length
-    ? "激活 " + agents.filter((d) => d.active).length + "/" + agents.length
+    ? "偏好可选 " + agents.filter((d) => d.active).length + "/" + agents.length
     : "规则执行";
 }
 

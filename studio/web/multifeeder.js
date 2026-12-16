@@ -273,7 +273,10 @@ function stationOverlay(f, site) {
     (frames.meta?.source === "external-bus8"
       ? display.mode(site) + " · "
       : "") +
-    (display.deviceLevel ? "● 激活 / ○ 未激活 · 站级储能" : "站级储能") +
+    (display.deviceLevel && site.devices.some((d) => d.agent_id)
+      ? "仅指有功分配偏好，设备仍可出力 · "
+      : "") +
+    "站级储能" +
     storageState(site.battery) +
     " " +
     value(site.battery) +
@@ -294,6 +297,15 @@ function stationOverlay(f, site) {
   const thermal = actual?.thermal_coverage?.loading_pu;
   $("thermalLegend").hidden = !thermal;
   $("exchange").textContent =
+    (display.deviceLevel
+      ? "上层派单 " +
+        (f.issued == null ? "无" : fmt(f.issued, 1) + " s") +
+        " → 设备执行 " +
+        fmt(f.device, 1) +
+        " s → PCC 到账 " +
+        fmt(f.receive, 1) +
+        " s · "
+      : "") +
     "PCC 相对基线实交 " +
     value(site.delivered) +
     " · " +
@@ -614,9 +626,16 @@ function update() {
           ? "终点无新功率段 · "
           : `${time} 秒仅有频率采样，功率显示上一段 · `
         : "";
-    $("clock").textContent =
-      endNote +
-      `功率区间 [${fmt(f.t, 1)}, ${fmt(f.end, 1)}) s · ${label} ${stamp(f.issued)} · 执行 ${stamp(f.device)} · 主网接收 ${stamp(meta.matrix ? f.receive : f.t)}`;
+    $("clock").textContent = display.deviceLevel
+      ? endNote +
+        "上层派单 " +
+        stamp(f.issued) +
+        " · 设备执行 " +
+        stamp(f.device) +
+        " · PCC 到账 " +
+        stamp(f.receive)
+      : endNote +
+        `功率区间 [${fmt(f.t, 1)}, ${fmt(f.end, 1)}) s · ${label} ${stamp(f.issued)} · 执行 ${stamp(f.device)} · 主网接收 ${stamp(meta.matrix ? f.receive : f.t)}`;
   }
   plots.kw();
   plots.hz();
@@ -978,6 +997,7 @@ $("unitCsv").onclick = () => {
       "station",
       ...fields.map((k) => (["p_mw", "q_mvar"].includes(k) ? "set_" + k : k)),
       ...phases.map((ph) => "voltage_" + ph + "_pu"),
+      "control_source",
     ].join(","),
   ];
   const cell = (v) =>
@@ -993,6 +1013,7 @@ $("unitCsv").onclick = () => {
             stations[i],
             ...fields.map((k) => cell(u[k])),
             ...phases.map((ph) => cell(u.voltage_pu?.[ph])),
+            u.agent_id === null ? "rule" : u.agent_id ? "agent" : "missing",
           ].join(","),
         );
     });
