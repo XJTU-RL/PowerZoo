@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from threading import Timer
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -61,7 +62,7 @@ import sys
 from pathlib import Path
 sys.path[:0]=[{str(training)!r},{str(client)!r}]
 import powerzoo
-powerzoo.__path__.insert(0,{str(physical/"powerzoo")!r})
+powerzoo.__path__.insert(0,{str(physical / "powerzoo")!r})
 from studio.backend import Sessions
 from powerzoo.backends.opendss import connect
 from contextlib import closing
@@ -82,7 +83,83 @@ print("COMPAT_OK legacy_client={old_client}")
         )
 
 
-def check(work, compat_ref=None):
+def browser_check(work, viewer):
+    """Chrome 在开发环境运行，提供网页的进程仅能从安装目录导入两个包。"""
+    from playwright.sync_api import expect, sync_playwright
+
+    if __package__:
+        from .check_studio_feeder_map import check as feeder_check
+        from .check_studio_paired_plot import check as plot_check
+    else:
+        from check_studio_feeder_map import check as feeder_check
+        from check_studio_paired_plot import check as plot_check
+
+    command = [
+        sys.executable,
+        "-I",
+        "-S",
+        "-c",
+        "import runpy,sys;sys.path.insert(0,sys.argv.pop(1));"
+        "runpy.run_module('studio',run_name='__main__')",
+        str(viewer),
+        "--offline",
+        "--port",
+        "0",
+    ]
+    with subprocess.Popen(command, cwd=work, stdout=subprocess.PIPE, text=True) as proc:
+        try:
+            timeout = Timer(30, proc.kill)
+            timeout.start()
+            try:
+                line = proc.stdout.readline().strip()
+            finally:
+                timeout.cancel()
+            if not line.startswith("PowerZoo Studio http://127.0.0.1:"):
+                raise RuntimeError(f"独立播放器启动失败 {line!r}")
+            base = line.removeprefix("PowerZoo Studio ")
+            with (
+                sync_playwright() as pw,
+                pw.chromium.launch(channel="chrome") as browser,
+            ):
+                errors = []
+
+                def monitor(page):
+                    page.on("pageerror", lambda exc: errors.append(str(exc)))
+                    page.on(
+                        "response",
+                        lambda r: errors.append(r.url) if r.status >= 400 else None,
+                    )
+                    page.on(
+                        "requestfailed", lambda r: errors.append((r.url, r.failure))
+                    )
+                    page.on(
+                        "request",
+                        lambda r: errors.append(r.url)
+                        if r.url.startswith(("http:", "https:"))
+                        and not r.url.startswith(base)
+                        else None,
+                    )
+
+                page = browser.new_page()
+                monitor(page)
+                page.goto(base)
+                expect(page.locator("#topoCard .topo-bus").first).to_be_visible()
+                before = page.inner_text("#time")
+                page.click("#next")
+                expect(page.locator("#time")).not_to_have_text(before)
+                page.goto(base + "multifeeder")
+                expect(page.locator("#zoneSource")).to_contain_text("合成情景")
+                page.click("#showCatalog")
+                expect(page.locator("#layoutControls")).to_be_visible()
+                feeder_check(browser, base + "multifeeder", monitor=monitor)
+                plot_check(browser, base + "multifeeder", monitor=monitor)
+                assert not errors, errors
+                print("VIEWER_CHROME_OK")
+        finally:
+            proc.terminate()
+
+
+def check(work, compat_ref=None, *, viewer_only=False, chrome=False):
     # 在全新目录模拟分别发布。绝不移动开发目录，不触碰当前解释器的 site-packages。
     source, dist = work / "platform", work / "wheels"
     files = (
@@ -94,6 +171,8 @@ def check(work, compat_ref=None):
         .split("\0")
     )
     for file in files:
+        if viewer_only and not file.startswith(("studio/", "powerzoo/contracts/")):
+            continue
         path = ROOT / file
         if not path.is_file():
             continue
@@ -131,13 +210,16 @@ def check(work, compat_ref=None):
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, dest)
     assert not (source / "studio").exists()
-    for folder in (
+    folders = (
         source / "powerzoo/contracts",
         source / "powerzoo/core",
         source / "powerzoo/backends",
         source,
         work / "studio",
-    ):
+    )
+    if viewer_only:
+        folders = (source / "powerzoo/contracts", work / "studio")
+    for folder in folders:
         run(
             work,
             "-m",
@@ -145,16 +227,13 @@ def check(work, compat_ref=None):
             "wheel",
             "--no-deps",
             "--no-build-isolation",
+            "--no-index",
             "-w",
             str(dist),
             str(folder),
         )
     wheels = list(dist.glob("*.whl"))
-    assert len(wheels) == 5
-    training = work / "training"
-    install(
-        work, training, [w for w in wheels if not w.name.startswith("powerzoo_studio-")]
-    )
+    assert len(wheels) == (2 if viewer_only else 5)
     offline = work / "viewer"
     install(
         work,
@@ -165,7 +244,6 @@ def check(work, compat_ref=None):
             if w.name.startswith(("powerzoo_studio-", "powerzoo_contracts-"))
         ],
     )
-    assert not (training / "studio").exists()
     run(
         work,
         "-S",
@@ -173,14 +251,35 @@ def check(work, compat_ref=None):
         f"""
 import sys
 sys.path.insert(0,{str(offline)!r})
-from studio.backend import LocalServer
+from pathlib import Path
+from importlib.util import find_spec
+import studio, powerzoo.contracts
+from studio.backend import ASSETS, WEB, LocalServer
 from studio.providers import connect
+root = Path({str(offline)!r}).resolve()
+for package in (studio, powerzoo.contracts):
+    assert Path(package.__file__).resolve().is_relative_to(root)
+for module in ("studio.adapters", "powerzoo.api", "powerzoo.core", "powerzoo.backends", "envs", "torch", "dss"):
+    assert find_spec(module) is None, module
+for route, filename in ASSETS.items():
+    path = (WEB / filename).resolve()
+    assert path.is_relative_to(root / "studio") and path.is_file() and path.stat().st_size, route
+print("VIEWER_ASSETS", len(ASSETS))
 assert connect("auto") is None
 with LocalServer(0, None, ()) as server:
     assert server.recording()["alternate"]
 assert not {{"envs","dss","torch","powerzoo.core"}}.intersection(sys.modules)
 """,
     )
+    if chrome:
+        browser_check(work, offline)
+    if viewer_only:
+        return
+    training = work / "training"
+    install(
+        work, training, [w for w in wheels if not w.name.startswith("powerzoo_studio-")]
+    )
+    assert not (training / "studio").exists()
     # 独立示例只安装 Contracts 和 Studio，不借助训练平台或原生库。
     run(
         work,
@@ -286,9 +385,30 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--compat-ref", help="受信任的旧版提交，省略时只运行当前组件")
+    parser.add_argument(
+        "--viewer-only",
+        action="store_true",
+        help="只构建与验证 Studio 和 Contracts，不运行训练或仿真",
+    )
+    parser.add_argument(
+        "--chrome",
+        action="store_true",
+        help="与 --viewer-only 一起使用，以本机 Chrome 验证安装版回放与多配网交互",
+    )
     args = parser.parse_args()
+    if args.chrome and not args.viewer_only:
+        parser.error("浏览器独立验收请同时指定 --viewer-only --chrome")
+    if args.viewer_only and args.compat_ref:
+        parser.error("--viewer-only 不包含物理后端，不能同时使用 --compat-ref")
     with TemporaryDirectory() as folder:
-        check(Path(folder), args.compat_ref)
+        check(
+            Path(folder),
+            args.compat_ref,
+            viewer_only=args.viewer_only,
+            chrome=args.chrome,
+        )
         print(
-            "六个 wheel、独立平衡后端、无 Studio 短训与回放、独立安装和三馈线校验通过"
+            "独立播放器、协议与网页资源校验通过"
+            if args.viewer_only
+            else "六个 wheel、独立平衡后端、无 Studio 短训与回放、独立安装和三馈线校验通过"
         )

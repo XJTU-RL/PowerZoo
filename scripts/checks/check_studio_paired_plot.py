@@ -1,21 +1,33 @@
 """用独立合成量测验证双轨图组件，不需要研究数据或仿真环境。"""
 
 from threading import Thread
+from urllib.parse import urljoin
 
 from playwright.sync_api import sync_playwright
 
-from studio.backend import LocalServer
 
-
-def check(browser, url):
+def check(browser, url, *, monitor=None):
     page = browser.new_page(viewport={"width": 390, "height": 800}, has_touch=True)
+    if monitor:
+        monitor(page)
     errors = []
     page.on("pageerror", lambda error: errors.append(error))
-    page.goto(url)
+    # 单独挂载组件，避免运行中的气象请求回调访问已被测试替换的沙盘。
+    # 只有宿主 HTML 为测试夹具，样式与脚本均由实际播放器提供。
+    shell = urljoin(url, "/plot-fixture.html")
+    page.route(
+        shell,
+        lambda route: route.fulfill(
+            content_type="text/html",
+            body='<!doctype html><link rel="icon" href="/logo.svg">'
+            '<link rel="stylesheet" href="/decision-pair.css"><body></body>',
+        ),
+    )
+    page.goto(shell)
     page.evaluate("""async () => {
       const {createPairedPlot} = await import('/paired-plot.js');
       const root = document.createElement('div');
-      document.body.replaceChildren(root);
+      document.body.append(root);
       const view = createPairedPlot(root, i => view.paint(i), v => v ?? '缺测');
       view.load({
         times: [4, 5, 6, 7], first: 1, last: 2,
@@ -45,6 +57,8 @@ def check(browser, url):
 
 
 if __name__ == "__main__":
+    from studio.backend import LocalServer
+
     with LocalServer(0, None, ()) as server, sync_playwright() as pw:
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()

@@ -5,11 +5,11 @@ from threading import Thread
 
 from playwright.sync_api import expect, sync_playwright
 
-from studio.backend import LocalServer
 
-
-def check(browser, url):
+def check(browser, url, *, monitor=None):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
+    if monitor:
+        monitor(page)
     errors = []
     page.on("pageerror", lambda error: errors.append(error))
     page.goto(url)
@@ -39,11 +39,14 @@ def check(browser, url):
         "source": "synthetic",
         "rows": [sample(20, True, -12), sample(21, False, 0)],
     }
-    page.set_input_files("#branchFile", {
-        "name": "sample.json",
-        "mimeType": "application/json",
-        "buffer": json.dumps(doc).encode(),
-    })
+    page.set_input_files(
+        "#branchFile",
+        {
+            "name": "sample.json",
+            "mimeType": "application/json",
+            "buffer": json.dumps(doc).encode(),
+        },
+    )
     expect(page.locator("#branchStatus")).to_contain_text("合成示意")
     page.locator("#scrub").press("Home")
     line = page.locator('.topo-branch[data-id="Line.l1"]')
@@ -57,18 +60,23 @@ def check(browser, url):
     assert not line.locator(".topo-line").evaluate("e=>!!e.style.strokeDasharray")
     page.click("#fit")
     page.set_viewport_size({"width": 390, "height": 840})
-    page.wait_for_function("""() => {
+    page.wait_for_function(
+        """() => {
       const boxes = [...document.querySelectorAll(
         '#inside .unit-marker:not([hidden]),#inside .feeder-topology,#flowHud'
       )].map(e => e.getBoundingClientRect());
       return boxes.length > 2 && boxes.every((a,i) => boxes.slice(i+1).every(b =>
         a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
-    }""", timeout=3000)
+    }""",
+        timeout=3000,
+    )
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not errors, errors
 
 
 if __name__ == "__main__":
+    from studio.backend import LocalServer
+
     with LocalServer(0, None, ()) as server, sync_playwright() as pw:
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()

@@ -13,7 +13,20 @@ python -m studio --offline --port 8768
 python -m pip wheel ./powerzoo/contracts ./studio --no-deps --wheel-dir results/studio-wheel
 ```
 
-独立安装播放器和协议两个 wheel 即可回放。两者均仅需 Python 3.10+ 标准库。具备已安装的配电后端时可用 `python -m studio --backend opendss --data-root <算例根目录>` 实时求解，详见架构文档。平台包与 Studio 1.2 现在可共用同一环境。网页静态模块由同源服务提供，无 CDN 依赖。默认只监听回环地址。
+独立安装播放器和协议两个 wheel 即可回放。两者均仅需 Python 3.10+ 标准库。具备已安装的配电后端时可用 `python -m studio --backend opendss --data-root <算例根目录>` 实时求解，详见架构文档。平台包与 Studio 可共用同一环境。网页静态模块由同源服务提供，无 CDN 依赖。默认只监听回环地址。
+
+### 独立播放器验收
+
+在平台根目录运行以下命令。第一条只需要构建工具，第二条还需要在检查环境安装 Playwright 和 Chrome。两种模式都不会训练或启动物理求解器。
+
+```powershell
+python scripts/checks/check_distribution_packages.py --viewer-only
+python scripts/checks/check_distribution_packages.py --viewer-only --chrome
+```
+
+脚本在临时目录构建并安装 Studio 和 Contracts 两个 wheel。回放进程用 Python 的 `-I -S` 隔离源码路径和常规 site-packages，检查安装来源、静态路由文件、两路录制和可选依赖隔离。Chrome 从该进程读取安装后的页面，检查单网回放步进、多配网拓扑、支路量测、窄屏布局、天气和实验目录。双轨图在独立测试页加载安装包里的脚本、样式，使用合成样本核对触控、键盘和缺测。
+
+不带参数的完整分发检查还包括后端和训练。独立播放器通过只说明离线交付链路可用，不能代替完整分发检查。
 
 ## 兼容与验证
 

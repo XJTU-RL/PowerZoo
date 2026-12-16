@@ -22,7 +22,7 @@ python scripts/check_runtime.py --train
 
 ## 环境验收 · checks
 
-- `scripts/checks/check_distribution_packages.py` 在临时目录分别构建平台、协议、物理内核、后端与 Studio，脱离 Studio 短训、导出后重装实测。
+- `scripts/checks/check_distribution_packages.py` 在临时目录分别构建平台、协议、物理内核、后端与 Studio，脱离 Studio 短训、导出后重装实测。只检查离线播放器使用 `--viewer-only`，追加 `--chrome` 验证安装版浏览器交互。
 - `scripts/checks/check_studio_lab.py` 用 Chrome 验证三馈线权重、研究台复算、分钟步进和历史分支。
 - `scripts/checks/check_studio_matrix.py` 在本地权重清单上复算多种子、多工况控制表现和奖励分项。
 - `scripts/checks/check_studio_weather_station.py` 核验指定 USCRN 站点的五分钟记录，聚合后在三馈线逐时求解。
