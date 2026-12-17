@@ -1,10 +1,11 @@
-import { swapLabel } from "./matrix59.js";
+import { feederProfile } from "./feeder-protocol.js";
+import { inputName, swapLabel } from "./matrix59.js";
 // 目录只做索引。完整性、计量口径及频率匹配由加载器在实际使用前校验。
 const limit = 64 * 1024 * 1024;
 const headerBytes = 64 * 1024;
 const pathOf = (file) => file.webkitRelativePath || file.name;
 const traceName = /\.jsonl?(\.gz)?$/i;
-const frequencyName = /^step\d+(?:\.\d+)?\.csv$/;
+const frequencyName = /^step\d+(?:[._]\d+)?\.csv$/;
 const order = new Intl.Collator("zh-CN", { numeric: true });
 const missing = "—";
 const value = (v) =>
@@ -50,7 +51,7 @@ export async function manifests(files) {
   return (file) => {
     const map = directories.get(pathOf(file).slice(0, -file.name.length));
     const test = map?.get(
-      file.name.startsWith("swap-") ? "panel.json" : "test.json",
+      /^(swap|pq)-/.test(file.name) ? "panel.json" : "test.json",
     );
     const entry =
       map?.get("results.json")?.[file.name.replace(/\.jsonl?(\.gz)?$/i, "")] ??
@@ -136,7 +137,7 @@ export async function inspectTrace(file) {
   const sitePos = text.search(/,\s*"sites"\s*:\s*\[\s*\[/);
   if (sitePos > 0 && !text.slice(0, sitePos).includes('"rows"')) {
     const head = JSON.parse(text.slice(0, sitePos) + "}");
-    if (head.protocol === "r510") {
+    if (feederProfile(head).frozenSwap) {
       const algorithm = swapLabel(head);
       if (
         !algorithm ||
@@ -146,13 +147,14 @@ export async function inspectTrace(file) {
       )
         return null;
       return {
-        format: "R5.10",
+        format: feederProfile(head).label,
+        externalFingerprint: true,
         source: "外部 Bus8 · 非闭环",
         algorithm,
         seed: head.seed,
         scenario: head.case,
         step: head.step,
-        frequency: "step" + head.step + ".csv",
+        frequency: inputName(head.step),
       };
     }
     const scenario = /^p(\d+)-c(\d+)$/.exec(head.scenario);
@@ -353,6 +355,8 @@ export function createCatalog(
         const metrics = [
           ["mean_mw", "均值"],
           ["shortfall_mw", "欠交"],
+          ["surplus_mw", "超交"],
+          ["loss_mw", "网损"],
           ["peak_mw", "峰值"],
         ]
           .filter(([k]) => Number.isFinite(stats[k]))
@@ -429,7 +433,7 @@ export function createCatalog(
               row.file.name +
               (csv ? " · " + pathOf(csv) : "") +
               (entry ? " · 轨迹与清单一致" : "") +
-              (row.format === "R5.10" && csv
+              (row.externalFingerprint && csv
                 ? typeof expected === "string"
                   ? " · 频率指纹与清单一致"
                   : " · 已核对时钟与订单，频率指纹未核验"

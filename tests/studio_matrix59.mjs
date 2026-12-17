@@ -227,3 +227,34 @@ test("R5.10 策略位、来源种子、统计和端口字段须匹配", () => {
   delete data.sites[0][0].devices[0].terminal_p_mw;
   assert.throws(() => parse59(data), /端口|读回/);
 });
+
+test("R5.11 同订单按 P/Q 标识来源，跨站偏好跳过机械槽位", async () => {
+  const { data, csv } = swap();
+  Object.assign(data, { protocol: "r511", lower: ["both-123", "random-123"] });
+  for (const i of [1, 7, 14]) data.action[i] = [i / 100, 0];
+  assert.match(parse59(data).meta.policyLabel, /有功 both .*无功 random/);
+  assert.throws(() => parse59({ ...data, arm: "01" }), /策略/);
+  Object.assign(data, {
+    step: 32.5,
+    arm: "split",
+    lower: ["split-123", "split-123"],
+  });
+  const file = new File([JSON.stringify(data)], "pq-split-123-p32.5-c4.json");
+  const entry = await inspectTrace(file);
+  assert.equal(entry.format, "R5.11");
+  assert.equal(entry.frequency, "step32_5.csv");
+  const frames = await readMatrix(file);
+  assert.equal(
+    (await readInput59(new File([csv], entry.frequency), frames)).length,
+    1501,
+  );
+  assert.equal(frames[6].sites[0].devices[0].preference_q, null);
+  assert.equal(frames[7].sites[0].devices[0].preference_q, 0);
+  assert.deepEqual(
+    frames[105].sites.map((s) => s.devices[0].preference_p),
+    [0.14, 0.01, 0.07],
+  );
+  assert.equal(frames[105].receive, 40.5);
+  data.sites[0][105].devices[0].id = "other";
+  assert.throws(() => parse59(data), /槽位/);
+});

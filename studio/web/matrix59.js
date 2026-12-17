@@ -1,5 +1,6 @@
-// R5.9 / R5.10 只归档扰动窗口内的执行与到账。时标和站序由协议规定，
+// R5.9 / R5.10 / R5.11 只归档扰动窗口内的执行与到账。时标和站序由协议规定，
 // 不把单次联合偏好当作每次派单，也不从分配总量反推系统请求。
+import { feederProfile } from "./feeder-protocol.js";
 import { stations } from "./holds.js";
 
 const order = ["IEEE13", "IEEE37", "IEEE34"];
@@ -14,7 +15,7 @@ const start = 299,
   offset = start * stride;
 const finite = Number.isFinite;
 function check(ok, why) {
-  if (!ok) throw Error("R5.9 / R5.10 " + why);
+  if (!ok) throw Error("R5.9 / R5.10 / R5.11 " + why);
 }
 function vector(a, n) {
   return Array.isArray(a) && a.length === n && a.every(finite);
@@ -23,24 +24,43 @@ function kw(value) {
   check(finite(value) && finite(value * 1000), "功率无效");
   return value * 1000;
 }
+// 两位编码在不同协议中含义不同。核对真实策略来源后才允许配对。
+function pqLabel({ arm, seed, upper, lower, step }) {
+  if (upper !== "both-" + seed || !Array.isArray(lower) || lower.length !== 2)
+    return null;
+  const source =
+    step === 33 && /^[01]{2}$/.test(arm)
+      ? [...arm].map((bit) => (bit === "0" ? "random" : "both"))
+      : step === 32.5 && ["parent", "joint", "split"].includes(arm)
+        ? Array(2).fill(arm === "parent" ? "both" : arm)
+        : null;
+  if (!source || source.some((name, i) => lower[i] !== name + "-" + seed))
+    return null;
+  return arm + " · 有功 " + source[0] + " / 无功 " + source[1];
+}
+
+export function inputName(step) {
+  return "step" + String(step).replace(".", "_") + ".csv";
+}
+
 export function swapLabel(data) {
   const { arm, seed, upper, lower } = data;
   if (
     typeof arm !== "string" ||
-    !/^[01]{2}$/.test(arm) ||
     !Number.isSafeInteger(seed) ||
     seed < 0 ||
-    ![1, 4].includes(data.case) ||
-    ![32, 33, 34].includes(data.step)
+    ![1, 4].includes(data.case)
   )
     return null;
+  if (feederProfile(data).matchedOrders) return pqLabel(data);
+  if (!/^[01]{2}$/.test(arm) || ![32, 33, 34].includes(data.step)) return null;
   const origin = (bit) => (bit === "0" ? "random-" : "both-") + seed;
   if (upper !== origin(arm[0]) || lower !== origin(arm[1])) return null;
   const mode = (bit) => (bit === "0" ? "基线" : "改革");
   return arm + " · 主网" + mode(arm[0]) + " / 设备" + mode(arm[1]);
 }
 function identity(data) {
-  if (data.protocol === "r510") {
+  if (feederProfile(data).frozenSwap) {
     const label = swapLabel(data);
     check(
       label && vector(data.metrics?.returns, 3),
@@ -243,6 +263,7 @@ export function parse59(data) {
       data.sites.every((rows) => Array.isArray(rows) && rows.length === count),
     "站点执行段不完整",
   );
+  const preferenceTime = feederProfile(meta).preferenceTime;
   const frames = Array.from({ length: count }, (_, k) => {
     const i = start + k,
       t = i / 10,
@@ -251,6 +272,21 @@ export function parse59(data) {
     const sites = stations.map((name) => {
       const j = order.indexOf(name);
       const site = station(data.sites[j][k], name, i, data.action, j);
+      // 槽 0 属于上层。各站的光储动作后紧跟机械动作，不能跨站连续编号。
+      site.devices = site.devices.map((unit, h) => {
+        const first = data.sites[j][0].devices[h];
+        check(
+          first.id === unit.id && first.bus === unit.bus,
+          "设备动作槽位变化",
+        );
+        const pair =
+          t >= preferenceTime ? meta.action[[1, 7, 14][j] + h] : null;
+        return {
+          ...unit,
+          preference_p: pair?.[0] ?? null,
+          preference_q: pair?.[1] ?? null,
+        };
+      });
       const r = site.raw;
       actual[name] = {
         pcc: [kw(r.p_mw), kw(r.q_mvar)],
@@ -286,12 +322,12 @@ export function parse59(data) {
 export async function readInput59(file, frames) {
   const meta = frames.meta;
   check(
-    file.name === "step" + meta.step_mw + ".csv" && file.size <= 1024 * 1024,
-    "请选择对应的 step" + meta.step_mw + ".csv",
+    file.name === inputName(meta.step_mw) && file.size <= 1024 * 1024,
+    "请选择对应的 " + inputName(meta.step_mw),
   );
   const bytes = await file.arrayBuffer();
-  // R5.10 原件不含输入指纹。目录可通过 design.json 校验，单独加载仍核对时钟和订单。
-  if (meta.protocol !== "r510") {
+  // 冻结策略原件不含输入指纹。目录可通过 design.json 校验，单独加载仍核对时钟和订单。
+  if (!feederProfile(meta).frozenSwap) {
     check(globalThis.crypto?.subtle, "请通过 localhost 或 HTTPS 校验输入");
     const hash = Array.from(
       new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),

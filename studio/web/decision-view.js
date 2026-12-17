@@ -106,14 +106,26 @@ export function parseDecisions(raw, frames, digest) {
 const show = (v) =>
   v == null ? "缺测" : typeof v === "object" ? JSON.stringify(v) : String(v);
 const mw = (kw) => (finite(kw) ? (kw / 1000).toFixed(4) + " MW" : "缺测");
-const measure = (v, unit) =>
-  finite(v) ? Number(v.toFixed(5)).toFixed(5) + " " + unit : "缺测";
+function measure(v, unit) {
+  if (!finite(v)) return "缺测";
+  const value =
+    v !== 0 && Math.abs(v) < 1e-5 ? v.toExponential(3) : v.toFixed(5);
+  return value + " " + unit;
+}
 const flag = (v) => (typeof v === "boolean" ? (v ? "是" : "否") : "缺测");
 const stamp = (v) => (finite(v) ? +v.toFixed(6) + " s" : "未记录");
 const scope = (sites, key) =>
   sites.every((s) => finite(s[key]))
     ? sites.reduce((sum, s) => sum + s[key], 0)
     : null;
+
+// 站级偏差只由生效订单和并网点实交确定，单位从 kW 转为 MW。
+export function siteDeviation(site) {
+  if (!finite(site.request) || !finite(site.delivered))
+    return { shortfall: null, surplus: null };
+  const gap = (site.request - site.delivered) / 1000;
+  return { shortfall: Math.max(0, gap), surplus: Math.max(0, -gap) };
+}
 
 // 上层仅展示当前执行所依据的订单，绝不把同时刻新派单混入。
 export function decisionSnapshot(frames, index, selected, unitId) {
@@ -194,6 +206,12 @@ export function decisionSnapshot(frames, index, selected, unitId) {
           ["下拍增量上界", measure(sum("upper_mw"), "MW")],
         ];
     execution.push(["设备偏好", preferenceAt(meta, f.device)]);
+    if (unit)
+      execution.push(
+        ["有功分配偏好", show(unit.preference_p)],
+        ["无功偏好", show(unit.preference_q)],
+      );
+    const deviation = site && siteDeviation(site);
     return {
       title: site ? stations[i] : "三站合计",
       policy: meta.policyLabel ?? meta.arm + " · " + meta.plan,
@@ -216,6 +234,12 @@ export function decisionSnapshot(frames, index, selected, unitId) {
           [
             ["PCC 实交", mw(scope(sites, "delivered"))],
             ["站内网损", measure(sum("loss_mw"), "MW")],
+            ...(site
+              ? [
+                  ["本站欠交", measure(deviation.shortfall, "MW")],
+                  ["本站超交", measure(deviation.surplus, "MW")],
+                ]
+              : []),
           ],
         ],
       ],

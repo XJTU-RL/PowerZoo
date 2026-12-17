@@ -6,6 +6,7 @@ import {
   incompatibility,
   weight,
 } from "./experiment-diff.js";
+import { siteDeviation } from "./decision-view.js";
 import { stations } from "./holds.js";
 import { modeName } from "./matrix-input.js";
 import { preferenceLabel } from "./unit-series.js";
@@ -48,6 +49,10 @@ function extract(frames, index, n, id) {
     portP: metered ? u.terminal_p_mw : null,
     portQ: metered ? u.terminal_q_mvar : null,
     pcc: mw(site.delivered),
+    prefP: u.preference_p,
+    prefQ: u.preference_q,
+    loss: site.raw?.loss_mw,
+    ...siteDeviation(site),
   };
 }
 
@@ -61,6 +66,17 @@ const metrics = [
   ["portQ", "设备端口 Q", "Mvar", "unit_port_q_mvar"],
   ["pcc", "本站 PCC 实交", "MW", "site_pcc_delta_mw"],
 ];
+
+const windowMetrics = [
+  ["prefP", "有功分配偏好", "", "unit_preference_p"],
+  ["prefQ", "无功偏好", "", "unit_preference_q"],
+  ["loss", "本站网损", "MW", "site_loss_mw"],
+  ["shortfall", "本站欠交", "MW", "site_shortfall_mw"],
+  ["surplus", "本站超交", "MW", "site_surplus_mw"],
+];
+const allMetrics = [...metrics, ...windowMetrics];
+const fieldsFor = (frames) =>
+  feederProfile(frames.meta).windowed ? allMetrics : metrics;
 
 export function decisionPair(a, b, index, selected, unitId) {
   if (!a || !b || !unitId || !stations[selected]) return null;
@@ -80,7 +96,7 @@ export function decisionPair(a, b, index, selected, unitId) {
     title: stations[selected] + " / " + unitId + " · 母线 " + left.bus,
     left,
     right,
-    rows: metrics.map(([key, label, unit]) => {
+    rows: fieldsFor(a.frames).map(([key, label, unit]) => {
       const x = left[key],
         y = right[key];
       return {
@@ -98,6 +114,7 @@ export function decisionPair(a, b, index, selected, unitId) {
 export function devicePairCSV(a, b, selected, unitId) {
   const reason = incompatibility(a.frames, b.frames);
   if (reason) throw Error(reason);
+  const fields = fieldsFor(a.frames);
   const rows = [
     [
       "reference",
@@ -113,7 +130,7 @@ export function devicePairCSV(a, b, selected, unitId) {
       "window_weight_s",
       "reference_control",
       "comparison_control",
-      ...metrics.flatMap(([, , , name]) => [
+      ...fields.flatMap(([, , , name]) => [
         "reference_" + name,
         "comparison_" + name,
         "difference_" + name,
@@ -127,7 +144,7 @@ export function devicePairCSV(a, b, selected, unitId) {
     const other = b.frames[i];
     const cells = pair
       ? pair.rows.flatMap((r) => [r.x, r.y, r.delta])
-      : Array(metrics.length * 3).fill(null);
+      : Array(fields.length * 3).fill(null);
     rows.push(
       [
         a.label,
@@ -181,9 +198,9 @@ export function createDecisionPair(root, seek) {
     runs.append(card);
     return card.children;
   });
-  const cells = metrics.map(([, label, unit]) => {
+  const cells = allMetrics.map(([, label, unit]) => {
     const row = body.insertRow();
-    row.insertCell().textContent = label + " · " + unit;
+    row.insertCell().textContent = unit ? label + " · " + unit : label;
     return [row.insertCell(), row.insertCell(), row.insertCell()];
   });
   const chart = createPairedPlot(root.querySelector(".dp-chart"), seek, fmt);
@@ -240,6 +257,9 @@ export function createDecisionPair(root, seek) {
       name.textContent = (i ? "对照 · " : "基准 · ") + (i ? b : a).label;
       pref.textContent = record.preference;
       clock.textContent = record.clock;
+    });
+    cells.forEach(([cell], i) => {
+      cell.parentElement.hidden = i >= pair.rows.length;
     });
     pair.rows.forEach(({ x, y, delta }, i) => {
       const [l, r, d] = cells[i];

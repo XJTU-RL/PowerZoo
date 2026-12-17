@@ -10,6 +10,7 @@ const base = Object.freeze({
   mechanical: false,
   windowed: false,
   frozenSwap: false,
+  matchedOrders: false,
   preferenceTime: null,
 });
 const bidding = Object.freeze({ ...base, label: "R5.5" });
@@ -40,6 +41,15 @@ const windowed = Object.freeze({
 const profiles = new Map([
   ["r57", agents],
   ["r59", windowed],
+  [
+    "r511",
+    Object.freeze({
+      ...windowed,
+      label: "R5.11",
+      frozenSwap: true,
+      matchedOrders: true,
+    }),
+  ],
   ["r510", Object.freeze({ ...windowed, label: "R5.10", frozenSwap: true })],
 ]);
 
@@ -72,9 +82,11 @@ export function frequencyLabel(meta) {
 export function protocolLabel(meta) {
   const p = feederProfile(meta);
   if (p.windowed) {
-    const name = p.frozenSwap
-      ? "冻结互换 · " + meta.policyLabel
-      : meta.arm + " · " + meta.plan;
+    const name = p.matchedOrders
+      ? "同订单对照 · " + meta.policyLabel
+      : p.frozenSwap
+        ? "冻结互换 · " + meta.policyLabel
+        : meta.arm + " · " + meta.plan;
     const end = +(meta.duration_s - meta.hold_s).toFixed(9);
     return (
       p.label +

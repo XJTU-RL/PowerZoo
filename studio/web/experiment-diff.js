@@ -109,6 +109,9 @@ export function incompatibility(a, b) {
   ]) {
     if (l?.[key] !== r?.[key]) return "工况或协议不同（" + key + "）";
   }
+  const matched = feederProfile(l).matchedOrders;
+  if (matched && (!Number.isSafeInteger(l.seed) || l.seed !== r.seed))
+    return "同订单对照要求种子齐全且相同";
   for (const k of ["bus", "start_s", "stop_s"])
     if (l?.event?.[k] !== r?.event?.[k]) return "扰动窗口或位置不同";
   if (stations.some((s) => l?.feeder_copies?.[s] !== r?.feeder_copies?.[s]))
@@ -128,6 +131,15 @@ export function incompatibility(a, b) {
       )
     )
       return "时间轴不一致";
+    if (matched) {
+      // 站间改派可能保持订单总量不变，必须逐站比较归一化后的 kW。
+      for (const [j, name] of stations.entries()) {
+        const left = x.sites?.[j]?.request,
+          right = y.sites?.[j]?.request;
+        if (!valid(left) || !valid(right) || left !== right)
+          return name + " 执行 " + x.t + " s 的订单缺测或不同";
+      }
+    }
     if (!alignedSites(x.sites, y.sites))
       return "站点或设备编号、类型、接入母线不一致";
     if (l?.matrix && !same(x.decision?.request, y.decision?.request))
